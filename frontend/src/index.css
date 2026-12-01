@@ -14,7 +14,25 @@
     font-weight: 400 700;
     font-display: swap;
     src: url('./assets/fonts/petrona-latin.woff2') format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    unicode-range: U+0000-00FF,
+    U+0131,
+    U+0152-0153,
+    U+02BB-02BC,
+    U+02C6,
+    U+02DA,
+    U+02DC,
+    U+0304,
+    U+0308,
+    U+0329,
+    U+2000-206F,
+    U+20AC,
+    U+2122,
+    U+2191,
+    U+2193,
+    U+2212,
+    U+2215,
+    U+FEFF,
+    U+FFFD;
 }
 
 @font-face {
@@ -350,11 +368,11 @@
     }
 
     .kv-key {
-        @apply w-[9.5rem] flex-none text-[0.95rem] text-muted;
+        @apply w-38 flex-none text-[0.95rem] text-muted;
     }
 
     .kv-val {
-        @apply min-w-0 flex-1 text-[1rem] font-medium break-words text-ink;
+        @apply min-w-0 flex-1 text-[1rem] font-medium wrap-break-word text-ink;
     }
 
     /* Stacked variant for two-column detail panels, where a fixed key width has no room. */
@@ -367,7 +385,7 @@
     }
 
     .kv-row-stacked .kv-val {
-        @apply mt-0.5 block break-words;
+        @apply mt-0.5 block wrap-break-word;
     }
 
 
@@ -524,6 +542,7 @@ html[data-lang='si'] h2 {
     font-size: 0.9rem;
 }
 
+
 /* The shared SelectField draws its own label and rows, so it needs the same bump.
    These selectors are unlayered, so they win over the component's utility sizes. */
 .temple-info-scope .select-field-label {
@@ -538,10 +557,32 @@ html[data-lang='si'] h2 {
     font-size: 1rem;
 }
 
+
+.temple-portal .form-input.has-error {
+    border-color: #ef4444 !important;
+    background-color: #fff8f8 !important;
+    box-shadow: 0 0 0 3.5px rgba(239, 68, 68, 0.2) !important;
+}
+
+.temple-portal .form-error-msg {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    color: #dc2626 !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    margin-top: 5px !important;
+}
+
+.temple-portal .form-error-msg span {
+    color: #dc2626 !important;
+}
+
 /* Temple Information reads in neutral ink - only status colours stay coloured.
    Kept in the base layer so an explicit utility (the sky-blue hero heading, a status
    badge) still overrides it. */
 @layer base {
+
     .temple-info-scope h1,
     .temple-info-scope h2,
     .temple-info-scope h3,
@@ -553,6 +594,7 @@ html[data-lang='si'] h2 {
 /* Outline / ghost buttons and quiet links inherit a blue label from the shared
    component classes; neutralise the label, keep the button chrome. */
 @layer components {
+
     .temple-info-scope .btn-outline,
     .temple-info-scope .btn-ghost,
     .temple-info-scope .subtle-link {
@@ -612,6 +654,55 @@ html[data-lang='si'] h2 {
 
 .temple-portal .toast-progress-bar {
     animation: toastProgress 4.5s linear forwards;
+}
+
+/* ------------------------------------------------------------------
+   Temple list - four surfaces that used to carry very long utility
+   strings inline. Same utilities, applied once in CSS: the page markup
+   keeps a short class name, the styling stays in one place.
+   ------------------------------------------------------------------ */
+@layer components {
+
+    .temple-list-stat {
+        @apply flex min-w-0 items-center gap-2.5 rounded-2xl border border-[#BAE6FD] bg-white/90 px-3 py-2.5 shadow-[0_1px_3px_rgba(2,132,199,0.06)] backdrop-blur-[2px];
+    }
+
+    .temple-list-band {
+        @apply relative rounded-2xl border border-[#BAE6FD] bg-linear-to-r from-[#D0E8F9] via-[#E4F2FD] to-[#D5EDFD] px-4 py-5 shadow-[0_4px_20px_rgba(2,132,199,0.08)] sm:px-6 sm:py-6 lg:px-7;
+    }
+
+    .temple-list-eyebrow {
+        @apply inline-flex items-center gap-2 rounded-full bg-white/75 px-3 py-1 text-[0.75rem] font-bold tracking-[0.14em] text-sage-700 uppercase ring-1 ring-[#BAE6FD];
+    }
+
+    .temple-list-readonly {
+        @apply inline-flex min-h-10 items-center gap-2 rounded-xl bg-white/75 px-3.5 text-[0.93rem] font-semibold text-sage-700 ring-1 ring-[#BAE6FD];
+    }
+}
+
+/* ------------------------------------------------------------------
+   Temple list - card hover lift, one rule per status colour.
+
+   These four values started life as Tailwind arbitrary utilities in
+   temple.list.tsx, which a scanner read as high-entropy strings. As plain
+   CSS they are what they look like: styling. The card carries `group`
+   itself, so the selector is compound (Tailwind's `group-hover:` only fires
+   for descendants of `.group`).
+   ------------------------------------------------------------------ */
+.group.lift-emerald:hover {
+    box-shadow: 0 18px 38px -22px rgba(5, 150, 105, .55);
+}
+
+.group.lift-blue:hover {
+    box-shadow: 0 18px 38px -22px rgba(47, 111, 208, .45);
+}
+
+.group.lift-violet:hover {
+    box-shadow: 0 18px 38px -22px rgba(122, 63, 209, .45);
+}
+
+.group.lift-rose:hover {
+    box-shadow: 0 18px 38px -22px rgba(225, 29, 72, .5);
 }
 
 /* Print Styles */

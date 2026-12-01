@@ -1,34 +1,32 @@
 # Dependencies
-node_modules
+node_modules/
 
 # Environment variables and secrets
+.env
+.env.*
 !.env.example
+*.pem
+*.key
+*.cert
 
 # Build output
 dist/
 build/
+*.tsbuildinfo
 
 # Logs
 logs/
 *.log
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
 
-# Runtime files
-*.pid
-*.seed
-*.pid.lock
-
-# Coverage
+# Coverage and cache
 coverage/
-
-# Cache
+.nyc_output/
 .cache/
 .parcel-cache/
 .vite/
 
 # IDE and editor files
+.vscode/
 .idea/
 
 # Operating system files
@@ -39,18 +37,3 @@ desktop.ini
 # Temporary files
 *.tmp
 *.temp
-
-# Security: block executables, scripts, and credentials
-*.exe
-*.dll
-*.bat
-*.cmd
-*.vbs
-*.vbe
-*.scr
-*.ps1
-*.pem
-*.key
-*.cert
-
-config.bat
