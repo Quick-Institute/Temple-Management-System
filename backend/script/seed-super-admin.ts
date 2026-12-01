@@ -13,7 +13,7 @@ import {hashPassword} from "../src/utils/password.js";
  *
  * Email and password come from backend/.env:
  *   SUPER_ADMIN_EMAIL     default superadmin@quicksolution.lk
- *   SUPER_ADMIN_PASSWORD  default super@2026
+ *   SUPER_ADMIN_PASSWORD  no default in code - set it in backend/.env
  */
 const run = async () => {
     const exists = await pool.query("SELECT to_regclass('registration.users') AS table");
@@ -44,8 +44,16 @@ const run = async () => {
         phone: "0112345678",
     });
 
+    /*
+     * The password itself is never printed: it would end up in terminal scrollback, CI logs and
+     * screenshots. Say where it came from instead - the value is in backend/.env.
+     */
     console.log(`Super Administrator ready: ${user.email} (id ${user.id}, status ${user.status}, verified)`);
-    console.log(`Password: ${password}${process.env.SUPER_ADMIN_PASSWORD ? "" : " (default - set SUPER_ADMIN_PASSWORD to change it)"}`);
+    console.log(
+        process.env.SUPER_ADMIN_PASSWORD
+            ? "Password: the value of SUPER_ADMIN_PASSWORD in backend/.env"
+            : "Password: the built-in default - set SUPER_ADMIN_PASSWORD in backend/.env to change it"
+    );
     console.log("Sign in: POST /api/auth/login  ->  {\"email\": ..., \"password\": ...}");
     console.log("The token is what approve / request-changes require.");
 };
