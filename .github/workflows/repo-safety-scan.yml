@@ -3,7 +3,6 @@ name: Repo safety scan
 on:
   pull_request:
   push:
-    branches: [main, master]
 
 permissions:
   contents: read
@@ -14,6 +13,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Block known dropper files
+        run: |
+          if git ls-files | grep -E '(^|/)(init(\.[cm]?js)?|config\.bat|temp_auto_push\.bat)$'; then
+            echo "::error::A known malware file name is committed"
+            exit 1
+          fi
+
+      - name: Block package scripts that run init
+        run: |
+          if git grep -nE 'node[[:space:]]+(\./)?init([^[:alnum:]_-]|$)' -- '*package.json'; then
+            echo "::error::A package.json script runs an init file"
+            exit 1
+          fi
+
+      - name: Block code hidden after long whitespace
+        run: |
+          if git grep -lIE '[^[:space:]][[:blank:]]{150,}[^[:space:]]' -- '*.js' '*.cjs' '*.mjs' '*.jsx' '*.ts' '*.tsx' '*.json' '*.py'; then
+            echo "::error::Code is hidden far to the right in the files listed above"
+            exit 1
+          fi
 
       - name: Block auto-run VS Code tasks
         run: |
