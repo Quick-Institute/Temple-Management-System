@@ -39,7 +39,7 @@ export default function FamiliesPage() {
   const { t, i18n } = useTranslation();
   const isSi = i18n.language?.startsWith('si');
   const { temple } = useActiveTemple();
-  const currentTempleCode = temple?.registrationId || temple?.id || '—';
+  const currentTempleCode = temple?.registrationId || temple?.id || '-';
   const currentTempleName = temple?.name || 'Temple';
   const secureQrUrl = useMemo(() => buildSecureQrUrl(currentTempleCode), [currentTempleCode]);
   const { dataUrl: qrDataUrl } = useQrCode(secureQrUrl, { width: 320 });
@@ -159,7 +159,7 @@ export default function FamiliesPage() {
   // Transfer modal form states
   const [transferData, setTransferData] = useState({
     destinationDistrict: 'Hambantota',
-    destinationTemple: 'Bodhirukkaramaya — Walasmulla',
+    destinationTemple: 'Bodhirukkaramaya - Walasmulla',
     destinationTempleCustom: '',
     destinationTempleCode: 'TPL-2024-0198',
     transferReason: 'Permanent Residence Relocation',
@@ -551,7 +551,7 @@ export default function FamiliesPage() {
     setSelectedFamily(family);
     setTransferData({
       destinationDistrict: family.district || 'Hambantota',
-      destinationTemple: 'Bodhirukkaramaya — Walasmulla',
+      destinationTemple: 'Bodhirukkaramaya - Walasmulla',
       destinationTempleCustom: '',
       destinationTempleCode: 'TPL-2024-0198',
       transferReason: 'Permanent Residence Relocation',
@@ -597,7 +597,7 @@ export default function FamiliesPage() {
         ? {
           ...f,
           status: 'Transferred' as const,
-          enrollmentMode: `Transferred to ${destName.split('—')[0].trim()}`,
+          enrollmentMode: `Transferred to ${destName.split('-')[0].trim()}`,
           enrollmentType: 'transfer' as const,
           transferData: {
             destinationTemple: destName,
@@ -667,7 +667,7 @@ export default function FamiliesPage() {
       firstName: selectedIncoming.firstName,
       lastName: selectedIncoming.lastName,
       name: selectedIncoming.name,
-      alias: `Transferred from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('—')[0].trim()}`,
+      alias: `Transferred from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('-')[0].trim()}`,
       email: selectedIncoming.email,
       phone: selectedIncoming.phone,
       address: selectedIncoming.newAddress,
@@ -676,7 +676,7 @@ export default function FamiliesPage() {
       postalCode: selectedIncoming.postalCode || '82200',
       ward: acceptFormData.assignedWard,
       status: 'Active' as const,
-      enrollmentMode: `Transferred from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('—')[0].trim()}`,
+      enrollmentMode: `Transferred from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('-')[0].trim()}`,
       enrollmentType: 'transfer' as const,
       certificateNumber: selectedIncoming.certificateNumber,
       members: selectedIncoming.members || []
@@ -697,7 +697,7 @@ export default function FamiliesPage() {
     setNotificationMsg({
       type: 'success',
       title: 'Parish Transfer Accepted & Enrolled',
-      desc: `${selectedIncoming.name} from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('—')[0].trim()} has been formally enrolled into the Dayaka Ledger as ${acceptFormData.assignedFamilyId}.`
+      desc: `${selectedIncoming.name} from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('-')[0].trim()} has been formally enrolled into the Dayaka Ledger as ${acceptFormData.assignedFamilyId}.`
     });
     setTimeout(() => setNotificationMsg(null), 6500);
   };
@@ -1097,7 +1097,7 @@ export default function FamiliesPage() {
                     </span>
                   </div>
                   <p className="text-[11px] text-blue-800/80 truncate mt-0.5">
-                    Transferred from {incomingTransfers.map((t) => (t.originTempleName || 'Affiliated Temple').split('—')[0].trim()).join(' & ')}
+                    Transferred from {incomingTransfers.map((t) => (t.originTempleName || 'Affiliated Temple').split('-')[0].trim()).join(' & ')}
                   </p>
                 </div>
               </div>
@@ -1629,7 +1629,7 @@ export default function FamiliesPage() {
 
                         {fam.transferData && (
                           <span className="text-[9.5px] font-medium text-amber-800 truncate max-w-[120px]">
-                            → {(fam.transferData.destinationTemple || fam.transferData.destinationTempleName || fam.enrollmentMode || 'Affiliated Temple').split('—')[0].trim()}
+                            → {(fam.transferData.destinationTemple || fam.transferData.destinationTempleName || fam.enrollmentMode || 'Affiliated Temple').split('-')[0].trim()}
                           </span>
                         )}
                       </div>
@@ -2085,7 +2085,7 @@ export default function FamiliesPage() {
                         Primary Email Address
                       </span>
                       <span className="font-mono text-[12.5px] font-semibold text-gray-900 block break-all whitespace-normal mt-0.5 select-all">
-                        {selectedFamily.email || '—'}
+                        {selectedFamily.email || '-'}
                       </span>
                       <span className="text-[10.5px] text-gray-400 mt-0.5 block">Official Digital Notification Mail</span>
                     </div>
@@ -3705,7 +3705,7 @@ export default function FamiliesPage() {
                     <div className="font-bold text-[#0C4A6E] uppercase tracking-wide text-[10px] mb-0.5">
                       Designated Receiving Parish:
                     </div>
-                    <div><strong>{selectedTransferCert.transferInfo?.destinationTemple || 'Bodhirukkaramaya — Walasmulla'}</strong></div>
+                    <div><strong>{selectedTransferCert.transferInfo?.destinationTemple || 'Bodhirukkaramaya - Walasmulla'}</strong></div>
                     <div className="text-gray-600 mt-0.5 font-mono">
                       District: {selectedTransferCert.transferInfo?.destinationDistrict || 'Hambantota'} • Temple Code: {selectedTransferCert.transferInfo?.destinationTempleCode || 'TPL-2024-0198'}
                     </div>
@@ -3713,7 +3713,7 @@ export default function FamiliesPage() {
 
                   {/* Blessings Stanza */}
                   <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-center italic font-serif text-[#0C4A6E] text-[12px]">
-                    "Bhavatu Sabba Mangalam Rakkhantu Sabba Devatha — Sabba Buddhanubhavena Sada Sotthi Bhavantu Te"<br />
+                    "Bhavatu Sabba Mangalam Rakkhantu Sabba Devatha - Sabba Buddhanubhavena Sada Sotthi Bhavantu Te"<br />
                     <span className="text-[10.5px] not-italic text-sky-700 font-sans mt-0.5 block">
                       May all triple gem blessings be upon this devotee household in their continued service to the Buddha Sasana.
                     </span>

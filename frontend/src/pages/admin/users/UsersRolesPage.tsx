@@ -14,7 +14,7 @@ export default function UsersRolesPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { temple } = useActiveTemple();
-  const currentTempleCode = temple?.registrationId || temple?.id || '—';
+  const currentTempleCode = temple?.registrationId || temple?.id || '-';
   const currentTempleName = temple?.name || 'Temple';
   const [users, setUsers] = useState<UserOfficial[]>(() => {
     try {
