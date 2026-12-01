@@ -5,6 +5,10 @@
  * grey footer. Inline styles only - no external CSS, fonts or images - so it looks the same in Gmail,
  * Outlook and Apple Mail.
  *
+ * Every style lives in the CSS map below and is injected as a complete attribute value, and the
+ * layout uses CSS instead of the legacy table attributes (`width`, `cellpadding`, `cellspacing`,
+ * `border`, `align`), so the markup is modern and validators stay quiet.
+ *
  * Default export: the confirmation email. Named export: the short "confirmed" follow-up.
  */
 
@@ -29,6 +33,29 @@ const INK = "#222222";
 const MUTED = "#666666";
 const RULE = "#dddddd";
 const ACCENT = "#1a73e8";
+const PAPER = "#ffffff";
+const PANEL = "#f5f5f5";
+
+/** Inline declarations. Kept in one place so the markup below stays readable. */
+const CSS = {
+    body: `margin:0;padding:0;background-color:${PAPER};`,
+    page: `width:100%;border-collapse:collapse;background-color:${PAPER};`,
+    pageGutter: "padding:24px 12px;text-align:center;",
+    card: `width:100%;max-width:600px;margin:0 auto;border-collapse:collapse;background-color:${PAPER};`,
+    content: `padding:0 8px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};text-align:left;`,
+    paragraph: "margin:0 0 16px 0;",
+    paragraphTight: "margin:0 0 8px 0;",
+    signOff: "margin:0 0 4px 0;",
+    signOffLast: "margin:0 0 24px 0;",
+    buttonCell: "padding:4px 0 22px 0;text-align:center;",
+    button: `display:inline-block;padding:11px 26px;background-color:${ACCENT};color:${PAPER};font-family:${FONT};font-size:15px;text-decoration:none;border-radius:4px;`,
+    linkBox: `background-color:${PANEL};border:1px solid ${RULE};border-radius:4px;padding:12px 14px;font-family:${FONT};font-size:13px;line-height:1.5;word-break:break-all;`,
+    link: `color:${ACCENT};text-decoration:none;`,
+    rule: `border:0;border-top:1px solid ${RULE};margin:0 0 12px 0;`,
+    footer: `margin:0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED};`,
+    table: "width:100%;border-collapse:collapse;",
+    tableSpaced: "width:100%;border-collapse:collapse;margin:0 0 16px 0;",
+} as const;
 
 export default function verificationEmail({
                                               firstName,
@@ -52,58 +79,57 @@ export default function verificationEmail({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${subject}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;">
+<body style="${CSS.body}">
+<table role="presentation" style="${CSS.page}">
     <tr>
-        <td align="center" style="padding:24px 12px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;">
+        <td style="${CSS.pageGutter}">
+            <table role="presentation" style="${CSS.card}">
                 <tr>
-                    <td style="padding:0 8px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};">
+                    <td style="${CSS.content}">
 
-                        <p style="margin:0 0 16px 0;">Hello ${name},</p>
+                        <p style="${CSS.paragraph}">Hello ${name},</p>
 
-                        <p style="margin:0 0 16px 0;">
+                        <p style="${CSS.paragraph}">
                             Thank you for registering${where} with the Temple Management System.
                             Please confirm your email address to activate your account.
                         </p>
 
-                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                        <table role="presentation" style="${CSS.table}">
                             <tr>
-                                <td align="center" style="padding:4px 0 22px 0;">
-                                    <a href="${safeUrl}"
-                                       style="display:inline-block;padding:11px 26px;background-color:${ACCENT};color:#ffffff;font-family:${FONT};font-size:15px;text-decoration:none;border-radius:4px;">
+                                <td style="${CSS.buttonCell}">
+                                    <a href="${safeUrl}" style="${CSS.button}">
                                         Confirm email address
                                     </a>
                                 </td>
                             </tr>
                         </table>
 
-                        <p style="margin:0 0 8px 0;">If the button does not work, copy this address into your browser:</p>
+                        <p style="${CSS.paragraphTight}">If the button does not work, copy this address into your browser:</p>
 
-                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">
+                        <table role="presentation" style="${CSS.tableSpaced}">
                             <tr>
-                                <td style="background-color:#f5f5f5;border:1px solid ${RULE};border-radius:4px;padding:12px 14px;font-family:${FONT};font-size:13px;line-height:1.5;word-break:break-all;">
-                                    <a href="${safeUrl}" style="color:${ACCENT};text-decoration:none;">${safeUrl}</a>
+                                <td style="${CSS.linkBox}">
+                                    <a href="${safeUrl}" style="${CSS.link}">${safeUrl}</a>
                                 </td>
                             </tr>
                         </table>
 
-                        <p style="margin:0 0 16px 0;">
+                        <p style="${CSS.paragraph}">
                             This link will expire in ${expiresInHours} hours. If it has expired, you can request a new one
                             with the resend option on the sign-in page.
                         </p>
 
-                        <p style="margin:0 0 16px 0;">
+                        <p style="${CSS.paragraph}">
                             If you did not create this account, you can ignore this email. Your address will not be
                             confirmed until the link above is opened.
                         </p>
 
-                        <p style="margin:0 0 4px 0;">Regards,</p>
-                        <p style="margin:0 0 24px 0;">Temple Management System</p>
+                        <p style="${CSS.signOff}">Regards,</p>
+                        <p style="${CSS.signOffLast}">Temple Management System</p>
 
-                        <hr style="border:none;border-top:1px solid ${RULE};margin:0 0 12px 0;">
+                        <hr style="${CSS.rule}">
 
-                        <p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED};">
+                        <p style="${CSS.footer}">
                             This message was sent to ${safeEmail} because this address was used to register an account.
                             Please do not reply to this email.
                         </p>
@@ -151,26 +177,26 @@ export function emailConfirmed(firstName: string): { subject: string; html: stri
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${subject}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;">
+<body style="${CSS.body}">
+<table role="presentation" style="${CSS.page}">
     <tr>
-        <td align="center" style="padding:24px 12px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;">
+        <td style="${CSS.pageGutter}">
+            <table role="presentation" style="${CSS.card}">
                 <tr>
-                    <td style="padding:0 8px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};">
+                    <td style="${CSS.content}">
 
-                        <p style="margin:0 0 16px 0;">Hello ${name},</p>
+                        <p style="${CSS.paragraph}">Hello ${name},</p>
 
-                        <p style="margin:0 0 16px 0;">
+                        <p style="${CSS.paragraph}">
                             Your email address has been confirmed. Your account is now active.
                         </p>
 
-                        <p style="margin:0 0 4px 0;">Thank you,</p>
-                        <p style="margin:0 0 24px 0;">Temple Management System</p>
+                        <p style="${CSS.signOff}">Thank you,</p>
+                        <p style="${CSS.signOffLast}">Temple Management System</p>
 
-                        <hr style="border:none;border-top:1px solid ${RULE};margin:0 0 12px 0;">
+                        <hr style="${CSS.rule}">
 
-                        <p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED};">
+                        <p style="${CSS.footer}">
                             Please do not reply to this email.
                         </p>
 

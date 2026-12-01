@@ -51,10 +51,10 @@ export const mail = async (
     try {
         const info = await transporter.sendMail({
             from:
-                process.env.MAIL_FROM ??
-                `Temple Management System <${process.env.SMTP_USER}>`,
+                process.env.MAIL_FROM ||
+                `Temple Management System <${process.env.SMTP_USER || "no-reply@temple.local"}>`,
             sender: process.env.SMTP_USER,
-            replyTo: process.env.MAIL_REPLY_TO ?? process.env.SMTP_USER,
+            replyTo: process.env.MAIL_REPLY_TO || process.env.SMTP_USER,
             to,
             subject,
             text,
