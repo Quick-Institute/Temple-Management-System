@@ -39,7 +39,7 @@ const run = async () => {
 
     const {rows} = await pool.query(
         `SELECT "status", COUNT(*)::int AS count
-         FROM "temples"
+         FROM public."temples"
          GROUP BY "status"
          ORDER BY "status"`
     );

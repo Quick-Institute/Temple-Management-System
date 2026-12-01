@@ -192,11 +192,6 @@ export const publicRecord = (
     ownerEmails: owners,
 });
 
-const seatsOf = (seats: string | null): number => {
-    const digits = (seats ?? "").replace(/[^0-9]/g, "");
-    return digits ? Number(digits) : 0;
-};
-
 /** Builds the shared WHERE clause for list, counts and 'mine'. */
 const filters = (options: ListOptions) => {
     const where: string[] = [];
@@ -219,7 +214,7 @@ const filters = (options: ListOptions) => {
     if (options.ownerEmail) {
         params.push(options.ownerEmail.toLowerCase());
         where.push(`EXISTS (
-            SELECT 1 FROM "temple_owners" o
+            SELECT 1 FROM public."temple_owners" o
             WHERE o."templeId" = t."id" AND LOWER(o."email") = $${params.length}
         )`);
     }
@@ -234,13 +229,13 @@ export const list = async (
 
     const totalResult = await pool.query<{ total: number }>(
         `SELECT COUNT(*)::int AS total
-         FROM "temples" t ${clause}`,
+         FROM public."temples" t ${clause}`,
         params
     );
 
     const countResult = await pool.query<{ status: string; total: number }>(
         `SELECT t."status", COUNT(*)::int AS total
-         FROM "temples" t ${clause}
+         FROM public."temples" t ${clause}
          GROUP BY t."status"`,
         params
     );
@@ -266,11 +261,11 @@ export const list = async (
                 t."district",
                 t."submittedOn",
                 t."approvedOn",
-                (SELECT COUNT(*)::int FROM "temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
+                (SELECT COUNT(*)::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
                 COALESCE((SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '')::int)
-                          FROM "temple_capacity" cap
-                          WHERE cap."templeId" = t."id"), 0)::int                            AS "seats"
-         FROM "temples" t
+                          FROM public."temple_capacity" cap
+                          WHERE cap."templeId" = t."id"), 0)::int                                   AS "seats"
+         FROM public."temples" t
              ${clause}
          ORDER BY t."name" ASC
          LIMIT $${paged.length - 1} OFFSET $${paged.length}`,
@@ -291,7 +286,7 @@ export const list = async (
 
 export const findById = async (id: string): Promise<TempleRecord | undefined> => {
     const {rows} = await pool.query<TempleRow>(`SELECT ${COLUMNS}
-                                                FROM "temples" t
+                                                FROM public."temples" t
                                                 WHERE t."id" = $1`, [id]);
     const row = rows[0];
     if (!row) return undefined;
@@ -299,7 +294,7 @@ export const findById = async (id: string): Promise<TempleRecord | undefined> =>
     const [capacity, coAdmins, committee, documents, owners] = await Promise.all([
         pool.query<CapacityRow>(
             `SELECT "id", "label", "seats"
-             FROM "temple_capacity"
+             FROM public."temple_capacity"
              WHERE "templeId" = $1
              ORDER BY "position", "id"`,
             [id]
@@ -313,28 +308,28 @@ export const findById = async (id: string): Promise<TempleRecord | undefined> =>
                     "reference",
                     "appointedOn",
                     "status"
-             FROM "temple_co_admins"
+             FROM public."temple_co_admins"
              WHERE "templeId" = $1
              ORDER BY "position", "name"`,
             [id]
         ),
         pool.query<CommitteeRow>(
             `SELECT "role", "name", "phone"
-             FROM "temple_committee"
+             FROM public."temple_committee"
              WHERE "templeId" = $1
              ORDER BY "position"`,
             [id]
         ),
         pool.query<DocumentRow>(
             `SELECT "name", "kind", "updated"
-             FROM "temple_documents"
+             FROM public."temple_documents"
              WHERE "templeId" = $1
              ORDER BY "position"`,
             [id]
         ),
         pool.query<{ email: string }>(
             `SELECT "email"
-             FROM "temple_owners"
+             FROM public."temple_owners"
              WHERE "templeId" = $1
              ORDER BY "email"`,
             [id]
@@ -353,21 +348,6 @@ export const findById = async (id: string): Promise<TempleRecord | undefined> =>
     );
 };
 
-/** Adds the derived numbers the list page prints next to each temple. */
-export const summarise = (record: TempleRecord): TempleSummary => ({
-    id: record.id,
-    registrationId: record.registrationId,
-    name: record.name,
-    type: record.type,
-    status: record.status,
-    village: record.village,
-    district: record.district,
-    submittedOn: record.submittedOn || null,
-    approvedOn: record.approvedOn,
-    coAdminCount: record.coAdmins.length,
-    seats: record.capacity.reduce((total, row) => total + seatsOf(row.seats), 0),
-});
-
 export type TempleSeed = Omit<TempleRecord, "ownerEmail"> & { ownerEmails: string[] };
 
 /**
@@ -380,12 +360,14 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
         await client.query("BEGIN");
 
         await client.query(
-            `INSERT INTO "temples" ("id", "code", "registrationId", "name", "type", "status", "established",
-                                    "chiefIncumbent", "description", "address", "village", "gnDivision", "dsDivision",
-                                    "district", "province", "postalCode", "phone", "phoneAlt", "email", "website",
-                                    "landExtent", "facilities", "danaSessions", "bankName", "bankBranch",
-                                    "bankAccountName", "bankAccountNumber", "submittedOn", "approvedOn",
-                                    "deletionRequestedOn", "reviewNote", "updatedAt")
+            `INSERT INTO public."temples" ("id", "code", "registrationId", "name", "type", "status", "established",
+                                           "chiefIncumbent", "description", "address", "village", "gnDivision",
+                                           "dsDivision",
+                                           "district", "province", "postalCode", "phone", "phoneAlt", "email",
+                                           "website",
+                                           "landExtent", "facilities", "danaSessions", "bankName", "bankBranch",
+                                           "bankAccountName", "bankAccountNumber", "submittedOn", "approvedOn",
+                                           "deletionRequestedOn", "reviewNote", "updatedAt")
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                      $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, CURRENT_TIMESTAMP)
              ON CONFLICT ("id") DO UPDATE SET "code"                = EXCLUDED."code",
@@ -456,24 +438,24 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 
         /* Children are replaced, not merged: the record is the source of truth. */
         await client.query(`DELETE
-                            FROM "temple_capacity"
+                            FROM public."temple_capacity"
                             WHERE "templeId" = $1`, [record.id]);
         await client.query(`DELETE
-                            FROM "temple_co_admins"
+                            FROM public."temple_co_admins"
                             WHERE "templeId" = $1`, [record.id]);
         await client.query(`DELETE
-                            FROM "temple_committee"
+                            FROM public."temple_committee"
                             WHERE "templeId" = $1`, [record.id]);
         await client.query(`DELETE
-                            FROM "temple_documents"
+                            FROM public."temple_documents"
                             WHERE "templeId" = $1`, [record.id]);
         await client.query(`DELETE
-                            FROM "temple_owners"
+                            FROM public."temple_owners"
                             WHERE "templeId" = $1`, [record.id]);
 
         for (const [position, row] of record.capacity.entries()) {
             await client.query(
-                `INSERT INTO "temple_capacity" ("id", "templeId", "label", "seats", "position")
+                `INSERT INTO public."temple_capacity" ("id", "templeId", "label", "seats", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
                 [`${record.id}-cap-${position + 1}`, record.id, row.label, row.seats, position]
             );
@@ -481,7 +463,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 
         for (const [position, row] of record.coAdmins.entries()) {
             await client.query(
-                `INSERT INTO "temple_co_admins"
+                `INSERT INTO public."temple_co_admins"
                  ("id", "templeId", "role", "name", "email", "phone", "reference", "appointedOn", "status", "position")
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
                 [
@@ -501,7 +483,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 
         for (const [position, row] of record.committee.entries()) {
             await client.query(
-                `INSERT INTO "temple_committee" ("templeId", "role", "name", "phone", "position")
+                `INSERT INTO public."temple_committee" ("templeId", "role", "name", "phone", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
                 [record.id, row.role, row.name, row.phone, position]
             );
@@ -509,7 +491,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 
         for (const [position, row] of record.documents.entries()) {
             await client.query(
-                `INSERT INTO "temple_documents" ("templeId", "name", "kind", "updated", "position")
+                `INSERT INTO public."temple_documents" ("templeId", "name", "kind", "updated", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
                 [record.id, row.name, row.kind, row.updated, position]
             );
@@ -517,7 +499,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 
         for (const email of record.ownerEmails) {
             await client.query(
-                `INSERT INTO "temple_owners" ("templeId", "email")
+                `INSERT INTO public."temple_owners" ("templeId", "email")
                  VALUES ($1, $2)
                  ON CONFLICT DO NOTHING`,
                 [record.id, email]
@@ -544,7 +526,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
 export const nextId = async (): Promise<string> => {
     const {rows} = await pool.query<{ id: string }>(
         `SELECT "id"
-         FROM "temples"
+         FROM public."temples"
          WHERE "id" ~ '^t-rec-[0-9]+$'`
     );
     const highest = rows.reduce((max, row) => Math.max(max, Number(row.id.replace("t-rec-", ""))), 0);
@@ -559,7 +541,7 @@ export const nextRegistrationId = async (name: string): Promise<string> => {
     const letters = name.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3) || "TMP";
     const {rows} = await pool.query<{ serial: string }>(
         `SELECT SPLIT_PART("registrationId", '-', 3) AS serial
-         FROM "temples"
+         FROM public."temples"
          WHERE "registrationId" IS NOT NULL`
     );
     const highest = rows
@@ -601,11 +583,12 @@ export const create = async (record: NewRecord, ownerEmail: string): Promise<Tem
         await client.query("BEGIN");
 
         await client.query(
-            `INSERT INTO "temples" ("id", "code", "name", "type", "status", "established", "chiefIncumbent",
-                                    "description", "address", "village", "gnDivision", "dsDivision", "district",
-                                    "province", "postalCode", "phone", "phoneAlt", "email", "website", "landExtent",
-                                    "facilities", "danaSessions", "bankName", "bankBranch", "bankAccountName",
-                                    "bankAccountNumber", "submittedOn", "updatedAt")
+            `INSERT INTO public."temples" ("id", "code", "name", "type", "status", "established", "chiefIncumbent",
+                                           "description", "address", "village", "gnDivision", "dsDivision", "district",
+                                           "province", "postalCode", "phone", "phoneAlt", "email", "website",
+                                           "landExtent",
+                                           "facilities", "danaSessions", "bankName", "bankBranch", "bankAccountName",
+                                           "bankAccountNumber", "submittedOn", "updatedAt")
              VALUES ($1, $2, $3, $4, 'Pending approval', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
                      $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, CURRENT_DATE, CURRENT_TIMESTAMP)`,
             [
@@ -639,14 +622,14 @@ export const create = async (record: NewRecord, ownerEmail: string): Promise<Tem
 
         for (const [position, row] of record.capacity.entries()) {
             await client.query(
-                `INSERT INTO "temple_capacity" ("id", "templeId", "label", "seats", "position")
+                `INSERT INTO public."temple_capacity" ("id", "templeId", "label", "seats", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
                 [`${id}-cap-${position + 1}`, id, row.label, row.seats, position]
             );
         }
 
         await client.query(
-            `INSERT INTO "temple_owners" ("templeId", "email")
+            `INSERT INTO public."temple_owners" ("templeId", "email")
              VALUES ($1, $2)
              ON CONFLICT DO NOTHING`,
             [id, ownerEmail.toLowerCase()]
@@ -722,7 +705,7 @@ export const update = async (
 
     if (assignments.length > 0) {
         await pool.query(
-            `UPDATE "temples"
+            `UPDATE public."temples"
              SET ${assignments.join(", ")},
                  "updatedAt" = CURRENT_TIMESTAMP
              WHERE "id" = ${where}`,
@@ -735,11 +718,11 @@ export const update = async (
         try {
             await client.query("BEGIN");
             await client.query(`DELETE
-                                FROM "temple_capacity"
+                                FROM public."temple_capacity"
                                 WHERE "templeId" = $1`, [id]);
             for (const [position, row] of patch.capacity.entries()) {
                 await client.query(
-                    `INSERT INTO "temple_capacity" ("id", "templeId", "label", "seats", "position")
+                    `INSERT INTO public."temple_capacity" ("id", "templeId", "label", "seats", "position")
                      VALUES ($1, $2, $3, $4, $5)`,
                     [`${id}-cap-${position + 1}`, id, row.label, row.seats, position]
                 );
@@ -758,7 +741,7 @@ export const update = async (
 
 export const remove = async (id: string): Promise<boolean> => {
     const {rowCount} = await pool.query(`DELETE
-                                         FROM "temples"
+                                         FROM public."temples"
                                          WHERE "id" = $1`, [id]);
     return (rowCount ?? 0) > 0;
 };
@@ -774,7 +757,7 @@ export type StatusChange = {
 /** Moves a record through the lifecycle and returns the updated row. */
 export const setStatus = async (id: string, change: StatusChange): Promise<TempleRecord | undefined> => {
     await pool.query(
-        `UPDATE "temples"
+        `UPDATE public."temples"
          SET "status"              = $1,
              "approvedOn"          = COALESCE($2, "approvedOn"),
              "deletionRequestedOn" = $3,
@@ -794,20 +777,10 @@ export const setStatus = async (id: string, change: StatusChange): Promise<Templ
     return findById(id);
 };
 
-export const owners = async (id: string): Promise<string[]> => {
-    const {rows} = await pool.query<{ email: string }>(
-        `SELECT "email"
-         FROM "temple_owners"
-         WHERE "templeId" = $1`,
-        [id]
-    );
-    return rows.map((row) => row.email);
-};
-
 export const isOwner = async (id: string, email: string): Promise<boolean> => {
     const {rows} = await pool.query<{ one: number }>(
         `SELECT 1 AS one
-         FROM "temple_owners"
+         FROM public."temple_owners"
          WHERE "templeId" = $1
            AND LOWER("email") = LOWER($2)`,
         [id, email]
@@ -821,8 +794,8 @@ export const coAdminAssignment = async (
 ): Promise<{ templeId: string; templeName: string } | undefined> => {
     const {rows} = await pool.query<{ templeId: string; templeName: string }>(
         `SELECT c."templeId", t."name" AS "templeName"
-         FROM "temple_co_admins" c
-                  JOIN "temples" t ON t."id" = c."templeId"
+         FROM public."temple_co_admins" c
+                  JOIN public."temples" t ON t."id" = c."templeId"
          WHERE LOWER(c."email") = LOWER($1)`,
         [email]
     );
@@ -841,7 +814,7 @@ export type CoAdminInput = {
 export const addCoAdmin = async (templeId: string, input: CoAdminInput): Promise<PublicCoAdmin> => {
     const {rows: existing} = await pool.query<{ count: number }>(
         `SELECT COUNT(*)::int AS count
-         FROM "temple_co_admins"
+         FROM public."temple_co_admins"
          WHERE "templeId" = $1`,
         [templeId]
     );
@@ -849,7 +822,7 @@ export const addCoAdmin = async (templeId: string, input: CoAdminInput): Promise
     const id = `${templeId}-co-${position + 1}-${Date.now().toString(36)}`;
 
     const {rows} = await pool.query<CoAdminRow>(
-        `INSERT INTO "temple_co_admins"
+        `INSERT INTO public."temple_co_admins"
          ("id", "templeId", "role", "name", "email", "phone", "reference", "appointedOn", "status", "position")
          VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8, $9)
          RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
@@ -864,7 +837,7 @@ export const updateCoAdmin = async (
     input: CoAdminInput
 ): Promise<PublicCoAdmin | undefined> => {
     const {rows} = await pool.query<CoAdminRow>(
-        `UPDATE "temple_co_admins"
+        `UPDATE public."temple_co_admins"
          SET "role" = $1,
              "name" = $2,
              "email" = $3,
@@ -883,7 +856,7 @@ export const updateCoAdmin = async (
 export const removeCoAdmin = async (templeId: string, coAdminId: string): Promise<boolean> => {
     const {rowCount} = await pool.query(
         `DELETE
-         FROM "temple_co_admins"
+         FROM public."temple_co_admins"
          WHERE "id" = $1
            AND "templeId" = $2`,
         [coAdminId, templeId]
