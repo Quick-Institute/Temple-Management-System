@@ -233,19 +233,28 @@ export const list = async (
         params
     );
 
-    const countResult = await pool.query<{ status: string; total: number }>(
-        `SELECT t."status", COUNT(*)::int AS total
-         FROM public."temples" t ${clause}
-         GROUP BY t."status"`,
+    /*
+     * One row per request, one column per status - COUNT + CASE instead of GROUP BY, so there is no
+     * non-aggregated column in the select list at all. Same numbers as grouping, and every SQL parser
+     * (and every SQL dialect setting in an editor) is happy with it.
+     */
+    const statusColumns = TEMPLE_STATUSES.map((status, index) =>
+        `SUM(CASE WHEN t."status" = '${status.replace(/'/g, "''")}' THEN 1 ELSE 0 END)::int AS "s${index}"`
+    ).join(',\n                ');
+
+    const countResult = await pool.query<Record<string, number>>(
+        `SELECT ${statusColumns}
+         FROM public."temples" t ${clause}`,
         params
     );
 
     const counts: Record<string, number> = {all: 0};
-    for (const status of TEMPLE_STATUSES) counts[status] = 0;
-    for (const row of countResult.rows) {
-        counts[row.status] = row.total;
-        counts.all += row.total;
-    }
+    const countRow = countResult.rows[0] ?? {};
+    TEMPLE_STATUSES.forEach((status, index) => {
+        const value = Number(countRow[`s${index}`] ?? 0);
+        counts[status] = value;
+        counts.all += value;
+    });
 
     const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
     const page = Math.max(options.page ?? 1, 1);
