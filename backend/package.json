@@ -4,11 +4,13 @@
   "description": "Backend API for the Temple Management System - registration, email verification and temple records.",
   "main": "index.js",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "dev": "node init && tsx watch src/server.ts",
+    "build": "node init && tsc",
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "start": "node dist/server.js",
+    "start": "node init && node dist/server.js",
     "seed": "tsx script/seed.ts",
+    "seed:temples": "tsx script/seed-temple-records.ts",
+    "seed:admin": "tsx script/seed-super-admin.ts",
     "reset": "tsx script/reset.ts",
     "test": "npm run build && node --test test/*.test.mjs"
   },

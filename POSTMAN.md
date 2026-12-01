@@ -1,7 +1,18 @@
-# Postman guide - testing the registration API
+# Postman guide - testing the API
 
-Everything needed to test the registration backend with **Postman**: import the collection, run the
-19-request flow, read the responses, and check the result in PostgreSQL. No frontend is involved.
+Everything needed to test the backend with **Postman**: import the collection, run the 37-request
+flow, read the responses, and check the result in PostgreSQL. No frontend is involved.
+
+The requests are grouped **by the role allowed to send them** - the same five sections in the
+collection and in this guide:
+
+| Section                 | Who                | What is in it                                                                                                                    |
+|-------------------------|--------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| **Common**              | any role           | health, temple list and reference data, sign-in, email verification, current user, the deliberate `400` / `401` / `409` failures |
+| **Super Administrator** | `super-admin`      | the review queue: every record, one record, send back for changes, approve                                                       |
+| **Temple Admin**        | `temple-admin`     | own temples, create, update, Co-Administrators, deletion requests, drop a request, register                                      |
+| **Committee Member**    | `committee-member` | register against an existing temple                                                                                              |
+| **Family User**         | `family-user`      | register with a NIC                                                                                                              |
 
 Collection file: **`POSTMAN-COLLECTION.json`** (repository root)
 Base URL: **`http://localhost:5000`**
@@ -10,12 +21,13 @@ Base URL: **`http://localhost:5000`**
 
 ## 0. Before you start
 
-| Need                                   | How                                                                                              |
-|----------------------------------------|--------------------------------------------------------------------------------------------------|
-| PostgreSQL running + database + tables | [PGADMIN.md](PGADMIN.md) steps 1–4                                                               |
-| Registration tables created            | `cd backend && npm run seed` → `Done. temples: 15, users: 0` (creates the `registration` schema) |
-| Backend running                        | `cd backend && npm run dev` → `Server running at http://localhost:5000`                          |
-| Postman installed                      | <https://www.postman.com/downloads/> (desktop app or web)                                        |
+| Need                                   | How                                                                                                 |
+|----------------------------------------|-----------------------------------------------------------------------------------------------------|
+| PostgreSQL running + database + tables | [PGADMIN.md](PGADMIN.md) steps 1–4                                                                  |
+| Registration tables created            | `cd backend && npm run seed` → creates the `registration` schema and the super admin account        |
+| Temple information records seeded      | `cd backend && npm run seed:temples` → `Done. 5 temple records` (needed for requests 3d, 3e and 3g) |
+| Backend running                        | `cd backend && npm run dev` → `Server running at http://localhost:5000`                             |
+| Postman installed                      | <https://www.postman.com/downloads/> (desktop app or web)                                           |
 
 Confirm the server is alive before touching Postman:
 
@@ -31,21 +43,28 @@ The server refuses to start at all if PostgreSQL is unreachable, so a healthy `/
 ## 1. Import the collection
 
 1. Postman → **Import** (top left) → **Files** → choose `POSTMAN-COLLECTION.json` from the repo root.
-2. The collection **"Temple Management System - Registration API"** appears in the left sidebar with
-   20 requests in run order.
+2. The collection **"Temple Management System - Registration API"** appears in the left sidebar as **five role
+   folders** - *Common*, *Super Administrator*, *Temple Admin*, *Committee Member*, *Family User* - holding 37 requests
+   in total.
 3. Click the collection name → **Variables** tab. Everything is pre-filled; you only need to check
    `baseUrl`:
 
-| Variable            | Default                 | Used for                                              |
-|---------------------|-------------------------|-------------------------------------------------------|
-| `baseUrl`           | `http://localhost:5000` | every request                                         |
-| `token`             | *(empty)*               | JWT - filled automatically by any successful Register |
-| `userId`            | *(empty)*               | filled automatically by Register                      |
-| `templeCode`        | `SMB-VIH-0042`          | committee / family registrations                      |
-| `verificationToken` | *(empty)*               | filled automatically by Register                      |
-| `verificationUrl`   | *(empty)*               | the exact link that was emailed                       |
-| `district`          | `Colombo`               | a valid district, refreshed by request 3b             |
-| `committee`         | `Dayaka Sabhawa`        | a valid committee, refreshed by request 3b            |
+| Variable             | Default                       | Used for                                                |
+|----------------------|-------------------------------|---------------------------------------------------------|
+| `baseUrl`            | `http://localhost:5000`       | every request                                           |
+| `token`              | *(empty)*                     | JWT - filled automatically by any successful Register   |
+| `userId`             | *(empty)*                     | filled automatically by Register                        |
+| `templeCode`         | `SMB-VIH-0042`                | committee / family registrations                        |
+| `templeRecordId`     | `t-rec-1`                     | temple record detail; refreshed by 3d and 3j            |
+| `superToken`         | *(empty)*                     | JWT for the system-administrator actions - filled by 0b |
+| `superAdminEmail`    | `superadmin@quicksolution.lk` | sign-in for 0b / 4c                                     |
+| `superAdminPassword` | `super@2026`                  | sign-in for 0b (change it in `.env`, then re-seed)      |
+| `coAdminId`          | *(empty)*                     | saved by 3l, used by 3n                                 |
+| `coAdminEmail`       | *(empty)*                     | unique Co-Administrator email, made by 3j               |
+| `verificationToken`  | *(empty)*                     | filled automatically by Register                        |
+| `verificationUrl`    | *(empty)*                     | the exact link that was emailed                         |
+| `district`           | `Colombo`                     | a valid district, refreshed by request 3b               |
+| `committee`          | `Dayaka Sabhawa`              | a valid committee, refreshed by request 3b              |
 
 > Every variable lives on the **collection**, so nothing needs saving and nothing leaks between
 > collections. If you prefer environments: duplicate them into a Postman Environment with the same
@@ -53,31 +72,78 @@ The server refuses to start at all if PostgreSQL is unreachable, so a healthy `/
 
 ---
 
-## 2. Run order
+## 2. Requests by role
 
-Send them top to bottom (or use **Run collection**). Expected outcomes:
+Send them top to bottom inside a folder, or press **Run collection** - the folders run in the order
+below and each one only fills the variables the next one needs.
 
-| #   | Request                                   | Method & path                        | Expect                       |
-|-----|-------------------------------------------|--------------------------------------|------------------------------|
-| 1   | Health                                    | `GET /api/health`                    | `200`                        |
-| 2   | Temples – List                            | `GET /api/temples`                   | `200`, 15 temples            |
-| 3   | Temples – Get by code                     | `GET /api/temples/SMB-VIH-0042`      | `200`                        |
-| 3b  | Registration options                      | `GET /api/registration/options`      | `200`, 3 roles, 25 districts |
-| 3c  | Registration districts                    | `GET /api/registration/districts`    | `200`, 25 districts          |
-| 4   | Register – Temple Admin                   | `POST /api/auth/register`            | `201`                        |
-| 4b  | Register – Temple Admin (Other)           | `POST /api/auth/register`            | `201`                        |
-| 5   | Register – Committee Member               | `POST /api/auth/register`            | `201`                        |
-| 5b  | Register – Committee Member (Other/Other) | `POST /api/auth/register`            | `201`                        |
-| 6   | Register – Family User                    | `POST /api/auth/register`            | `201`                        |
-| 7   | Verify email                              | `GET /api/auth/verify-email?token=…` | `200` `EMAIL_VERIFIED`       |
-| 7b  | Resend verification                       | `POST /api/auth/resend-verification` | `200`                        |
-| 8   | Mail status                               | `GET /api/auth/mail-status`          | `200`, `smtpConfigured`      |
-| 9   | Get current user                          | `GET /api/auth/me` + Bearer          | `200`                        |
-| 11  | Errors – weak payload                     | `POST /api/auth/register`            | `400` + `errors`             |
-| 12  | Errors – duplicate email                  | `POST /api/auth/register`            | `409`                        |
-| 13  | Errors – unknown temple                   | `POST /api/auth/register`            | `400`                        |
-| 13b | Errors – district/designation             | `POST /api/auth/register`            | `400`                        |
-| 14  | Errors – no token                         | `GET /api/auth/me`                   | `401`                        |
+### 2.1 Common - every role (16 requests)
+
+| #   | Request                       | Method & path                        | Expect                                  |
+|-----|-------------------------------|--------------------------------------|-----------------------------------------|
+| 0b  | Sign in - Super Administrator | `POST /api/auth/login`               | `200`, fills `superToken`               |
+| 4c  | Sign in - wrong password      | `POST /api/auth/login`               | `401`, same message as an unknown email |
+| 1   | Health                        | `GET /api/health`                    | `200`                                   |
+| 2   | Temples - list                | `GET /api/temples`                   | `200`, 15 temples                       |
+| 3   | Temple by code                | `GET /api/temples/SMB-VIH-0042`      | `200`                                   |
+| 3b  | Registration options          | `GET /api/registration/options`      | `200`, 3 roles, 25 districts            |
+| 3c  | Districts                     | `GET /api/registration/districts`    | `200`, 25 districts                     |
+| 7   | Verify email                  | `GET /api/auth/verify-email?token=…` | `200` `EMAIL_VERIFIED`                  |
+| 7b  | Resend verification           | `POST /api/auth/resend-verification` | `200` (always)                          |
+| 8   | Mail status                   | `GET /api/auth/mail-status`          | `200`, `smtpConfigured`                 |
+| 9   | Current user                  | `GET /api/auth/me + Bearer`          | `200`                                   |
+| 11  | Errors - weak payload         | `POST /api/auth/register`            | `400` + `errors`                        |
+| 12  | Errors - duplicate email      | `POST /api/auth/register`            | `409`                                   |
+| 13  | Errors - unknown temple code  | `POST /api/auth/register`            | `400`                                   |
+| 13b | Errors - district/designation | `POST /api/auth/register`            | `400`                                   |
+| 14  | Errors - no token             | `GET /api/auth/me`                   | `401`                                   |
+
+### 2.2 Super Administrator (6 requests)
+
+Sign in with **0b** first: it stores the token in `{{superToken}}`.
+
+| #  | Request                               | Method & path                               | Expect                        |
+|----|---------------------------------------|---------------------------------------------|-------------------------------|
+| 3d | Temple records - list (all)           | `GET /api/temple-records`                   | `200`, counts + summaries     |
+| 3e | Temple records - filter/search/paging | `GET /api/temple-records?status=…`          | `200`, matching rows only     |
+| 3g | Temple record - one                   | `GET /api/temple-records/t-rec-1`           | `200`, 33 fields              |
+| 3h | Errors - unknown temple record        | `GET /api/temple-records/nope`              | `404`                         |
+| 3o | Send back for changes                 | `POST …/{{templeRecordId}}/request-changes` | `200`, note stored            |
+| 3p | Approve                               | `POST …/{{templeRecordId}}/approve`         | `200`, registration id issued |
+
+### 2.3 Temple Admin (12 requests)
+
+Run **4** (or sign in with 0b) so `{{token}}` is filled, then **3j** so `{{templeRecordId}}` exists.
+
+| #  | Request                           | Method & path                                  | Expect                       |
+|----|-----------------------------------|------------------------------------------------|------------------------------|
+| 3f | My temples                        | `GET /api/temple-records/mine + Bearer`        | `200`                        |
+| 3i | Errors - my temples without token | `GET /api/temple-records/mine`                 | `401`                        |
+| 3j | Create a temple request           | `POST /api/temple-records`                     | `201`, `Pending approval`    |
+| 3k | Update a record                   | `PATCH /api/temple-records/{{templeRecordId}}` | `200`, only sent fields move |
+| 3l | Co-Administrator - appoint        | `POST …/{{templeRecordId}}/co-admins`          | `201`                        |
+| 3m | Co-Administrator - duplicate      | `same request, same person`                    | `409`                        |
+| 3n | Co-Administrator - remove         | `DELETE …/co-admins/{{coAdminId}}`             | `200`                        |
+| 3q | Request deletion                  | `POST …/{{templeRecordId}}/request-deletion`   | `200`                        |
+| 3r | Cancel deletion                   | `POST …/{{templeRecordId}}/cancel-deletion`    | `200`, back to `Active`      |
+| 3s | Errors - write without a token    | `POST /api/temple-records`                     | `401`                        |
+| 4  | Register - Temple Admin           | `POST /api/auth/register`                      | `201`                        |
+| 4b | Register - Temple Admin (Other)   | `POST /api/auth/register`                      | `201`                        |
+
+### 2.4 Committee Member (2 requests)
+
+`templeCode` must be one of the seeded temples - committee members join an existing one.
+
+| #  | Request                                   | Method & path             | Expect |
+|----|-------------------------------------------|---------------------------|--------|
+| 5  | Register - Committee Member               | `POST /api/auth/register` | `201`  |
+| 5b | Register - Committee Member (Other/Other) | `POST /api/auth/register` | `201`  |
+
+### 2.5 Family User (1 request)
+
+| # | Request                | Method & path             | Expect |
+|---|------------------------|---------------------------|--------|
+| 6 | Register - Family User | `POST /api/auth/register` | `201`  |
 
 **Every email and every NIC must be unique.** Re-running a Register request returns `409` - change the
 address (and the `nic` on the family-user payload), or reset the database (`npm run reset`).
@@ -91,10 +157,89 @@ instead of you reading JSON by eye.
 
 Every step below stands on its own - method, URL, headers, body and the response to expect - so you
 can work through it **without importing anything**. Set one Postman variable, `baseUrl` =
-`http://localhost:5000` (or paste the URL directly), and copy the two tokens the responses hand you:
-`token` → `/api/auth/me`, `emailVerification.token` → verification.
+`http://localhost:5000` (or paste the URL directly), and copy the tokens the responses hand you:
+`token` → `/api/auth/me` and every write, `superToken` → the approval actions,
+`emailVerification.token` → verification.
 
-### 1 · Health
+The steps run in role order, matching the folders. A step number never changes, so `3j` means the same
+request here, in section 2 and in the collection.
+
+### 3.1 Common - every role
+
+Nothing here needs a special role: reference data, sign-in, email verification and the error cases
+behave the same for a Super Administrator, a Temple Admin, a Committee Member and a Family User.
+
+#### 0b · Sign in
+
+```http
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "superadmin@quicksolution.lk", "password": "super@2026" }
+```
+
+Expected `200`:
+
+```json
+{
+  "success": true,
+  "message": "Signed in.",
+  "user": {
+    "id": "…",
+    "role": "super-admin",
+    "firstName": "System",
+    "lastName": "Administrator",
+    "email": "superadmin@quicksolution.lk",
+    "status": "active",
+    "emailVerified": true
+  },
+  "token": "eyJhbGciOi…"
+}
+```
+
+The token carries `role: "super-admin"`, which is what 3o and 3p check, so it is the only thing you
+need for the approval actions - no hand-signed JWT. The collection's step **0b** saves it into
+`superToken` (and the same string works in `token`).
+
+The account comes from `npm run seed`, which creates it or - if it already exists - resets its
+password. `npm run seed:admin` does the same thing on its own, when the database is already set up:
+
+| Setting                | Default                       |
+|------------------------|-------------------------------|
+| `SUPER_ADMIN_EMAIL`    | `superadmin@quicksolution.lk` |
+| `SUPER_ADMIN_PASSWORD` | `super@2026`                  |
+
+Change the password in `backend/.env` and run `npm run seed:admin` again before this leaves your machine.
+
+What the endpoint refuses:
+
+| Response | When                                                                                                                       |
+|----------|----------------------------------------------------------------------------------------------------------------------------|
+| `400`    | `email` or `password` missing → `errors.email` / `errors.password`                                                         |
+| `401`    | wrong password **or** an email that does not exist - deliberately the same sentence                                        |
+| `403`    | `EMAIL_NOT_VERIFIED` - the address was never confirmed (only possible for registered accounts, the seeded one is verified) |
+| `403`    | `ACCOUNT_SUSPENDED` - `users.status` is `suspended`                                                                        |
+| `429`    | more than 10 attempts in 15 minutes (`LOGIN_RATE_LIMIT_MAX`)                                                               |
+
+Any other account you registered works here too, using the password you chose at registration - its
+token just carries `temple-admin`, `committee-member` or `family-user` instead.
+
+#### 4c · Sign in - wrong password → `401`
+
+```http
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{superAdminEmail}}", "password": "definitely-not-the-password" }
+```
+
+→ `401 {"success": false, "message": "Email or password is incorrect."}`
+
+An email that does not exist answers with the **same** status and the same sentence, so sign-in cannot
+be used to discover which addresses are registered. Missing fields are a `400` with
+`errors.email` / `errors.password`.
+
+#### 1 · Health
 
 ```http
 GET {{baseUrl}}/api/health
@@ -115,7 +260,7 @@ calls in a minute.
 
 The registration endpoints below all live on the same app and the same port.
 
-### 2 · Temples
+#### 2 · Temples
 
 ```http
 GET {{baseUrl}}/api/temples
@@ -143,7 +288,7 @@ Expected `200`:
 
 A committee member or family user must send one of these `code` values as `templeCode`.
 
-### 3 · One temple
+#### 3 · One temple
 
 ```http
 GET {{baseUrl}}/api/temples/smb-vih-0042
@@ -151,7 +296,7 @@ GET {{baseUrl}}/api/temples/smb-vih-0042
 
 Case-insensitive. `404` with `"Temple not found."` for an unknown code.
 
-### 3b · Registration options
+#### 3b · Registration options
 
 ```http
 GET {{baseUrl}}/api/registration/options
@@ -230,7 +375,7 @@ Expected `200`:
 
 This is the list the API validates against. Read it before inventing a value.
 
-### 3c · Districts
+#### 3c · Districts
 
 ```http
 GET {{baseUrl}}/api/registration/districts
@@ -257,9 +402,627 @@ Expected `200`:
 
 ---
 
-## 4. Registering each role
+---
 
-### 4 · Temple admin
+#### Email delivery settings (SMTP)
+
+Mail goes out over **SMTP only** - there is no second transport and nothing is written to disk.
+Fill these in `backend/.env` before any email can be sent:
+
+```env
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=your.address@gmail.com
+SMTP_PASS=your_app_password
+MAIL_FROM=Temple Management System <your.address@gmail.com>
+```
+
+| Provider                    | Settings                                                                                                                                                                            |
+|-----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Gmail**                   | `smtp.gmail.com`, 587, `false`. Needs an **App Password**: Google Account → Security → turn on 2-Step Verification → App passwords. Your normal password is rejected (`535-5.7.8`). |
+| **Mailtrap** (safe testing) | `sandbox.smtp.mailtrap.io`, 2525, `false`, the username/password from your inbox                                                                                                    |
+| **Brevo**                   | `smtp-relay.brevo.com`, 587, `false`                                                                                                                                                |
+| **SendGrid**                | `smtp.sendgrid.net`, 587, `false`, user `apikey`, password = your API key                                                                                                           |
+| **Outlook / Microsoft 365** | `smtp.office365.com`, 587, `false`                                                                                                                                                  |
+
+Port `465` needs `SMTP_SECURE=true`. Restart `npm run dev` after editing `.env` - the transporter is
+built once at startup, and `[mail] SMTP ready: smtp.gmail.com` confirms it.
+
+#### 7 · Verify email
+
+```http
+GET {{baseUrl}}/api/auth/verify-email?token={{verificationToken}}
+```
+
+This is exactly what the emailed link opens (`FRONTEND_URL/auth/verify-email?token=…` - one URL, no
+`/success` or `/expired` paths on the backend).
+
+Expected `200`:
+
+```json
+{
+  "success": true,
+  "code": "EMAIL_VERIFIED",
+  "message": "Email address confirmed. Thank you.",
+  "user": {
+    "id": "1f3a3678-f6db-49e7-96e0-f73e6f7534aa",
+    "email": "kasun.family@example.com",
+    "firstName": "Kasun",
+    "emailVerified": true,
+    "emailVerifiedAt": "2026-11-17T07:14:24.737Z"
+  }
+}
+```
+
+| Code               | Status | Meaning                                                           |
+|--------------------|--------|-------------------------------------------------------------------|
+| `EMAIL_VERIFIED`   | `200`  | just confirmed                                                    |
+| `ALREADY_VERIFIED` | `200`  | the link had already been used (clicking twice is not a dead end) |
+| `TOKEN_INVALID`    | `400`  | unknown or malformed token                                        |
+| `TOKEN_EXPIRED`    | `410`  | past `EMAIL_VERIFICATION_TTL_HOURS` (24 h)                        |
+| `TOKEN_REQUIRED`   | `400`  | no `?token=` at all                                               |
+
+`POST /api/auth/verify-email` with `{ "token": "…" }` does the same, if you prefer not to put the
+token in the query string.
+
+#### 7b · Resend
+
+```http
+POST {{baseUrl}}/api/auth/resend-verification
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "email": "kasun.family@example.com"
+}
+```
+
+```json
+{
+  "success": true,
+  "message": "If that address has an unconfirmed account, a new confirmation email is on its way.",
+  "emailVerification": {
+    "sent": true,
+    "expiresInHours": 24,
+    "token": "…"
+  }
+}
+```
+
+The wording is identical for an unknown address (no account enumeration). A new token **invalidates**
+the old one. Limit: 10 per 15 minutes per IP.
+
+#### 8 · Mail status → `200`
+
+```bash
+curl http://localhost:5000/api/auth/mail-status
+# {"success":true,"smtpConfigured":true}
+```
+
+`false` means `SMTP_HOST`/`SMTP_USER` are missing: registration still succeeds, but the response says
+`emailVerification.sent: false` with the reason, and `GET /api/auth/verify-email` will not have a link
+to click.
+
+**You still do not need to open the inbox.** Outside production the registration response returns
+`verifyUrl` and `token` (`EXPOSE_VERIFICATION_LINK=true`), and the collection saves the token
+automatically - so the whole flow can be tested from Postman even when delivery is failing.
+
+If SMTP is down or unconfigured the rest of the flow still works: the token exists, the link is
+returned, and step 7 confirms the address.
+
+#### 9 · Current user
+
+```http
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{token}}
+```
+
+Returns the same `user` object, including `emailVerified: true` after step 7. Without the header:
+`401 {"success":false,"message":"Missing Authorization: Bearer <token> header."}`.
+
+`password_hash` is never returned by any endpoint.
+
+---
+
+#### Deliberate failures → `400` / `409` / `401`
+
+Five requests that send broken or unauthorised data on purpose. They need no role - the same answers
+come back whoever is signed in - and each one asserts the exact message, so a validation change shows
+up as a failing test rather than a surprise later.
+
+#### 11 · Weak payload → `400`
+
+```http
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "role": "family-user",
+  "firstName": "",
+  "email": "not-an-email",
+  "password": "weak",
+  "confirmPassword": "nope",
+  "nic": "123",
+  "postalCode": "12",
+  "agreedToTerms": false
+}
+```
+
+```json
+{
+  "success": false,
+  "message": "Validation failed.",
+  "errors": {
+    "firstName": "First name is required.",
+    "lastName": "Last name is required.",
+    "email": "Enter a valid email address.",
+    "phone": "Phone number is required.",
+    "password": "Password must be at least 8 characters long. Password must contain both lowercase and uppercase letters. Password must contain at least one number. Password must contain at least one symbol (e.g. @, #, !).",
+    "confirmPassword": "Passwords do not match.",
+    "agreedToTerms": "You must accept the Terms and Privacy Policy.",
+    "templeName": "Enter the name of your temple.",
+    "templeCode": "Enter the temple code given by the temple office.",
+    "address": "Enter your address.",
+    "village": "Enter your village.",
+    "district": "Select your district.",
+    "postalCode": "Postal code must be exactly 5 digits.",
+    "nic": "Enter a valid NIC (e.g. 901234567V or 200901234567)."
+  }
+}
+```
+
+Every bad field is reported at once, with the field name as the key - exactly what a form needs.
+
+#### 12 · Duplicate email → `409`
+
+```http
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "success": false,
+  "message": "An account with this email already exists.",
+  "errors": {
+    "email": "This email is already registered."
+  }
+}
+```
+
+A duplicate **NIC** answers the same way with `errors.nic`.
+
+#### 13 · Unknown temple code → `400`
+
+```http
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "success": false,
+  "message": "Validation failed.",
+  "errors": {
+    "templeCode": "Temple code not found. Check the code or pick a temple from GET /api/temples."
+  }
+}
+```
+
+#### 13b · Value outside the lists → `400`
+
+```http
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+```
+
+A `district` that is not one of the 25, or a designation that belongs to the other role (`"Chief Incumbent Monk"` on a
+committee member):
+
+Request body:
+
+```json
+{
+  "errors": {
+    "district": "District must be one of the 25: Ampara, Anuradhapura, … or Vavuniya.",
+    "designation": "Designation must be one of: President, Vice-President, Secretary, Assistant Secretary, Treasurer, Committee Member or Other."
+  }
+}
+```
+
+#### 14 · No token → `401`
+
+```http
+GET {{baseUrl}}/api/auth/me
+```
+
+Expected `401`:
+
+```json
+{
+  "success": false,
+  "message": "Missing Authorization: Bearer <token> header."
+}
+```
+
+---
+
+### 3.2 Super Administrator - the review queue
+
+Only this role reviews requests: it reads every record whatever its status, and moves it on with **approve** or **send
+back for changes**. The account comes from `npm run seed`
+(`SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`); step **0b** signs it in.
+
+- **Roles** - approving a request or sending it back needs `role: "super-admin"` in the token, which
+  step 0b hands out for `superadmin@quicksolution.lk`. An email listed in `SUPER_ADMIN_EMAILS` still
+  works for tokens minted before sign-in existed. Anything else is
+  `403 Only the system administrator can do that.`
+
+**Getting a `superToken`** - send step **0b** (Sign in - Super Administrator) and the collection stores
+`body.token` in `superToken` for you:
+
+```http
+POST {{baseUrl}}/api/auth/login
+{ "email": "{{superAdminEmail}}", "password": "{{superAdminPassword}}" }
+```
+
+If you only want the raw token without Postman:
+
+```bash
+curl -s -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"superadmin@quicksolution.lk","password":"super@2026"}'
+```
+
+The reads below work for any signed-in account, but they are what the super-admin screens call, so
+they live here.
+
+#### 3d · All temple records
+
+```http
+GET {{baseUrl}}/api/temple-records
+GET {{baseUrl}}/api/temple-records?limit=2&page=1
+```
+
+Expected `200` - one summary row per temple, the counts the status chips print, and paging:
+
+```json
+{
+  "success": true,
+  "count": 2,
+  "total": 5,
+  "page": 1,
+  "limit": 2,
+  "pages": 3,
+  "counts": {
+    "all": 5,
+    "Pending approval": 1,
+    "Active": 2,
+    "Changes requested": 1,
+    "Deletion requested": 1
+  },
+  "temples": [
+    {
+      "id": "t-rec-5",
+      "registrationId": "LEN-VIH-0045",
+      "name": "Sri Bodhiraja Len Viharaya",
+      "type": "Len Viharaya",
+      "status": "Deletion requested",
+      "village": "Mawanella",
+      "district": "Kegalle",
+      "submittedOn": "2024-06-11",
+      "approvedOn": "2024-07-02",
+      "coAdminCount": 0,
+      "seats": 60
+    }
+  ]
+}
+```
+
+`counts.all` always equals the four statuses added together. `limit` is capped at 50.
+
+#### 3e · Filter, search and page
+
+```http
+GET {{baseUrl}}/api/temple-records?status=Active&search=bodhi&page=1&limit=10
+```
+
+| Query        | Values                                                                         | Notes                                                              |
+|--------------|--------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| `status`     | `all`, `Pending approval`, `Active`, `Changes requested`, `Deletion requested` | anything else is a `400`                                           |
+| `search`     | any text                                                                       | matches name, village, district, registration id, case-insensitive |
+| `ownerEmail` | an email address                                                               | only temples that admin controls                                   |
+| `page`       | `1`, `2`, …                                                                    | default `1`                                                        |
+| `limit`      | `1`–`50`                                                                       | default `10`                                                       |
+
+The same filter can be written without the collection: `curl "http://localhost:5000/api/temple-records?status=Active"`.
+
+#### 3g · One full record
+
+```http
+GET {{baseUrl}}/api/temple-records/{{templeRecordId}}
+```
+
+Expected `200` - 33 fields, including the child collections:
+
+```json
+{
+  "success": true,
+  "temple": {
+    "id": "t-rec-2",
+    "registrationId": null,
+    "name": "Sri Wijayarama Purana Viharaya",
+    "status": "Pending approval",
+    "village": "Horana",
+    "district": "Kalutara",
+    "submittedOn": "2026-10-24",
+    "approvedOn": null,
+    "capacity": [
+      {
+        "id": "t-rec-2-cap-1",
+        "label": "Dana hall",
+        "seats": "120"
+      }
+    ],
+    "banking": {
+      "bank": "People's Bank",
+      "branch": "Horana",
+      "accountName": "Sri Wijayarama Dayaka Sabha",
+      "accountNumber": "1180045672"
+    },
+    "ownerEmails": [
+      "templeadmin02@temple.lk",
+      "templeadmin@temple.lk"
+    ]
+  }
+}
+```
+
+The full set: `id`, `registrationId`, `name`, `type`, `status`, `established`, `chiefIncumbent`,
+`description`, `address`, `village`, `gnDivision`, `dsDivision`, `district`, `province`,
+`postalCode`, `phone`, `phoneAlt`, `email`, `website`, `landExtent`, `facilities`, `danaSessions`,
+`capacity`, `banking`, `coAdmins`, `committee`, `documents`, `submittedOn`, `approvedOn`,
+`deletionRequestedOn`, `reviewNote`, `ownerEmail`, `ownerEmails`. Dates are `YYYY-MM-DD`.
+
+#### 3h · Unknown record → `404`
+
+```http
+GET {{baseUrl}}/api/temple-records/does-not-exist
+```
+
+```json
+{
+  "success": false,
+  "message": "Temple not found."
+}
+```
+
+#### 3o–3p · The approval lifecycle (Super Administrator)
+
+```http
+POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/request-changes
+Authorization: Bearer {{superToken}}
+{ "note": "Please attach the land deed." }
+```
+
+→ `200`, status `Changes requested`, `reviewNote` stored, and the record is editable again.
+A missing note is `400 { "errors": { "note": "Say what needs changing." } }`.
+
+```http
+POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/approve
+Authorization: Bearer {{superToken}}
+```
+
+→ `200`, status `Active`, `approvedOn` stamped, `reviewNote` cleared, and a registration id issued:
+
+```json
+{
+  "success": true,
+  "message": "Approved as SRI-VIH-0046.",
+  "registrationId": "SRI-VIH-0046"
+}
+```
+
+The id is three letters from the temple name, `-VIH-`, then the next free four-digit serial (the seeded records run
+0042–0045). Approving an already Active record is `409`.
+
+### 3.3 Temple Admin - the temples you administer
+
+Everything here needs `Authorization: Bearer {{token}}`. Get one from **4** (Register - Temple Admin),
+which stores `body.token` in `token`, or sign in with 0b and paste that string. One rule the server
+enforces, mirroring the browser store:
+
+- **Ownership** - a Temple Admin may only change temples listed against their email in
+  `temple_owners`. Anything else is `403 You can only change temples you administer.`
+
+The writes are rate-limited to 30 per 15 minutes per IP (`WRITE_RATE_LIMIT_MAX`). Dropping a request
+with `DELETE` only works while it was never approved - after that it has to go through **request-deletion**.
+
+#### 3f · My temples (needs a token)
+
+```http
+GET {{baseUrl}}/api/temple-records/mine
+Authorization: Bearer {{token}}
+```
+
+`token` is filled automatically by **any successful Register** (4, 4b, 5, 5b or 6) - request 9 only *uses* it. The
+server matches the token's email against the `temple_owners` table, so a freshly
+registered user legitimately gets `"total": 0`: the five seeded temples belong to
+`templeadmin@temple.lk` and `templeadmin02@temple.lk`. To see rows without a token, use 3e with
+`?ownerEmail=templeadmin@temple.lk`.
+
+#### 3i · My temples without a token → `401`
+
+```http
+GET {{baseUrl}}/api/temple-records/mine
+```
+
+```json
+{
+  "success": false,
+  "message": "Missing Authorization: Bearer <token> header."
+}
+```
+
+A wrong token now explains itself:
+`must carry the JWT from the Register response (three dot-separated parts), not the email confirmation token`,
+`Session token expired`, or `Token rejected by this server` (different `JWT_SECRET`). The response also
+carries `code`: `JsonWebTokenError` or `TokenExpiredError`.
+
+---
+
+#### 3j · Create a temple request
+
+```http
+POST {{baseUrl}}/api/temple-records
+Authorization: Bearer {{token}}
+Content-Type: application/json
+```
+
+```json
+{
+  "name": "Sri Test Viharaya",
+  "type": "Purana Viharaya",
+  "chiefIncumbent": "Ven. Test Thero",
+  "village": "Wattegama",
+  "district": "Kandy",
+  "phone": "+94 81 234 5678",
+  "email": "office@test-viharaya.example",
+  "established": "1911",
+  "capacity": [
+    {
+      "label": "Dana hall",
+      "seats": "150"
+    }
+  ],
+  "banking": {
+    "bank": "People's Bank",
+    "branch": "Wattegama",
+    "accountName": "Dayaka Sabha",
+    "accountNumber": "1234567890"
+  }
+}
+```
+
+Expected `201` - status `Pending approval`, no registration id yet, and the caller becomes the owner:
+
+```json
+{
+  "success": true,
+  "message": "Temple submitted for approval.",
+  "temple": {
+    "id": "t-rec-6",
+    "status": "Pending approval",
+    "registrationId": null,
+    "submittedOn": "2026-12-01",
+    "ownerEmails": [
+      "you@example.com"
+    ],
+    "capacity": [
+      {
+        "id": "t-rec-6-cap-1",
+        "label": "Dana hall",
+        "seats": "150"
+      }
+    ]
+  }
+}
+```
+
+Required: `name`, `type`, `village`, `district`, `phone`, `chiefIncumbent`. `type` must be one of
+Maha Viharaya, Purana Viharaya, Pirivena, Dharmayathanaya, Len Viharaya, Other (and `Other` needs a
+`description`). Missing or malformed fields come back together as `400` with an `errors` object keyed
+by field name.
+
+#### 3k · Update a record
+
+```http
+PATCH {{baseUrl}}/api/temple-records/{{templeRecordId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "phone": "+94 81 999 0000", "village": "Wattegama Town" }
+```
+
+Only the fields you send are validated and written - everything else stays as it was. An empty body
+is a `400 Nothing to update.` Editing is allowed while the record is `Active`, `Pending approval` or
+`Changes requested`; a temple with a deletion request pending is frozen (`409`).
+
+#### 3l–3n · Co-Administrators
+
+```http
+POST   {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins
+       { "role": "Designated Technical Administrator", "name": "Test Person", "email": "co@example.com" }
+PATCH  {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}
+DELETE {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}
+```
+
+One person may serve one temple. Appointing the same email again - here or on another temple -
+returns `409`:
+
+```json
+{
+  "success": false,
+  "message": "co@example.com is already a Co-Administrator of Sri Sambodhi Maha Viharaya. One Co-Administrator can serve only one temple.",
+  "errors": {
+    "email": "Already appointed to another temple."
+  }
+}
+```
+
+`appointedOn` is stamped with today's date and returned as `YYYY-MM-DD`.
+
+#### 3q–3r · Deletion requests
+
+```http
+POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/request-deletion   → "Deletion requested", date stamped
+POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/cancel-deletion    → back to "Active", date cleared
+```
+
+An approved temple cannot be deleted outright, and a deletion request must be cancelled - not
+deleted - before the temple is editable again.
+
+#### Deleting a request
+
+```http
+DELETE {{baseUrl}}/api/temple-records/{{templeRecordId}}
+Authorization: Bearer {{token}}
+```
+
+Only a request that was never approved can be dropped (`Pending approval` or `Changes requested`).
+Anything else is `409`:
+
+```json
+{
+  "success": false,
+  "message": "Cannot delete a temple that is \"Active\". Allowed here: Pending approval, Changes requested."
+}
+```
+
+#### 3s · Writes without a token → `401`
+
+```http
+POST {{baseUrl}}/api/temple-records
+{ "name": "No token" }
+```
+
+Every write is rate-limited to 30 per 15 minutes per IP (`WRITE_RATE_LIMIT_MAX`).
+
+---
+
+#### 4 · Temple admin
 
 ```http
 POST {{baseUrl}}/api/auth/register
@@ -329,7 +1092,18 @@ and everything else still works - the token and link are there.
 
 `designation: "Other"` requires `designationOther` - that is request **4b**.
 
-### 5 · Committee member
+#### 4b · Temple admin, designation `Other`
+
+Same request as 4 with `"designation": "Other"` plus `"designationOther": "…"`. Without the second
+field the answer is a `400` naming `designationOther` - the server never stores a bare `Other`.
+
+### 3.4 Committee Member
+
+A Committee Member registers *against* an existing temple: `templeCode` is one of the 15 seeded codes (step 2 lists
+them) and `committee` is one of `Dayaka Sabhawa`, `Event or Programme Committee`,
+`Other`.
+
+#### 5 · Committee member
 
 ```http
 POST {{baseUrl}}/api/auth/register
@@ -360,7 +1134,17 @@ Request body:
 `templeCode` must exist in `temples`; `templeId` comes back filled and `templeName` is normalised to
 the name stored in the database.
 
-### 6 · Family user
+#### 5b · Committee member, `Other` / `Other`
+
+Same request as 5 with `"committee": "Other"` + `"committeeOther": "…"` and `"designation": "Other"` +
+`"designationOther": "…"`. Both extra fields are required as soon as the matching value is `Other`.
+
+### 3.5 Family User
+
+A Family User belongs to one temple (`templeCode`) and brings a NIC, unique across the whole table -
+`\d{9}[vVxX]` or `\d{12}`.
+
+#### 6 · Family user
 
 ```http
 POST {{baseUrl}}/api/auth/register
@@ -400,280 +1184,48 @@ English name is stored.
 
 ---
 
-## 5. Email verification (SMTP)
-
-Mail goes out over **SMTP only** - there is no second transport and nothing is written to disk.
-Fill these in `backend/.env` before any email can be sent:
-
-```env
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=your.address@gmail.com
-SMTP_PASS=your_app_password
-MAIL_FROM=Temple Management System <your.address@gmail.com>
-```
-
-| Provider                    | Settings                                                                                                                                                                            |
-|-----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Gmail**                   | `smtp.gmail.com`, 587, `false`. Needs an **App Password**: Google Account → Security → turn on 2-Step Verification → App passwords. Your normal password is rejected (`535-5.7.8`). |
-| **Mailtrap** (safe testing) | `sandbox.smtp.mailtrap.io`, 2525, `false`, the username/password from your inbox                                                                                                    |
-| **Brevo**                   | `smtp-relay.brevo.com`, 587, `false`                                                                                                                                                |
-| **SendGrid**                | `smtp.sendgrid.net`, 587, `false`, user `apikey`, password = your API key                                                                                                           |
-| **Outlook / Microsoft 365** | `smtp.office365.com`, 587, `false`                                                                                                                                                  |
-
-Port `465` needs `SMTP_SECURE=true`. Restart `npm run dev` after editing `.env` - the transporter is
-built once at startup, and `[mail] SMTP ready: smtp.gmail.com` confirms it.
-
-**Check it before anything else**
-
-```bash
-curl http://localhost:5000/api/auth/mail-status
-# {"success":true,"smtpConfigured":true}
-```
-
-`false` means `SMTP_HOST`/`SMTP_USER` are missing: registration still succeeds, but the response says
-`emailVerification.sent: false` with the reason, and `GET /api/auth/verify-email` will not have a link
-to click.
-
-**You still do not need to open the inbox.** Outside production the registration response returns
-`verifyUrl` and `token` (`EXPOSE_VERIFICATION_LINK=true`), and the collection saves the token
-automatically - so the whole flow can be tested from Postman even when delivery is failing.
-
-If SMTP is down or unconfigured the rest of the flow still works: the token exists, the link is
-returned, and step 7 confirms the address.
-
-### 7 · Verify email
-
-```http
-GET {{baseUrl}}/api/auth/verify-email?token={{verificationToken}}
-```
-
-This is exactly what the emailed link opens (`FRONTEND_URL/auth/verify-email?token=…` - one URL, no
-`/success` or `/expired` paths on the backend).
-
-Expected `200`:
-
-```json
-{
-  "success": true,
-  "code": "EMAIL_VERIFIED",
-  "message": "Email address confirmed. Thank you.",
-  "user": {
-    "id": "1f3a3678-f6db-49e7-96e0-f73e6f7534aa",
-    "email": "kasun.family@example.com",
-    "firstName": "Kasun",
-    "emailVerified": true,
-    "emailVerifiedAt": "2026-11-17T07:14:24.737Z"
-  }
-}
-```
-
-| Code               | Status | Meaning                                                           |
-|--------------------|--------|-------------------------------------------------------------------|
-| `EMAIL_VERIFIED`   | `200`  | just confirmed                                                    |
-| `ALREADY_VERIFIED` | `200`  | the link had already been used (clicking twice is not a dead end) |
-| `TOKEN_INVALID`    | `400`  | unknown or malformed token                                        |
-| `TOKEN_EXPIRED`    | `410`  | past `EMAIL_VERIFICATION_TTL_HOURS` (24 h)                        |
-| `TOKEN_REQUIRED`   | `400`  | no `?token=` at all                                               |
-
-`POST /api/auth/verify-email` with `{ "token": "…" }` does the same, if you prefer not to put the
-token in the query string.
-
-### 7b · Resend
-
-```http
-POST {{baseUrl}}/api/auth/resend-verification
-Content-Type: application/json
-```
-
-Request body:
-
-```json
-{
-  "email": "kasun.family@example.com"
-}
-```
-
-```json
-{
-  "success": true,
-  "message": "If that address has an unconfirmed account, a new confirmation email is on its way.",
-  "emailVerification": {
-    "sent": true,
-    "expiresInHours": 24,
-    "token": "…"
-  }
-}
-```
-
-The wording is identical for an unknown address (no account enumeration). A new token **invalidates**
-the old one. Limit: 10 per 15 minutes per IP.
-
-### 8b · Current user
-
-```http
-GET {{baseUrl}}/api/auth/me
-Authorization: Bearer {{token}}
-```
-
-Returns the same `user` object, including `emailVerified: true` after step 7. Without the header:
-`401 {"success":false,"message":"Missing Authorization: Bearer <token> header."}`.
-
-`password_hash` is never returned by any endpoint.
-
 ---
 
-## 6. Deliberate failures
+## 4. Endpoint reference
 
-### 11 · Weak payload → `400`
+| Method & path                        | Body                | Success                               |
+|--------------------------------------|---------------------|---------------------------------------|
+| `GET /api/health`                    | -                   | `200`                                 |
+| `GET /api/temples`                   | -                   | `200` · 15 temples                    |
+| `GET /api/temples/:code`             | -                   | `200` · `404`                         |
+| `GET /api/registration/options`      | -                   | `200`                                 |
+| `GET /api/registration/districts`    | -                   | `200` · 25                            |
+| `POST /api/auth/register`            | role + role fields  | `201` · `400` · `409` · `429`         |
+| `POST /api/auth/login`               | `email`, `password` | `200` · `400` · `401` · `403` · `429` |
+| `GET /api/auth/verify-email?token=`  | -                   | `200` · `400` · `410`                 |
+| `POST /api/auth/verify-email`        | `{ "token": "…" }`  | same                                  |
+| `POST /api/auth/resend-verification` | `{ "email": "…" }`  | `200` (always) · `400` · `429`        |
+| `GET /api/auth/me`                   | - (Bearer)          | `200` · `401`                         |
+| `GET /api/auth/mail-status`          | -                   | `200` · `smtpConfigured`              |
+| `GET /api/temple-records`            | -                   | `200` · filters, counts, paging       |
+| `GET /api/temple-records/mine`       | - (Bearer)          | `200` · `401`                         |
+| `GET /api/temple-records/:id`        | -                   | `200` · `404`                         |
+| `POST /api/temple-records`           | record fields       | `201` · `400` · `401` · `429`         |
+| `PATCH /api/temple-records/:id`      | any record fields   | `200` · `400` · `403` · `409`         |
+| `DELETE /api/temple-records/:id`     | -                   | `200` · `403` · `404` · `409`         |
+| `POST …/:id/approve`                 | -                   | `200` · `403` · `409`                 |
+| `POST …/:id/request-changes`         | `{ "note": "…" }`   | `200` · `400` · `403`                 |
+| `POST …/:id/request-deletion`        | -                   | `200` · `403` · `409`                 |
+| `POST …/:id/cancel-deletion`         | -                   | `200` · `403` · `409`                 |
+| `POST …/:id/co-admins`               | role, name, email   | `201` · `400` · `409`                 |
+| `PATCH …/co-admins/:coAdminId`       | role, name, email   | `200` · `404` · `409`                 |
+| `DELETE …/co-admins/:coAdminId`      | -                   | `200` · `404`                         |
 
-```http
-POST {{baseUrl}}/api/auth/register
-Content-Type: application/json
-```
+That table is the whole surface this collection covers: sign-in, registration and the temple
+information endpoints. The `temple-records` routes read `public.temples` and its child tables; the registration
+routes read the `registration` schema. The same backend also serves the admin module on the same port -
+`/api/users`, `/api/families`, `/api/audit-logs` - which nothing here calls, so it can be ignored
+while testing.
 
-Request body:
-
-```json
-{
-  "role": "family-user",
-  "firstName": "",
-  "email": "not-an-email",
-  "password": "weak",
-  "confirmPassword": "nope",
-  "nic": "123",
-  "postalCode": "12",
-  "agreedToTerms": false
-}
-```
-
-```json
-{
-  "success": false,
-  "message": "Validation failed.",
-  "errors": {
-    "firstName": "First name is required.",
-    "lastName": "Last name is required.",
-    "email": "Enter a valid email address.",
-    "phone": "Phone number is required.",
-    "password": "Password must be at least 8 characters long. Password must contain both lowercase and uppercase letters. Password must contain at least one number. Password must contain at least one symbol (e.g. @, #, !).",
-    "confirmPassword": "Passwords do not match.",
-    "agreedToTerms": "You must accept the Terms and Privacy Policy.",
-    "templeName": "Enter the name of your temple.",
-    "templeCode": "Enter the temple code given by the temple office.",
-    "address": "Enter your address.",
-    "village": "Enter your village.",
-    "district": "Select your district.",
-    "postalCode": "Postal code must be exactly 5 digits.",
-    "nic": "Enter a valid NIC (e.g. 901234567V or 200901234567)."
-  }
-}
-```
-
-Every bad field is reported at once, with the field name as the key - exactly what a form needs.
-
-### 12 · Duplicate email → `409`
-
-```http
-POST {{baseUrl}}/api/auth/register
-Content-Type: application/json
-```
-
-Request body:
-
-```json
-{
-  "success": false,
-  "message": "An account with this email already exists.",
-  "errors": {
-    "email": "This email is already registered."
-  }
-}
-```
-
-A duplicate **NIC** answers the same way with `errors.nic`.
-
-### 13 · Unknown temple code → `400`
-
-```http
-POST {{baseUrl}}/api/auth/register
-Content-Type: application/json
-```
-
-Request body:
-
-```json
-{
-  "success": false,
-  "message": "Validation failed.",
-  "errors": {
-    "templeCode": "Temple code not found. Check the code or pick a temple from GET /api/temples."
-  }
-}
-```
-
-### 13b · Value outside the lists → `400`
-
-```http
-POST {{baseUrl}}/api/auth/register
-Content-Type: application/json
-```
-
-A `district` that is not one of the 25, or a designation that belongs to the other role (`"Chief Incumbent Monk"` on a
-committee member):
-
-Request body:
-
-```json
-{
-  "errors": {
-    "district": "District must be one of the 25: Ampara, Anuradhapura, … or Vavuniya.",
-    "designation": "Designation must be one of: President, Vice-President, Secretary, Assistant Secretary, Treasurer, Committee Member or Other."
-  }
-}
-```
-
-### 14 · No token → `401`
-
-```http
-GET {{baseUrl}}/api/auth/me
-```
-
-Expected `401`:
-
-```json
-{
-  "success": false,
-  "message": "Missing Authorization: Bearer <token> header."
-}
-```
-
----
-
-## 7. Endpoint reference
-
-| Method & path                        | Body               | Success                        |
-|--------------------------------------|--------------------|--------------------------------|
-| `GET /api/health`                    | -                  | `200`                          |
-| `GET /api/temples`                   | -                  | `200` · 15 temples             |
-| `GET /api/temples/:code`             | -                  | `200` · `404`                  |
-| `GET /api/registration/options`      | -                  | `200`                          |
-| `GET /api/registration/districts`    | -                  | `200` · 25                     |
-| `POST /api/auth/register`            | role + role fields | `201` · `400` · `409` · `429`  |
-| `GET /api/auth/verify-email?token=`  | -                  | `200` · `400` · `410`          |
-| `POST /api/auth/verify-email`        | `{ "token": "…" }` | same                           |
-| `POST /api/auth/resend-verification` | `{ "email": "…" }` | `200` (always) · `400` · `429` |
-| `GET /api/auth/me`                   | - (Bearer)         | `200` · `401`                  |
-| `GET /api/auth/mail-status`          | -                  | `200` · `smtpConfigured`       |
-
-That table is the registration surface. The same backend also serves the admin module on the same
-port - `/api/health` (used above), `/api/users`, `/api/families`, `/api/audit-logs` - backed by the
-`public` schema. Nothing in this collection calls those, so they can be ignored while testing
-registration.
-
-**Rate limits** (per IP): register 30 / 15 min (`REGISTER_RATE_LIMIT_MAX`), confirm 30 / 15 min,
-resend 10 / 15 min (`RESEND_RATE_LIMIT_MAX`), health 60 / min, reference data 60 / min.
+**Rate limits** (per IP): register 30 / 15 min (`REGISTER_RATE_LIMIT_MAX`), sign in 10 / 15 min
+(`LOGIN_RATE_LIMIT_MAX`), confirm 30 / 15 min,
+resend 10 / 15 min (`RESEND_RATE_LIMIT_MAX`), health 60 / min, reference and temple-record reads
+60 / min, temple-record writes 30 / 15 min (`WRITE_RATE_LIMIT_MAX`).
 
 **Validation summary**
 
@@ -694,9 +1246,11 @@ resend 10 / 15 min (`RESEND_RATE_LIMIT_MAX`), health 60 / min, reference data 60
 
 ---
 
-## 8. Writing a request by hand
+---
 
-Every request in sections 3–6 already shows its method, URL and headers in an ```http block, so if the
+## 5. Writing a request by hand
+
+Every request in sections 3 and 4 already shows its method, URL and headers in a fenced `http` block, so if the
 collection is not imported you only have to fill three fields in a new request tab:
 
 - **Method + URL:** copy the first line of the block, e.g. `POST {{baseUrl}}/api/auth/register`
@@ -742,7 +1296,9 @@ Other conveniences:
 
 ---
 
-## 9. Checking the result in pgAdmin
+---
+
+## 6. Checking the result in pgAdmin
 
 After a run, open a Query Tool on `temple_management`:
 
@@ -774,27 +1330,48 @@ ORDER BY t.created_at DESC;
 
 ---
 
-## 10. Troubleshooting
+---
 
-| What you see                                            | Why / fix                                                                                                             |
-|---------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `Could not get response` / `ECONNREFUSED`               | Backend not running, or wrong `baseUrl` port. `npm run dev` in `backend/`.                                            |
-| The API exits at startup with `Could not start the API` | PostgreSQL down or `DATABASE_URL` wrong → [PGADMIN.md](PGADMIN.md).                                                   |
-| `400 Validation failed.` with fields you did fill       | Check the lists in `GET /api/registration/options` - a designation from the other role, or a district not in the 25.  |
-| `409` on every Register                                 | That email (or NIC) already exists. Change it or `npm run reset`.                                                     |
-| `401 Invalid or expired token` on `/me`                 | `{{token}}` is empty or older than 7 days - run a Register request again.                                             |
-| `429 Too many registration attempts`                    | Limiter: 30 per 15 min per IP. Wait, restart the API, or raise `REGISTER_RATE_LIMIT_MAX`.                             |
-| `emailVerification.sent: false`                         | Read `emailVerification.error`. Usually SMTP is not configured, or Gmail rejected the password - use an App Password. |
-| `[mail] SMTP check failed: Invalid login: 535-5.7.8`    | Gmail needs an App Password, not your account password.                                                               |
-| `[mail] SMTP check failed: connect ETIMEDOUT`           | Port blocked - try 587 (`SMTP_SECURE=false`) or 465 (`true`), or Mailtrap for local testing.                          |
-| `400 Malformed JSON in request body`                    | A trailing comma or unquoted key in the raw body.                                                                     |
-| `404 Route not found: GET /api/...`                     | Typo in the path - compare with section 7.                                                                            |
-| Response has `passwordHash`                             | It never should; if you see it, you are not on this version of the backend.                                           |
+## 7. Troubleshooting
+
+| What you see                                                   | Why / fix                                                                                                                |
+|----------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| `Could not get response` / `ECONNREFUSED`                      | Backend not running, or wrong `baseUrl` port. `npm run dev` in `backend/`.                                               |
+| The API exits at startup with `Could not start the API`        | PostgreSQL down or `DATABASE_URL` wrong → [PGADMIN.md](PGADMIN.md).                                                      |
+| `400 Validation failed.` with fields you did fill              | Check the lists in `GET /api/registration/options` - a designation from the other role, or a district not in the 25.     |
+| `409` on every Register                                        | That email (or NIC) already exists. Change it or `npm run reset`.                                                        |
+| `401 Missing Authorization: Bearer` on 3f or 9                 | Nothing is in `{{token}}`. Run request 4 (Register) first - it saves the JWT for you.                                    |
+| `401 ...must carry the JWT...not the email confirmation token` | You pasted `emailVerification.token` (64 hex characters, no dots). `{{token}}` must be the 3-part JWT from `body.token`. |
+| `401 Session token expired`                                    | JWT is older than 7 days. Run a Register request again.                                                                  |
+| `401 Token rejected by this server`                            | The JWT was signed with a different `JWT_SECRET` - usually the server restarted with a new `.env`. Register again.       |
+| `429 Too many registration attempts`                           | Limiter: 30 per 15 min per IP. Wait, restart the API, or raise `REGISTER_RATE_LIMIT_MAX`.                                |
+| `emailVerification.sent: false`                                | Read `emailVerification.error`. Usually SMTP is not configured, or Gmail rejected the password - use an App Password.    |
+| `[mail] SMTP check failed: Invalid login: 535-5.7.8`           | Gmail needs an App Password, not your account password.                                                                  |
+| `[mail] SMTP check failed: connect ETIMEDOUT`                  | Port blocked - try 587 (`SMTP_SECURE=false`) or 465 (`true`), or Mailtrap for local testing.                             |
+| `403 You can only change temples you administer`               | You are signed in as another admin. Use a token whose email is in `temple_owners` for that record.                       |
+| `403 Only the system administrator can do that`                | Approve / send-back need `{{superToken}}`. Run step 0b (Sign in - Super Administrator) so it is filled.                  |
+| `401 Email or password is incorrect`                           | Wrong password, or no account with that email. Both answer the same way on purpose.                                      |
+| `403 Confirm your email address before signing in`             | That account never opened its confirmation link. Use `/api/auth/resend-verification`, then step 7.                       |
+| `403 This account is suspended`                                | `users.status` is `suspended`. `npm run seed` puts the super admin back to `active`.                                     |
+| Sign-in works but approve still says `403`                     | You signed in as a temple admin, not the super admin. Check `user.role` in the sign-in response.                         |
+| `429 Too many sign-in attempts`                                | Limiter: 10 per 15 min per IP. Wait, restart the API, or raise `LOGIN_RATE_LIMIT_MAX` in `backend/.env`.                 |
+| `409 Cannot delete a temple that is "Active"`                  | Active temples must go through `request-deletion`. Only `Pending approval` and `Changes requested` can be dropped.       |
+| `429 Too many temple changes`                                  | Write limiter: 30 per 15 min per IP. Wait, or raise `WRITE_RATE_LIMIT_MAX` in `backend/.env`.                            |
+| `400 Malformed JSON in request body`                           | A trailing comma or unquoted key in the raw body.                                                                        |
+| `404 Route not found: GET /api/...`                            | Typo in the path - compare with section 4.                                                                               |
+| Response has `passwordHash`                                    | It never should; if you see it, you are not on this version of the backend.                                              |
 
 ---
 
-## 11. What is not tested here (yet)
+---
 
-- **Login** - `POST /api/auth/login` does not exist; registration returns a JWT directly.
-- **Approval** - `users.status` stays `pending`; nothing in the API approves an account yet.
-- **Frontend** - the React app does not call this API; the registration form still uses its demo submit.
+## 8. What is not tested here (yet)
+
+- **Account approval** - `users.status` stays `pending` for registered admins; nothing in the API
+  moves an account to `active` apart from the seeded super admin.
+- **Sign-out / refresh tokens** - the JWT is the whole session; there is no revocation endpoint.
+- **Frontend** - the React app does not call this API yet; the registration form and the temple pages
+  still use their in-browser demo stores, and `/auth/login` in the frontend is the mock sign-in.
+- **Password reset** - no `forgot-password` endpoint; a forgotten password is reset by re-running
+  `npm run seed` (super admin) or re-registering.
+

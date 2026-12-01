@@ -421,7 +421,7 @@ export const DanaManagementPage = () => {
                                                 )}
                                             </p>
                                             <p className="text-[0.9rem] text-muted">
-                                                {KIND_META[kind].startTime} – {KIND_META[kind].endTime}
+                                                {KIND_META[kind].startTime} - {KIND_META[kind].endTime}
                                             </p>
                                         </div>
 

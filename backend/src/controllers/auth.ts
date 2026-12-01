@@ -3,7 +3,7 @@ import * as User from "../models/User.js";
 import * as Temple from "../models/Temple.js";
 import * as Token from "../models/EmailVerificationToken.js";
 import ApiError from "../utils/errors.js";
-import {hashPassword} from "../utils/password.js";
+import {comparePassword, hashPassword} from "../utils/password.js";
 import {hashToken, randomToken, sign} from "../utils/tokens.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 import verificationEmail, {emailConfirmed} from "../EmailTemplates/VerificationEmail.js";
@@ -262,4 +262,51 @@ export const me = async (req: AuthedRequest, res: Response) => {
 /** Small status endpoint for whoever needs to know whether mail is wired up. */
 export const mailStatus = (_req: Request, res: Response) => {
     res.json({success: true, smtpConfigured: mailConfigured()});
+};
+
+/* ---------------------------------------------------------------------------
+ * POST /api/auth/login
+ * Email + password, one JWT back. The Super Administrator signs in here too - that token is what
+ * the approval actions on temple records require.
+ * ------------------------------------------------------------------------- */
+
+/* A real bcrypt hash of a value nobody knows, compared against when the email does not exist, so a
+   missing account and a wrong password take the same time to answer. */
+const DUMMY_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKcEe.5rZ5o6b2e1w9l1Q0Yh3nB0aBcDeFgHi";
+
+export const login = async (req: Request, res: Response) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+    const errors: Record<string, string> = {};
+    if (!email) errors.email = "Email is required.";
+    if (!password) errors.password = "Password is required.";
+    if (Object.keys(errors).length > 0) throw ApiError.badRequest("Validation failed.", errors);
+
+    const user = await User.findByEmail(email);
+    const matches = await comparePassword(password, user?.password_hash ?? DUMMY_HASH);
+
+    if (!user || !matches) {
+        /* One message for both cases: telling them apart would leak which emails exist. */
+        throw ApiError.unauthorized("Email or password is incorrect.");
+    }
+
+    if (user.status === "suspended") {
+        throw new ApiError(403, "This account is suspended. Contact the temple office.", {
+            code: "ACCOUNT_SUSPENDED",
+        });
+    }
+
+    if (!user.email_verified) {
+        throw new ApiError(403, "Confirm your email address before signing in.", {
+            code: "EMAIL_NOT_VERIFIED",
+        });
+    }
+
+    res.json({
+        success: true,
+        message: "Signed in.",
+        user: User.publicUser(user),
+        token: sign({id: user.id, email: user.email, role: user.role}),
+    });
 };
