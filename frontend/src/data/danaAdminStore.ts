@@ -570,8 +570,8 @@ const weekBuckets = (iso: string, locale: 'en' | 'si', templeRef?: string): Buck
                 ? `${Number(cursor.slice(8, 10))}/${Number(cursor.slice(5, 7))}`
                 : `${Number(cursor.slice(8, 10))}/${Number(cursor.slice(5, 7))}`,
             sublabel: locale === 'si'
-                ? `– ${Number(weekEnd.slice(8, 10))}/${Number(weekEnd.slice(5, 7))}`
-                : `– ${Number(weekEnd.slice(8, 10))}/${Number(weekEnd.slice(5, 7))}`,
+                ? `- ${Number(weekEnd.slice(8, 10))}/${Number(weekEnd.slice(5, 7))}`
+                : `- ${Number(weekEnd.slice(8, 10))}/${Number(weekEnd.slice(5, 7))}`,
             morning: emptyBucket(),
             midday: emptyBucket(),
             booked: 0,

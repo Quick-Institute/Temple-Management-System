@@ -1,0 +1,443 @@
+[
+  {
+    "id": "t-rec-1",
+    "registrationId": "SMB-VIH-0042",
+    "name": "Sri Sambodhi Maha Viharaya",
+    "type": "Maha Viharaya",
+    "status": "Active",
+    "established": "1892",
+    "chiefIncumbent": "Ven. Kamburugamuwa Dhammika Thero",
+    "description": "A village maha viharaya serving the Kadolkele and Biyagama villages for over a century. The temple runs daily dana sessions, a Daham Pasal for 180 children, monthly Poya observance programmes, and a donor council that maintains the bodhiya and the relic chamber.",
+    "address": "Temple Road, Kadolkele",
+    "village": "Kadolkele",
+    "gnDivision": "Kadolkele",
+    "dsDivision": "Biyagama",
+    "district": "Gampaha",
+    "province": "Western",
+    "postalCode": "11500",
+    "phone": "+94 31 223 4478",
+    "phoneAlt": "+94 77 312 6640",
+    "email": "office@sambodhiviharaya.lk",
+    "website": "sambodhiviharaya.lk",
+    "landExtent": "2 acres, 1 rood, 12 perches",
+    "facilities": [
+      "Buddha Mandiraya",
+      "Sri Maha Bodhiya",
+      "Dana Salawa",
+      "Daham Pasal hall",
+      "Library",
+      "Bhikkhu residence",
+      "Pilgrim rest hall",
+      "Vehicle parking",
+      "Wheelchair access",
+      "Water & electricity"
+    ],
+    "capacity": [
+      {
+        "id": "cap-1",
+        "label": "Dana hall",
+        "seats": "250"
+      },
+      {
+        "id": "cap-2",
+        "label": "Daham Pasal hall",
+        "seats": "180"
+      },
+      {
+        "id": "cap-3",
+        "label": "Chapter house",
+        "seats": "40"
+      }
+    ],
+    "danaSessions": [
+      "Morning Dana",
+      "Lunch Dana",
+      "Evening Dana"
+    ],
+    "banking": {
+      "bank": "Bank of Ceylon",
+      "branch": "Kadolkele",
+      "accountName": "Sri Sambodhi Maha Viharaya - Dayaka Sabha",
+      "accountNumber": "0072456891"
+    },
+    "coAdmins": [
+      {
+        "id": "co-1",
+        "role": "Authorized Religious Representative",
+        "name": "Ven. Welivita Saranankara Thero",
+        "email": "representative@sambodhiviharaya.lk",
+        "phone": "+94 71 884 2015",
+        "reference": "NIC 782145670V",
+        "appointedOn": "2024-02-06",
+        "status": "Active"
+      },
+      {
+        "id": "co-2",
+        "role": "Designated Technical Administrator",
+        "name": "Mr. D. A. Chandana Perera",
+        "email": "tech@sambodhiviharaya.lk",
+        "phone": "+94 77 220 6681",
+        "reference": "NIC 198512304567",
+        "appointedOn": "2024-02-06",
+        "status": "Active"
+      },
+      {
+        "id": "co-3",
+        "role": "Village Representative",
+        "name": "Sunil Fernando",
+        "email": "coadmin@temple.lk",
+        "phone": "+94 71 555 8899",
+        "reference": "NIC 198512304568",
+        "appointedOn": "2024-02-06",
+        "status": "Active"
+      }
+    ],
+    "committee": [
+      {
+        "role": "Chief Incumbent",
+        "name": "Ven. Kamburugamuwa Dhammika Thero",
+        "phone": "+94 31 223 4478"
+      },
+      {
+        "role": "Dayaka Sabha President",
+        "name": "Mr. K. P. Jayasinghe",
+        "phone": "+94 77 654 2210"
+      },
+      {
+        "role": "Secretary",
+        "name": "Mrs. S. Wijesuriya",
+        "phone": "+94 71 908 7712"
+      },
+      {
+        "role": "Treasurer",
+        "name": "Mr. R. M. Bandara",
+        "phone": "+94 77 452 8890"
+      },
+      {
+        "role": "Dana Coordinator",
+        "name": "Mrs. A. Herath",
+        "phone": "+94 76 331 4402"
+      }
+    ],
+    "documents": [
+      {
+        "name": "Temple registration certificate",
+        "kind": "PDF",
+        "updated": "12 Jan 2024"
+      },
+      {
+        "name": "Land deed - Temple Road",
+        "kind": "PDF",
+        "updated": "03 Aug 2021"
+      },
+      {
+        "name": "Dayaka Sabha constitution",
+        "kind": "DOCX",
+        "updated": "27 May 2025"
+      },
+      {
+        "name": "Bank account authorisation",
+        "kind": "PDF",
+        "updated": "19 Feb 2026"
+      }
+    ],
+    "submittedOn": "2024-01-12",
+    "approvedOn": "2024-01-19",
+    "deletionRequestedOn": null,
+    "reviewNote": null,
+    "ownerEmail": "templeadmin@temple.lk",
+    "ownerEmails": [
+      "templeadmin@temple.lk",
+      "templeadmin02@temple.lk"
+    ]
+  },
+  {
+    "id": "t-rec-2",
+    "registrationId": null,
+    "name": "Sri Wijayarama Purana Viharaya",
+    "type": "Purana Viharaya",
+    "status": "Pending approval",
+    "established": "1908",
+    "chiefIncumbent": "Ven. Horana Dhammajothi Thero",
+    "description": "A purana viharaya in the Horana area, submitting its registration after the Dayaka Sabha restoration of the preaching hall.",
+    "address": "Vihara Mawatha, Horana",
+    "village": "Horana",
+    "gnDivision": "Horana East",
+    "dsDivision": "Horana",
+    "district": "Kalutara",
+    "province": "Western",
+    "postalCode": "12400",
+    "phone": "+94 34 226 1188",
+    "phoneAlt": "",
+    "email": "office@wijayarama.lk",
+    "website": "",
+    "landExtent": "1 acre, 22 perches",
+    "facilities": [
+      "Buddha Mandiraya",
+      "Dana Salawa",
+      "Bhikkhu residence",
+      "Vehicle parking"
+    ],
+    "capacity": [
+      {
+        "id": "cap-1",
+        "label": "Dana hall",
+        "seats": "120"
+      }
+    ],
+    "danaSessions": [
+      "Morning Dana",
+      "Lunch Dana"
+    ],
+    "banking": {
+      "bank": "People's Bank",
+      "branch": "Horana",
+      "accountName": "Sri Wijayarama Dayaka Sabha",
+      "accountNumber": "1180045672"
+    },
+    "coAdmins": [],
+    "committee": [
+      {
+        "role": "Chief Incumbent",
+        "name": "Ven. Horana Dhammajothi Thero",
+        "phone": "+94 34 226 1188"
+      },
+      {
+        "role": "Secretary",
+        "name": "Mr. A. B. Perera",
+        "phone": "+94 71 445 9032"
+      }
+    ],
+    "documents": [
+      {
+        "name": "Temple registration certificate",
+        "kind": "PDF",
+        "updated": "02 Oct 2026"
+      }
+    ],
+    "submittedOn": "2026-10-24",
+    "approvedOn": null,
+    "deletionRequestedOn": null,
+    "reviewNote": null,
+    "ownerEmail": "templeadmin@temple.lk",
+    "ownerEmails": [
+      "templeadmin@temple.lk",
+      "templeadmin02@temple.lk"
+    ]
+  },
+  {
+    "id": "t-rec-3",
+    "registrationId": "DMR-VIH-0043",
+    "name": "Sri Dharmarama Viharaya",
+    "type": "Dharmayathanaya",
+    "status": "Active",
+    "established": "1921",
+    "chiefIncumbent": "Ven. Aluthgama Sumanasara Thero",
+    "description": "A coastal temple known for its Daham Pasal and its monthly almsgiving for the village.",
+    "address": "Galle Road, Aluthgama",
+    "village": "Aluthgama",
+    "gnDivision": "Aluthgama North",
+    "dsDivision": "Beruwala",
+    "district": "Kalutara",
+    "province": "Western",
+    "postalCode": "12080",
+    "phone": "+94 34 227 5510",
+    "phoneAlt": "",
+    "email": "office@dharmarama.lk",
+    "website": "",
+    "landExtent": "1 acre, 8 perches",
+    "facilities": [
+      "Buddha Mandiraya",
+      "Dana Salawa",
+      "Daham Pasal hall",
+      "Library",
+      "Vehicle parking"
+    ],
+    "capacity": [
+      {
+        "id": "cap-1",
+        "label": "Dana hall",
+        "seats": "200"
+      },
+      {
+        "id": "cap-2",
+        "label": "Daham Pasal hall",
+        "seats": "95"
+      }
+    ],
+    "danaSessions": [
+      "Morning Dana",
+      "Lunch Dana"
+    ],
+    "banking": {
+      "bank": "Bank of Ceylon",
+      "branch": "Aluthgama",
+      "accountName": "Sri Dharmarama Dayaka Sabha",
+      "accountNumber": "0074512233"
+    },
+    "coAdmins": [],
+    "committee": [
+      {
+        "role": "Chief Incumbent",
+        "name": "Ven. Aluthgama Sumanasara Thero",
+        "phone": "+94 34 227 5510"
+      },
+      {
+        "role": "Secretary",
+        "name": "Mr. H. S. Fernando",
+        "phone": "+94 77 220 1188"
+      }
+    ],
+    "documents": [
+      {
+        "name": "Temple registration certificate",
+        "kind": "PDF",
+        "updated": "09 Jan 2026"
+      }
+    ],
+    "submittedOn": "2025-11-18",
+    "approvedOn": "2026-01-09",
+    "deletionRequestedOn": null,
+    "reviewNote": null,
+    "ownerEmail": "templeadmin@temple.lk",
+    "ownerEmails": [
+      "templeadmin@temple.lk",
+      "templeadmin02@temple.lk"
+    ]
+  },
+  {
+    "id": "t-rec-4",
+    "registrationId": "PRN-VIH-0044",
+    "name": "Sri Vijayodaya Pirivena",
+    "type": "Pirivena",
+    "status": "Changes requested",
+    "established": "1954",
+    "chiefIncumbent": "Ven. Kadawatha Ratanasiri Thero",
+    "description": "A pirivena training novice monks, submitting its details for the register.",
+    "address": "Pirivena Road, Kadawatha",
+    "village": "Kadawatha",
+    "gnDivision": "Kadawatha West",
+    "dsDivision": "Gampaha",
+    "district": "Gampaha",
+    "province": "Western",
+    "postalCode": "11850",
+    "phone": "+94 33 229 7741",
+    "phoneAlt": "",
+    "email": "office@vijayodaya.lk",
+    "website": "",
+    "landExtent": "3 acres",
+    "facilities": [
+      "Buddha Mandiraya",
+      "Dana Salawa",
+      "Bhikkhu residence",
+      "Library"
+    ],
+    "capacity": [
+      {
+        "id": "cap-1",
+        "label": "Dana hall",
+        "seats": "160"
+      },
+      {
+        "id": "cap-2",
+        "label": "Lecture hall",
+        "seats": "120"
+      }
+    ],
+    "danaSessions": [
+      "Morning Dana"
+    ],
+    "banking": {
+      "bank": "People's Bank",
+      "branch": "Kadawatha",
+      "accountName": "Vijayodaya Pirivena",
+      "accountNumber": "1180074451"
+    },
+    "coAdmins": [],
+    "committee": [
+      {
+        "role": "Chief Incumbent",
+        "name": "Ven. Kadawatha Ratanasiri Thero",
+        "phone": "+94 33 229 7741"
+      }
+    ],
+    "documents": [
+      {
+        "name": "Temple registration certificate",
+        "kind": "PDF",
+        "updated": "30 Sep 2026"
+      }
+    ],
+    "submittedOn": "2026-09-30",
+    "approvedOn": null,
+    "deletionRequestedOn": null,
+    "reviewNote": "Please attach the land deed and confirm the Dana hall seating capacity.",
+    "ownerEmail": "templeadmin@temple.lk",
+    "ownerEmails": [
+      "templeadmin@temple.lk",
+      "templeadmin02@temple.lk"
+    ]
+  },
+  {
+    "id": "t-rec-5",
+    "registrationId": "LEN-VIH-0045",
+    "name": "Sri Bodhiraja Len Viharaya",
+    "type": "Len Viharaya",
+    "status": "Deletion requested",
+    "established": "1789",
+    "chiefIncumbent": "Ven. Mawanella Ananda Thero",
+    "description": "A cave temple on the Mawanella hillside, cared for by the village Dayaka Sabha.",
+    "address": "Cave Temple Road, Mawanella",
+    "village": "Mawanella",
+    "gnDivision": "Mawanella",
+    "dsDivision": "Mawanella",
+    "district": "Kegalle",
+    "province": "Sabaragamuwa",
+    "postalCode": "71500",
+    "phone": "+94 35 224 3311",
+    "phoneAlt": "",
+    "email": "office@bodhiraja.lk",
+    "website": "",
+    "landExtent": "40 perches",
+    "facilities": [
+      "Buddha Mandiraya",
+      "Bhikkhu residence",
+      "Water & electricity"
+    ],
+    "capacity": [
+      {
+        "id": "cap-1",
+        "label": "Dana hall",
+        "seats": "60"
+      }
+    ],
+    "danaSessions": [
+      "Morning Dana",
+      "Evening Dana"
+    ],
+    "banking": {
+      "bank": "Sampath Bank",
+      "branch": "Mawanella",
+      "accountName": "Bodhiraja Len Viharaya",
+      "accountNumber": "0092117744"
+    },
+    "coAdmins": [],
+    "committee": [
+      {
+        "role": "Chief Incumbent",
+        "name": "Ven. Mawanella Ananda Thero",
+        "phone": "+94 35 224 3311"
+      }
+    ],
+    "documents": [],
+    "submittedOn": "2024-06-11",
+    "approvedOn": "2024-07-02",
+    "deletionRequestedOn": "2026-10-20",
+    "reviewNote": null,
+    "ownerEmail": "templeadmin@temple.lk",
+    "ownerEmails": [
+      "templeadmin@temple.lk",
+      "templeadmin02@temple.lk"
+    ]
+  }
+]
