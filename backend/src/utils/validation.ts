@@ -20,9 +20,34 @@ import {
 
 /* Sri Lanka NIC: 9 digits + V/X, or 12 digits. Same pattern as the frontend. */
 export const NIC_PATTERN = /^(?:\d{9}[vVxX]|\d{12})$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POSTAL_PATTERN = /^\d{5}$/;
 
+const EMAIL_MAX_LENGTH = 255;
+const HAS_WHITESPACE = /\s/;
+
+/*
+ * Email check by linear scan instead of a regular expression.
+ *
+ * The previous pattern, /^[^\s@]+@[^\s@]+\.[^\s@]+$/, invites catastrophic backtracking on input
+ * such as "!@!.!.!.!.!", which CodeQL reports as a polynomial regular expression (js/polynomial-redos).
+ * Scanning fixed positions is O(n) no matter what the caller sends, and accepts the same addresses:
+ * one "@", at least one character before it, and a dot in the domain with characters either side.
+ */
+export const isValidEmail = (value: string): boolean => {
+    if (value.length > EMAIL_MAX_LENGTH) return false;
+
+    const at = value.indexOf("@");
+    if (at < 1 || at !== value.lastIndexOf("@")) return false;
+
+    const local = value.slice(0, at);
+    const domain = value.slice(at + 1);
+    if (HAS_WHITESPACE.test(local) || HAS_WHITESPACE.test(domain)) return false;
+
+    for (let dot = domain.indexOf("."); dot !== -1; dot = domain.indexOf(".", dot + 1)) {
+        if (dot >= 1 && dot < domain.length - 1) return true;
+    }
+    return false;
+};
 export type RegistrationInput = {
     role?: unknown;
     templeName?: unknown;
@@ -117,10 +142,10 @@ export function validateRegistration(body: RegistrationInput): ValidationResult 
         errors.lastName = "Last name must be 100 characters or fewer.";
 
     if (!email) errors.email = "Email is required.";
-    else if (!EMAIL_PATTERN.test(email))
-        errors.email = "Enter a valid email address.";
-    else if (email.length > 255)
+    else if (email.length > EMAIL_MAX_LENGTH)
         errors.email = "Email address must be 255 characters or fewer.";
+    else if (!isValidEmail(email))
+        errors.email = "Enter a valid email address.";
 
     if (!phone) errors.phone = "Phone number is required.";
     else if (phone.length > 30)

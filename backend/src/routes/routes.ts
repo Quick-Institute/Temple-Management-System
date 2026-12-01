@@ -43,7 +43,7 @@ r.post("/auth/verify-email", confirmLimit, authController.verify);
 r.post("/auth/resend-verification", resendLimit, authController.resendVerification);
 r.get("/auth/mail-status", readLimit, authController.mailStatus);
 
-r.get("/auth/me", auth, authController.me);
+r.get("/auth/me", readLimit, auth, authController.me);
 
 /* ------------------------------ temples ------------------------------- */
 r.get("/temples", readLimit, templesController.list);
