@@ -1,20 +1,30 @@
+import type {NextFunction, Request, Response} from "express";
 import express from "express";
 import cors from "cors";
 import healthRoutes from "./routes/health.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import familyRoutes from "./routes/family.routes.js";
 import auditRoutes from "./routes/audit.routes.js";
+import registrationRoutes from "./routes/routes.js";
+import ApiError from "./utils/errors.js";
 
+/**
+ * Express app for the whole backend.
+ *
+ * admin module:      /api/health, /api/users, /api/families, /api/audit-logs   (public schema)
+ * registration:      /api/auth/*, /api/registration/*, /api/temples           (registration schema)
+ */
 const app = express();
 
 app.use(
     cors({
-        origin: "http://localhost:5173",
+        origin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
         credentials: true,
     })
 );
 
-app.use(express.json());
+/* Registration payloads are small; cap the body so a large POST cannot exhaust memory. */
+app.use(express.json({limit: "100kb"}));
 
 app.get("/", (_req, res) => {
     res.json({
@@ -25,6 +35,15 @@ app.get("/", (_req, res) => {
             users: "/api/users",
             families: "/api/families",
             auditLogs: "/api/audit-logs",
+            register: "POST /api/auth/register",
+            verifyEmail: "GET|POST /api/auth/verify-email",
+            resendVerification: "POST /api/auth/resend-verification",
+            mailStatus: "/api/auth/mail-status",
+            me: "/api/auth/me",
+            temples: "/api/temples",
+            templeByCode: "/api/temples/:code",
+            registrationOptions: "/api/registration/options",
+            districts: "/api/registration/districts",
         },
     });
 });
@@ -33,5 +52,43 @@ app.use("/api/health", healthRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/families", familyRoutes);
 app.use("/api/audit-logs", auditRoutes);
+
+/* Registration + email verification routes, mounted last so the specific prefixes above win. */
+app.use("/api", registrationRoutes);
+
+/* Unknown route */
+app.use((req: Request, res: Response) => {
+    res.status(404).json({
+        success: false,
+        message: `Route not found: ${req.method} ${req.originalUrl}`,
+    });
+});
+
+/* One place turns every error into JSON. */
+app.use((error: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof ApiError) {
+        res.status(error.status).json({
+            success: false,
+            message: error.message,
+            ...(error.code ? {code: error.code} : {}),
+            ...(error.errors ? {errors: error.errors} : {}),
+        });
+        return;
+    }
+
+    if (error.type === "entity.parse.failed") {
+        res.status(400).json({
+            success: false,
+            message: "Malformed JSON in request body.",
+        });
+        return;
+    }
+
+    console.error("Unhandled error:", error);
+    res.status(error.status ?? 500).json({
+        success: false,
+        message: "Internal server error.",
+    });
+});
 
 export default app;

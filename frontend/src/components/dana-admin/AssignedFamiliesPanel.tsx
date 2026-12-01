@@ -192,7 +192,7 @@ export const AssignedFamiliesPanel = ({
                                                className="font-semibold text-sage-900 underline decoration-sage-300 decoration-from-font underline-offset-2 tabular-nums hover:text-sage-700">
                                                 {formatContact(person.contact)}
                                             </a>
-                                        ) : '—'}
+                                        ) : '-'}
                                     </td>
                                     <td className="px-3 py-3">
                                         <span
