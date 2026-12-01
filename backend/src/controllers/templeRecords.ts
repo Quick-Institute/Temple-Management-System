@@ -1,0 +1,308 @@
+import type {Request, Response} from "express";
+import type {AuthedRequest} from "../middleware/auth.js";
+import * as TempleRecord from "../models/TempleRecord.js";
+import {validateCoAdmin, validateTempleRecord} from "../utils/templeRecordValidation.js";
+import ApiError from "../utils/errors.js";
+
+/**
+ * Temple information pages.
+ *
+ * GET /api/temple-records          list, with the filters the list page has (status, search)
+ * GET /api/temple-records/mine     only the temples the signed-in admin controls
+ * GET /api/temple-records/:id      one full record, child collections included
+ */
+
+const intParam = (value: unknown, fallback: number): number => {
+    const parsed = Number.parseInt(String(value ?? ""), 10);
+    return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const strParam = (value: unknown): string | undefined => {
+    const text = String(value ?? "").trim();
+    return text ? text : undefined;
+};
+
+/** Shared by the list and 'mine' handlers. */
+const listResponse = async (res: Response, options: TempleRecord.ListOptions) => {
+    const limit = Math.min(Math.max(intParam(options.limit, 10), 1), 50);
+    const page = Math.max(intParam(options.page, 1), 1);
+
+    const {temples, total, counts} = await TempleRecord.list({...options, page, limit});
+
+    res.json({
+        success: true,
+        count: temples.length,
+        total,
+        page,
+        limit,
+        pages: Math.max(Math.ceil(total / limit), 1),
+        counts,
+        temples,
+    });
+};
+
+export const list = async (req: Request, res: Response) => {
+    const status = strParam(req.query.status);
+    if (status && status !== "all" && !TempleRecord.TEMPLE_STATUSES.includes(status as never)) {
+        throw ApiError.badRequest(
+            `status must be one of: all, ${TempleRecord.TEMPLE_STATUSES.join(", ")}.`
+        );
+    }
+
+    await listResponse(res, {
+        status,
+        search: strParam(req.query.search),
+        ownerEmail: strParam(req.query.ownerEmail),
+        page: intParam(req.query.page, 1),
+        limit: intParam(req.query.limit, 10),
+    });
+};
+
+/** The temples the signed-in Temple Admin controls - the "My temple" page. */
+export const mine = async (req: AuthedRequest, res: Response) => {
+    if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
+
+    await listResponse(res, {
+        ownerEmail: req.user.email,
+        status: strParam(req.query.status),
+        search: strParam(req.query.search),
+        page: intParam(req.query.page, 1),
+        limit: intParam(req.query.limit, 10),
+    });
+};
+
+export const one = async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) throw ApiError.badRequest("A temple id is required.");
+
+    const temple = await TempleRecord.findById(id);
+    if (!temple) throw ApiError.notFound("Temple not found.");
+
+    res.json({success: true, temple});
+};
+
+/* ---------------------------------------------------------------------------
+ * Writes
+ *
+ * Who may do what:
+ *   - the Temple Admins listed in temple_owners control their own temple;
+ *   - the accounts in SUPER_ADMIN_EMAILS (default superadmin@quicksolution.lk) approve requests,
+ *     send them back for correction, and may touch any temple.
+ * A missing token is 401; a token that is not allowed to touch that temple is 403.
+ * ------------------------------------------------------------------------- */
+
+const editable = ["Active", "Pending approval", "Changes requested"];
+const droppable = ["Pending approval", "Changes requested"];
+
+const callerEmail = (req: AuthedRequest): string => {
+    const email = req.user?.email;
+    if (!email) throw ApiError.unauthorized("Sign in again to change a temple.");
+    return email.toLowerCase();
+};
+
+const superAdmins = (): string[] =>
+    (process.env.SUPER_ADMIN_EMAILS ?? "superadmin@quicksolution.lk")
+        .split(",")
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean);
+
+/** The token's role, or - for tokens minted before the login existed - one of SUPER_ADMIN_EMAILS. */
+const isSuperAdmin = (req: AuthedRequest): boolean => {
+    if (req.user?.role === "super-admin") return true;
+    const email = (req.user?.email ?? "").toLowerCase();
+    return Boolean(email) && superAdmins().includes(email);
+};
+
+/** Loads the record and checks the caller may change it. */
+const loadForWrite = async (req: AuthedRequest, id: string, options: { superAdmin?: boolean } = {}) => {
+    const temple = await TempleRecord.findById(id);
+    if (!temple) throw ApiError.notFound("Temple not found.");
+
+    const email = callerEmail(req);
+    if (isSuperAdmin(req)) return {temple, email};
+
+    if (options.superAdmin) {
+        throw new ApiError(403, "Only the system administrator can do that.", {code: "NOT_ALLOWED"});
+    }
+    if (!(await TempleRecord.isOwner(id, email))) {
+        throw new ApiError(403, "You can only change temples you administer.", {code: "NOT_OWNER"});
+    }
+    return {temple, email};
+};
+
+const assertStatus = (temple: { status: string }, allowed: string[], action: string) => {
+    if (!allowed.includes(temple.status)) {
+        throw ApiError.conflict(
+            `Cannot ${action} a temple that is "${temple.status}". Allowed here: ${allowed.join(", ")}.`
+        );
+    }
+};
+
+/** POST /api/temple-records */
+export const create = async (req: AuthedRequest, res: Response) => {
+    const email = callerEmail(req);
+    const parsed = validateTempleRecord(req.body ?? {});
+    if (!parsed.ok) throw ApiError.badRequest("Validation failed.", parsed.errors);
+
+    const record = parsed.value as TempleRecord.NewRecord;
+    const temple = await TempleRecord.create(
+        {...record, capacity: record.capacity.map((row, index) => ({...row, id: `cap-${index + 1}`}))},
+        email
+    );
+    res.status(201).json({success: true, message: "Temple submitted for approval.", temple});
+};
+
+/** PATCH /api/temple-records/:id */
+export const update = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, editable, "edit");
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    /* Only the fields that were sent are validated and written. */
+    const parsed = validateTempleRecord(body, {partial: true});
+    if (!parsed.ok) throw ApiError.badRequest("Validation failed.", parsed.errors);
+
+    if (Object.keys(parsed.value).length === 0) {
+        throw ApiError.badRequest("Nothing to update. Send at least one field.");
+    }
+
+    const updated = await TempleRecord.update(id, parsed.value);
+    res.json({success: true, message: "Temple updated.", temple: updated});
+};
+
+/** DELETE /api/temple-records/:id - drops a request that was never approved. */
+export const remove = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, droppable, "delete");
+
+    await TempleRecord.remove(id);
+    res.json({success: true, message: `Temple request ${id} deleted.`});
+};
+
+/** POST /api/temple-records/:id/approve - system administrator only. */
+export const approve = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id, {superAdmin: true});
+    assertStatus(temple, ["Pending approval", "Changes requested"], "approve");
+
+    const registrationId = temple.registrationId ?? (await TempleRecord.nextRegistrationId(temple.name));
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Active",
+        approvedOn: new Date().toISOString().slice(0, 10),
+        deletionRequestedOn: null,
+        reviewNote: null,
+        registrationId,
+    });
+
+    res.json({success: true, message: `Approved as ${registrationId}.`, registrationId, temple: updated});
+};
+
+/** POST /api/temple-records/:id/request-changes - system administrator only. */
+export const requestChanges = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id, {superAdmin: true});
+    assertStatus(temple, ["Pending approval", "Changes requested", "Active"], "send back");
+
+    const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+    if (!note) throw ApiError.badRequest("Validation failed.", {note: "Say what needs changing."});
+
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Changes requested",
+        deletionRequestedOn: null,
+        reviewNote: note,
+    });
+    res.json({success: true, message: "Sent back for changes.", temple: updated});
+};
+
+/** POST /api/temple-records/:id/request-deletion */
+export const requestDeletion = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, ["Active"], "request deletion of");
+
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Deletion requested",
+        deletionRequestedOn: new Date().toISOString().slice(0, 10),
+        reviewNote: null,
+    });
+    res.json({success: true, message: "Deletion requested.", temple: updated});
+};
+
+/** POST /api/temple-records/:id/cancel-deletion */
+export const cancelDeletion = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, ["Deletion requested"], "cancel deletion of");
+
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Active",
+        deletionRequestedOn: null,
+        reviewNote: null,
+    });
+    res.json({success: true, message: "Deletion cancelled.", temple: updated});
+};
+
+/* ------------------------------ Co-Administrators ------------------------- */
+
+const coAdminConflict = async (email: string, templeId: string) => {
+    const existing = await TempleRecord.coAdminAssignment(email);
+    if (!existing) return;
+    if (existing.templeId === templeId) {
+        throw ApiError.conflict(`${email} is already a Co-Administrator of this temple.`, {
+            email: "Already appointed to this temple.",
+        });
+    }
+    throw ApiError.conflict(
+        `${email} is already a Co-Administrator of ${existing.templeName}. One Co-Administrator can serve only one temple.`,
+        {email: "Already appointed to another temple."}
+    );
+};
+
+/** POST /api/temple-records/:id/co-admins */
+export const addCoAdmin = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, editable, "appoint a Co-Administrator to");
+
+    const parsed = validateCoAdmin((req.body ?? {}) as Record<string, unknown>);
+    if (!parsed.ok) throw ApiError.badRequest("Validation failed.", parsed.errors);
+
+    await coAdminConflict(parsed.value.email, id);
+    const coAdmin = await TempleRecord.addCoAdmin(id, parsed.value);
+    res.status(201).json({success: true, message: "Co-Administrator appointed.", coAdmin});
+};
+
+/** PATCH /api/temple-records/:id/co-admins/:coAdminId */
+export const updateCoAdmin = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const coAdminId = String(req.params.coAdminId ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, editable, "change a Co-Administrator of");
+
+    const parsed = validateCoAdmin((req.body ?? {}) as Record<string, unknown>);
+    if (!parsed.ok) throw ApiError.badRequest("Validation failed.", parsed.errors);
+
+    const current = temple.coAdmins.find((coAdmin) => coAdmin.id === coAdminId);
+    if (!current) throw ApiError.notFound("Co-Administrator not found.");
+    if (current.email.toLowerCase() !== parsed.value.email) {
+        await coAdminConflict(parsed.value.email, id);
+    }
+
+    const coAdmin = await TempleRecord.updateCoAdmin(id, coAdminId, parsed.value);
+    res.json({success: true, message: "Co-Administrator updated.", coAdmin});
+};
+
+/** DELETE /api/temple-records/:id/co-admins/:coAdminId */
+export const removeCoAdmin = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const coAdminId = String(req.params.coAdminId ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, editable, "remove a Co-Administrator from");
+
+    const removed = await TempleRecord.removeCoAdmin(id, coAdminId);
+    if (!removed) throw ApiError.notFound("Co-Administrator not found.");
+
+    res.json({success: true, message: "Co-Administrator removed."});
+};
