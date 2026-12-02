@@ -1,6 +1,6 @@
 import type {FormEvent, ReactNode} from 'react'
 import {useState} from 'react'
-import {Link, Navigate, useNavigate, useParams} from 'react-router-dom'
+import {Link, Navigate, useParams} from 'react-router-dom'
 import {LotusMark, TempleMark} from '../../components/AuthIcons'
 import {passwordLengthError, withLimits} from '../../components/PasswordRules'
 import {TempleCombobox} from '../../components/TempleCombobox'
@@ -18,6 +18,7 @@ import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {authRoutes} from '../../routes/authRoutes'
+import {ApiRequestError, authApi, type RegisterPayload, type RegisterResult} from '../../services/authApi'
 
 /* ------------------------------------------------------------------ */
 /* Icons - hand-drawn to match the line icons used on the login screen */
@@ -338,9 +339,71 @@ const EMPTY: Form = {
     postalCode: '', nic: '', password: '', confirmPassword: '',
 }
 
+/* ------------------------------------------------------------------
+   Shown in place of the form once POST /api/auth/register answers 201.
+
+   The account exists but is not yet allowed to sign in, so this panel
+   says what happens next: open the link in the inbox. The confirmation
+   happens on the emailed address and nowhere else - the page offers no
+   shortcut that would skip the mailbox.
+   ------------------------------------------------------------------ */
+const RegisteredPanel = ({result}: { result: RegisterResult }) => {
+    const {t} = useTranslation()
+    const [before, after] = t('auth.regCheckInboxBody').split('%%')
+
+    return (
+        <AuthShell variant="signup">
+            <div
+                className="relative mx-auto mt-0 w-full max-w-141.5 rounded-[22px] border border-white/30 bg-[linear-gradient(180deg,#f2fafe_0%,#e8f6fe_100%)] px-5 pb-7 pt-8 shadow-[0_22px_42px_rgba(8,47,73,.15)] sm:rounded-[26px] sm:px-8 sm:pb-9 sm:pt-9 lg:my-auto lg:px-11">
+                <LanguageToggle tone="card" label={false} className="absolute top-3 right-3 z-10"/>
+
+                <header className="text-center">
+                    <LotusMark width={168} className="mx-auto mb-1"/>
+                    <h1 className={AUTH_HEADING}>{t('auth.regCheckInboxTitle')}</h1>
+                    <p className={AUTH_SUBTITLE}>{t('auth.regCheckInboxSubtitle')}</p>
+                </header>
+
+                <div role="status" aria-live="polite"
+                     className="mt-6 rounded-xl border border-[#cfe4ef] bg-white/80 px-4 py-4 text-center">
+                    <span
+                        className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-[#e6f4fb] text-sage-700">
+                        <Icon name="mailbox" size={22}/>
+                    </span>
+                    <p className="text-[.95rem] leading-relaxed text-[#33566c]">
+                        {before}<b className="break-all font-bold text-ink">{result.user.email}</b>{after}
+                    </p>
+                    <p className="mt-2 text-[.82rem] leading-relaxed text-[#5b7285]">
+                        {t('auth.regCheckInboxExpiry').replace('%%', String(result.emailVerification.expiresInHours))}
+                    </p>
+                </div>
+
+                {!result.emailVerification.sent && (
+                    <p className="mt-4 rounded-[10px] border border-[#f0d8a8] bg-[#fdf7e8] px-3 py-2 text-[.85rem] leading-relaxed text-[#7a5a12]">
+                        {t('auth.regCheckInboxNoMail')}
+                    </p>
+                )}
+
+                <div className="mt-6 flex flex-col gap-3">
+                    <Link to={authRoutes.login}
+                          className="flex min-h-13 w-full items-center justify-center gap-2 rounded-[10px] border border-sage-700 bg-sage-700 text-base font-bold text-white transition hover:bg-sage-800">
+                        <Icon name="user" size={19}/>{t('auth.backToSignIn')}
+                    </Link>
+                    <Link to={authRoutes.register}
+                          className="flex min-h-12 w-full items-center justify-center rounded-[10px] border border-[#9dc2d6] bg-white text-[.95rem] font-bold text-[#2c5468] transition hover:border-sage-600 hover:bg-[#eff8ff]">
+                        {t('auth.regAnotherAccount')}
+                    </Link>
+                </div>
+
+                <p className="mt-5 border-t border-[#d9d3bf] pt-4 text-center text-[0.8rem] leading-relaxed text-[#5b7285]">
+                    {t('auth.regApproveNote')}
+                </p>
+            </div>
+        </AuthShell>
+    )
+}
+
 export const RegisterPage = () => {
     const {t} = useTranslation()
-    const navigate = useNavigate()
     const {role: roleSlug} = useParams<{ role: string }>()
     /* An unknown or missing slug is sent to the admin form rather than rendering a blank tab. */
     const role = roleFromSlug(roleSlug)
@@ -396,6 +459,11 @@ export const RegisterPage = () => {
     }
     const [errors, setErrors] = useState<Partial<Record<keyof Form | 'terms', string>>>({})
     const [submitting, setSubmitting] = useState(false)
+    /* The API's own refusal - a taken email, a temple code that is not on file, or no server. */
+    const [serverError, setServerError] = useState('')
+    /* Set only after POST /api/auth/register succeeds; the form is replaced by the "check your
+       inbox" panel so the details cannot be submitted a second time. */
+    const [registered, setRegistered] = useState<RegisterResult | null>(null)
 
     const set = (key: keyof Form) => (value: string) => {
         setForm((current) => ({...current, [key]: value}))
@@ -468,22 +536,86 @@ export const RegisterPage = () => {
         return Object.keys(next).length === 0
     }
 
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    /*
+     * Only the fields that belong to the chosen form are sent, and they use the API's names, so
+     * `POST /api/auth/register` can validate them with the same rules the screen already applied.
+     */
+    const buildPayload = (): RegisterPayload => {
+        const payload: RegisterPayload = {
+            role,
+            firstName: form.firstName.trim(),
+            lastName: form.lastName.trim(),
+            email: form.email.trim(),
+            phone: form.phone.trim(),
+            password: form.password,
+            confirmPassword: form.confirmPassword,
+            agreedToTerms: agreed,
+        }
+
+        /* A temple administrator registers the temple; the other two join an existing one. */
+        if (role !== 'temple-admin') {
+            payload.templeName = form.templeName.trim()
+            payload.templeCode = form.templeCode.trim().toUpperCase()
+            payload.village = form.village.trim()
+            payload.district = form.district
+        }
+
+        if (role !== 'family-user') {
+            payload.designation = form.designation
+            if (form.designation === 'Other') payload.designationOther = form.designationOther.trim()
+        }
+
+        if (role === 'committee-member') {
+            payload.committee = form.committee
+            if (form.committee === 'Other') payload.committeeOther = form.committeeOther.trim()
+        }
+
+        if (role === 'family-user') {
+            payload.address = form.address.trim()
+            payload.postalCode = form.postalCode.trim()
+            payload.nic = form.nic.trim().toUpperCase()
+        }
+
+        return payload
+    }
+
+    /* Server field errors use the same names as the form, except the terms checkbox. */
+    const toFieldErrors = (fromApi: Record<string, string>) => {
+        const next: Partial<Record<keyof Form | 'terms', string>> = {}
+        for (const [key, message] of Object.entries(fromApi)) {
+            next[(key === 'agreedToTerms' ? 'terms' : key) as keyof Form | 'terms'] = message
+        }
+        return next
+    }
+
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
+        setServerError('')
         if (!validate()) return
 
-        /*
-         * Demo build: no account is created yet, so the details are not sent anywhere. Once the
-         * screen is valid it lands on the dashboard, the same place a sign-in goes - nobody should
-         * be sent back to the login form they have just filled in a registration for.
-         * When the API exists this becomes: call it, and only navigate on success.
-         */
         setSubmitting(true)
-        window.setTimeout(() => {
+        try {
+            const result = await authApi.register(buildPayload())
+            /*
+             * The account exists but cannot sign in until the address is confirmed, so the screen
+             * says what to do next instead of dropping the person on a dashboard they cannot open.
+             */
+            setRegistered(result)
+        } catch (error) {
+            if (error instanceof ApiRequestError) {
+                if (error.errors) setErrors(toFieldErrors(error.errors))
+                /* Field-level messages are already under their inputs; the banner covers the rest
+                   (a taken account, a rate limit, a server that is not running). */
+                setServerError(Object.keys(error.errors ?? {}).length > 0 ? '' : error.message)
+            } else {
+                setServerError(t('auth.regServerError'))
+            }
+        } finally {
             setSubmitting(false)
-            navigate(authRoutes.dashboard)
-        }, 700)
+        }
     }
+
+    if (registered) return <RegisteredPanel result={registered}/>
 
     if (!role) return <Navigate to={authRoutes.registerAdmin} replace/>
 
@@ -696,6 +828,13 @@ export const RegisterPage = () => {
                         {errors.terms && <span id="terms-error"
                                                className="mt-1.5 block text-[0.72rem] text-status-rose">{errors.terms}</span>}
                     </div>
+
+                    {serverError && (
+                        <p role="alert"
+                           className="mt-6 rounded-[10px] border border-[#f3c5c5] bg-[#fdf0f0] px-3 py-2 text-[.87rem] font-semibold text-[#a3231c]">
+                            {serverError}
+                        </p>
+                    )}
 
                     <button
                         type="submit"

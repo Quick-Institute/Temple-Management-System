@@ -19,6 +19,9 @@ ALTER TABLE public."temples"
     ADD COLUMN IF NOT EXISTS "registrationId" TEXT;
 ALTER TABLE public."temples"
     ADD COLUMN IF NOT EXISTS "type" TEXT;
+/* The free-text temple type, filled in only when "type" is 'Other'. */
+ALTER TABLE public."temples"
+    ADD COLUMN IF NOT EXISTS "typeOther" TEXT;
 ALTER TABLE public."temples"
     ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'Pending approval';
 ALTER TABLE public."temples"

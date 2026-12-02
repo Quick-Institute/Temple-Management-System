@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b7c1f0a2-3d64-4f9a-9f21-8f2a1c4d5e60",
     "name": "Temple Management System - Registration API",
-    "description": "Registration + temple-information backend for the Temple Management System, grouped into five role folders:\n1) Common - every role: health, temple list, reference data, sign-in (0b), email verification, current user, error cases\n2) Super Administrator: the review queue (all records, one record, send back for changes, approve) - needs {{superToken}} from 0b\n3) Temple Admin: own temples, create, update, Co-Administrators, deletion requests, register (4 / 4b) - needs {{token}}\n4) Committee Member: register (5 / 5b)\n5) Family User: register (6)\n\nSeed first: `npm run seed` (schema + Super Administrator), `npm run seed:temples` (5 temple records), then `npm run dev`.\nMail is SMTP only - set SMTP_HOST / SMTP_USER / SMTP_PASS in backend/.env. Without them the flow still works: the response returns the confirmation token and link.\nBase URL is set in the collection variables (http://localhost:5000). Step-by-step guide: POSTMAN.md.",
+    "description": "Registration + temple-information backend for the Temple Management System, grouped into five role folders:\n1) Common - every role: health, temple list, reference data, sign-in (0b), email verification, forgot/reset password (7c, 7d, 7e), current user, error cases\n2) Super Administrator - the review queue: every record, one record, send back for changes, approve\n3) Temple Admin - own temples, create, update, Co-Administrators, deletion requests, drop a request, register\n4) Committee Member - register against an existing temple\n5) Family User - register with a NIC\n\nRun order: 0b (fills superToken)  1) Health  2-3c) Temples + reference data  3d-3s) Temple records: read, create, update, Co-Administrators and the approval lifecycle (the pages under frontend/src/pages/temple/ - needs `npm run seed:temples`)  4-6) Register (pick a role - fills token)  7) Verify email  7c-7e) Forgot / reset password  8-9) Mail status, Me.\n\nMail is SMTP only - set SMTP_HOST / SMTP_USER / SMTP_PASS in backend/.env. Without them the flow still works: the response returns the confirmation token and link.\nSuccessful registration auto-saves {{token}}, which the Me request uses.\n\nBase URL is set in the {{baseUrl}} collection variable (default http://localhost:5000).\n\nThe emailed links always point at the frontend - FRONTEND_URL/auth/verify-email?token=… and FRONTEND_URL/auth/reset-password?token=… - a single URL each; the API uses no result paths.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -35,6 +35,12 @@
       "key": "verificationUrl",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "resetToken",
+      "value": "",
+      "type": "string",
+      "description": "Saved by request 7c, used by 7d."
     },
     {
       "key": "district",
@@ -73,7 +79,7 @@
   "item": [
     {
       "name": "1. Common - every role",
-      "description": "Health, the temple list and the reference data, sign-in (including the Super Administrator), email verification, mail status, current user and the deliberate 400 / 401 / 409 failures. Nothing here depends on the role you are signed in as.",
+      "description": "Health, temple list and reference data, sign-in, email verification, forgot/reset password, current user, and the deliberate 400 / 401 / 409 failures. Start here.",
       "item": [
         {
           "name": "0b. Sign in - Super Administrator (fills superToken)",
@@ -380,6 +386,149 @@
           }
         },
         {
+          "name": "7c. Forgot password (sends the reset link)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer does not reveal whether the address has an account', () => pm.expect(body.message).to.include('If that address has an account'));",
+                  "if (body.reset && body.reset.token) {",
+                  "  pm.collectionVariables.set('resetToken', body.reset.token);",
+                  "  console.log('resetToken saved - run 7d next');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"kasun.family@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Frontend tab: /forgot-password.\nThe same 200 comes back for an address with an account, an address without one and a suspended account, so the request cannot be used to discover who is registered. The emailed link opens /reset-password?token=...\nexpiresInMinutes is 30 unless PASSWORD_RESET_TTL_MINUTES says otherwise.\nWith EXPOSE_VERIFICATION_LINK=true the response also carries reset.token and reset.resetUrl; this request saves the token as {{resetToken}}. Without SMTP the mail is skipped and reset.sent is false.\nLimited to 10 per 15 minutes per IP (RESET_RATE_LIMIT_MAX)."
+          }
+        },
+        {
+          "name": "7d. Reset password (uses resetToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200, or 400/410 for a spent or lapsed link', () => pm.expect([200, 400, 410]).to.include(pm.response.code));",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('password saved', () => pm.expect(body.message).to.include('updated'));",
+                  "} else {",
+                  "  pm.test('a machine-readable reason comes back', () => pm.expect(['TOKEN_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'ACCOUNT_SUSPENDED']).to.include(body.code));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"Kandy@2026\",\n  \"confirmPassword\": \"Kandy@2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "What the /reset-password screen sends when New password is submitted. Run 7c first - it saves {{resetToken}}.\nThe password rules match registration: 8+ characters, upper and lower case, a number and a symbol. Field errors come back under errors.password and errors.confirmPassword.\nThe link works once: a second use answers 400 TOKEN_INVALID, a lapsed one 410 TOKEN_EXPIRED. Afterwards only the new password signs in."
+          }
+        },
+        {
+          "name": "7e. Check a reset link (does not spend it)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200, or 400/410 for a used or lapsed link', () => pm.expect([200, 400, 410]).to.include(pm.response.code));",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('the link is still usable', () => pm.expect(body.valid).to.eql(true));",
+                  "} else {",
+                  "  pm.test('why not', () => pm.expect(['TOKEN_USED', 'TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_REQUIRED', 'ACCOUNT_SUSPENDED']).to.include(body.code));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/reset-password/validate?token={{resetToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "reset-password",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{resetToken}}"
+                }
+              ]
+            },
+            "description": "What the /reset-password page asks the moment it opens - it decides which panel is drawn before the user types anything. It only reads: run it as often as you like and 7d still works.\nRun 7c first (it saves {{resetToken}}), then this, then 7d.\nAfter a successful 7d, run this again: 400 TOKEN_USED - \"This reset link has already been used.\" A lapsed link answers 410 TOKEN_EXPIRED, an unknown one 400 TOKEN_INVALID."
+          }
+        },
+        {
           "name": "8. Mail status (is SMTP configured?)",
           "event": [
             {
@@ -640,7 +789,7 @@
     },
     {
       "name": "2. Super Administrator",
-      "description": "The review queue. Sign in with 0b first - it stores the token in {{superToken}}. This role reads every record whatever its status and moves it on with approve or send back for changes (role: super-admin in the JWT).",
+      "description": "The review queue, run with {{superToken}} from 0b: every record, one record, send back for changes, approve.",
       "item": [
         {
           "name": "3d. Temple records - List (all)",
@@ -900,7 +1049,7 @@
     },
     {
       "name": "3. Temple Admin",
-      "description": "The temples you administer. Needs {{token}}: run 4 (Register - Temple Admin) or sign in with 0b. Create, update, Co-Administrators, deletion requests, drop an unapproved request. Ownership is enforced from temple_owners.",
+      "description": "Own temples, create, update, Co-Administrators, deletion requests, drop a request, and registration. Needs {{token}} from a successful Register.",
       "item": [
         {
           "name": "3f. Temple records - My temples (Bearer token)",
@@ -1132,7 +1281,60 @@
           }
         },
         {
-          "name": "3m. Co-Administrator - Duplicate (expect 409)",
+          "name": "3m. Co-Administrator - Update (PATCH, partial)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('only the sent field moved', () => pm.expect(body.coAdmin.status).to.eql('Suspended'));",
+                  "pm.test('the rest of the person is untouched', () => pm.expect(body.coAdmin.email).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Suspended\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "co-admins",
+                "{{coAdminId}}"
+              ]
+            },
+            "description": "The PATCH is partial - send only what changes. This is the body the details screen's status switch sends.\nKeys: role, name, email, phone, reference, status (Active | Invited | Suspended). An empty body is 400 'Nothing to update.', an unknown {{coAdminId}} is 404, and an email already appointed elsewhere is 409.\nRun 3l first - it saves {{coAdminId}}."
+          }
+        },
+        {
+          "name": "3mb. Co-Administrator - Duplicate (expect 409)",
           "event": [
             {
               "listen": "test",
@@ -1438,7 +1640,7 @@
     },
     {
       "name": "4. Committee Member",
-      "description": "Registration only. A committee member joins an existing temple, so templeCode must be one of the seeded codes (see request 2).",
+      "description": "Register against an existing temple - with a temple code, or with the temple's name when the code is unknown.",
       "item": [
         {
           "name": "5. Register - Committee Member",
@@ -1528,7 +1730,7 @@
     },
     {
       "name": "5. Family User",
-      "description": "Registration only. One temple (templeCode) and a NIC that is unique across the whole table.",
+      "description": "Register as a family member - needs a NIC and a postal code, and no temple code.",
       "item": [
         {
           "name": "6. Register - Family User",

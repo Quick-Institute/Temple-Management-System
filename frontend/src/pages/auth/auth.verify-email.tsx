@@ -1,30 +1,29 @@
 import type {FormEvent} from 'react'
 import {useEffect, useRef, useState} from 'react'
-import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
+import {Link, useSearchParams} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
 import {LotusMark} from '../../components/AuthIcons'
 import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {authRoutes} from '../../routes/authRoutes'
+import {ApiRequestError, authApi} from '../../services/authApi'
 
 /*
- * Email verification screens.
+ * Email verification - ONE url, the same one the API puts in the email:
  *
- * Every state has its own URL, so each one can be opened, linked and reviewed on its own:
+ *     /auth/verify-email?token=<token>
  *
- *   /auth/verify-email?token=…      the link from the email - shows the "confirming" screen
- *   /auth/verify-email/success      address confirmed
- *   /auth/verify-email/expired      the 24-hour link has lapsed
- *   /auth/verify-email/invalid      bad / incomplete / already-spent link
+ * The page reads the token, asks GET /api/auth/verify-email, and renders the outcome in place.
+ * Nothing is redirected to /success, /expired or /invalid: a real link keeps pointing at the address
+ * the person clicked, and a refresh simply asks the API again (a spent token answers "already
+ * confirmed", which is the truth).
  *
- * The backend is NOT connected yet. /auth/verify-email settles on sample behaviour and forwards to
- * one of the three result screens, the same way the register form's temporary submit works:
- *
- *   …?token=demo-expired   -> /auth/verify-email/expired
- *   …?token=demo-invalid   -> /auth/verify-email/invalid
- *   …?token=<anything>     -> /auth/verify-email/success
- *
- * When the API is wired later, only `resolve()` below needs to call it and return the matching path.
+ *   checking   the request is in flight
+ *   verified   200 EMAIL_VERIFIED      (already: 200 ALREADY_VERIFIED)
+ *   expired    410 TOKEN_EXPIRED       - with the resend form
+ *   invalid    400 TOKEN_INVALID       - with the resend form
+ *   missing    the url arrived with no token at all - with the resend form
+ *   failed     the server could not be reached, so nothing was decided - with a retry
  */
 
 type IconName = 'arrow' | 'check' | 'clock' | 'mail' | 'shield' | 'wave'
@@ -92,16 +91,6 @@ const Card = ({title, subtitle, children, labelledBy}: {
     </AuthShell>
 )
 
-/** Says plainly that nothing is talking to the server yet. */
-const DemoNote = () => {
-    const {t} = useTranslation()
-    return (
-        <p className="mt-5 border-t border-[#d9d3bf] pt-4 text-center text-[0.8rem] leading-relaxed text-[#5b7285]">
-            {t('auth.verifyDemoNote')}
-        </p>
-    )
-}
-
 const FooterLinks = () => {
     const {t} = useTranslation()
     return (
@@ -121,86 +110,8 @@ const FooterLinks = () => {
 }
 
 /* ---------------------------------------------------------------------------
- * /auth/verify-email?token=…  -  the link from the email opens here
- * ------------------------------------------------------------------------- */
-export const VerifyEmailPage = () => {
-    const {t} = useTranslation()
-    const navigate = useNavigate()
-    const [params] = useSearchParams()
-    const token = (params.get('token') ?? '').trim()
-
-    useEffect(() => {
-        if (!token) {
-            navigate(authRoutes.verifyEmailInvalid, {replace: true})
-            return
-        }
-
-        /* Demo behaviour - replace this block with the API call once the frontend is connected. */
-        const target = token === 'demo-expired'
-            ? authRoutes.verifyEmailExpired
-            : token === 'demo-invalid' || token === 'demo-used'
-                ? authRoutes.verifyEmailInvalid
-                : authRoutes.verifyEmailSuccess
-
-        const timer = window.setTimeout(() => navigate(target, {replace: true}), 900)
-        return () => window.clearTimeout(timer)
-    }, [token, navigate])
-
-    if (!token) return <Navigate to={authRoutes.verifyEmailInvalid} replace/>
-
-    return (
-        <Card
-            title={t('auth.verifyConfirmTitle')}
-            subtitle={t('auth.verifyConfirmSubtitle')}>
-            <div role="status" aria-live="polite" className="mt-9 flex flex-col items-center gap-4">
-                <span className="relative flex h-14 w-14 items-center justify-center">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-sage-600/15"/>
-                    <span
-                        className="relative grid h-14 w-14 place-items-center rounded-full bg-[#e3f2fd] text-sage-600">
-                        <Icon name="mail" size={24}/>
-                    </span>
-                </span>
-                <p className="text-[.92rem] leading-relaxed text-[#33566c]">{t('auth.verifyWorking')}</p>
-            </div>
-            <DemoNote/>
-        </Card>
-    )
-}
-
-/* ---------------------------------------------------------------------------
- * /auth/verify-email/success   (add ?already=1 to see the repeat-visit wording)
- * ------------------------------------------------------------------------- */
-export const VerifyEmailSuccessPage = () => {
-    const {t} = useTranslation()
-    const [params] = useSearchParams()
-    const already = params.get('already') === '1'
-
-    return (
-        <Card
-            title={t(already ? 'auth.verifyAlreadyTitle' : 'auth.verifySuccessTitle')}
-            subtitle={t(already ? 'auth.verifyAlreadyBody' : 'auth.verifySuccessBody')}>
-            <div role="status" aria-live="polite"
-                 className="mt-7 flex items-start gap-3 rounded-[10px] border border-sage-600/25 bg-[#eef6ef] px-4 py-3.5 text-ink">
-                <span className="mt-0.5 flex-none text-sage-600"><Icon name="check" size={20}/></span>
-                <span className="text-[.92rem] leading-relaxed">{t('auth.verifySuccessNote')}</span>
-            </div>
-
-            <Link to={authRoutes.login} className={`${PRIMARY} mt-7`}>
-                <Icon name="arrow" size={19}/>
-                {t('auth.verifyContinue')}
-            </Link>
-
-            <p className="mt-4 text-center text-[.86rem] leading-relaxed text-[#33566c]">
-                {t('auth.verifySuccessFoot')}
-            </p>
-
-            <DemoNote/>
-        </Card>
-    )
-}
-
-/* ---------------------------------------------------------------------------
- * Shared resend form for the two dead-end screens (demo only - no request is made)
+ * Shared resend form - POST /api/auth/resend-verification.
+ * The API answers the same way whether or not the address has an account.
  * ------------------------------------------------------------------------- */
 const ResendForm = () => {
     const {t} = useTranslation()
@@ -234,12 +145,19 @@ const ResendForm = () => {
 
         setError(undefined)
         setSending(true)
-        /* Demo build: nothing is sent. Replace with the resend API call later. */
-        window.setTimeout(() => {
-            setSending(false)
-            setSentTo(value)
-            setCooldown(30)
-        }, 700)
+        authApi.resendVerification(value)
+            .then(() => {
+                setSentTo(value)
+                setCooldown(30)
+            })
+            .catch((resendError: unknown) => {
+                setError(
+                    resendError instanceof ApiRequestError
+                        ? resendError.message
+                        : t('auth.loginResendFailed'),
+                )
+            })
+            .finally(() => setSending(false))
     }
 
     if (sentTo) {
@@ -301,40 +219,165 @@ const ResendForm = () => {
     )
 }
 
-/* ---------------------------------------------------------------------------
- * /auth/verify-email/expired  -  the 24-hour window has passed
- * ------------------------------------------------------------------------- */
-export const VerifyEmailExpiredPage = () => {
-    const {t} = useTranslation()
-    return (
-        <Card title={t('auth.verifyExpiredTitle')} subtitle={t('auth.verifyExpiredSubtitle')}>
-            <div role="alert"
-                 className="mt-6 flex items-start gap-3 rounded-[10px] border border-[#e0c9a6] bg-[#fdf6ea] px-4 py-3.5 text-[#6b5330]">
-                <span className="mt-0.5 flex-none"><Icon name="clock" size={20}/></span>
-                <span className="text-[.92rem] leading-relaxed">{t('auth.verifyExpiredNote')}</span>
-            </div>
-            <ResendForm/>
-            <FooterLinks/>
-            <DemoNote/>
-        </Card>
-    )
-}
+/* The answer from the API, in the four shapes the page can be in. */
+type Outcome =
+    | { kind: 'checking' }
+    | { kind: 'verified'; already: boolean }
+    | { kind: 'expired' }
+    | { kind: 'invalid' }
+    | { kind: 'missing' }
+    | { kind: 'failed'; message: string }
+
+/* An amber note: the link is dead, but nothing is lost. */
+const DeadEndNote = ({icon, text}: { icon: IconName; text: string }) => (
+    <div role="alert"
+         className="mt-6 flex items-start gap-3 rounded-[10px] border border-[#e0c9a6] bg-[#fdf6ea] px-4 py-3.5 text-[#6b5330]">
+        <span className="mt-0.5 flex-none"><Icon name={icon} size={20}/></span>
+        <span className="text-[.92rem] leading-relaxed">{text}</span>
+    </div>
+)
 
 /* ---------------------------------------------------------------------------
- * /auth/verify-email/invalid  -  missing, malformed or already-spent link
+ * /auth/verify-email?token=…  -  the one address the confirmation email points at
  * ------------------------------------------------------------------------- */
-export const VerifyEmailInvalidPage = () => {
+export const VerifyEmailPage = () => {
     const {t} = useTranslation()
+    const [params] = useSearchParams()
+    const token = (params.get('token') ?? '').trim()
+    const [outcome, setOutcome] = useState<Outcome>(
+        token ? {kind: 'checking'} : {kind: 'missing'},
+    )
+    const [attempt, setAttempt] = useState(0)
+
+    useEffect(() => {
+        /* The link arrived without a token - nothing to ask the server. */
+        if (!token) return
+
+        let live = true
+        authApi.verifyEmail(token)
+            .then((result) => {
+                if (!live) return
+                setOutcome({kind: 'verified', already: result.code === 'ALREADY_VERIFIED'})
+            })
+            .catch((error: unknown) => {
+                if (!live) return
+                if (error instanceof ApiRequestError) {
+                    if (error.code === 'TOKEN_EXPIRED') {
+                        setOutcome({kind: 'expired'})
+                        return
+                    }
+                    if (error.code === 'TOKEN_INVALID' || error.code === 'TOKEN_REQUIRED') {
+                        setOutcome({kind: 'invalid'})
+                        return
+                    }
+                    /* Nothing was decided - the server is down or answered unexpectedly. */
+                    setOutcome({kind: 'failed', message: error.message})
+                    return
+                }
+                setOutcome({kind: 'failed', message: t('auth.verifyCheckFailed')})
+            })
+
+        return () => {
+            live = false
+        }
+    }, [token, attempt, t])
+
+    const retry = () => {
+        setOutcome({kind: 'checking'})
+        setAttempt((n) => n + 1)
+    }
+
+    const heading = (() => {
+        switch (outcome.kind) {
+            case 'verified':
+                return {
+                    title: t(outcome.already ? 'auth.verifyAlreadyTitle' : 'auth.verifySuccessTitle'),
+                    subtitle: t(outcome.already ? 'auth.verifyAlreadyBody' : 'auth.verifySuccessBody'),
+                }
+            case 'expired':
+                return {title: t('auth.verifyExpiredTitle'), subtitle: t('auth.verifyExpiredSubtitle')}
+            case 'missing':
+                return {title: t('auth.verifyMissingTitle'), subtitle: t('auth.verifyMissingSubtitle')}
+            case 'invalid':
+                return {title: t('auth.verifyInvalidTitle'), subtitle: t('auth.verifyInvalidSubtitle')}
+            case 'failed':
+                return {title: t('auth.verifyFailedTitle'), subtitle: t('auth.verifyFailedSubtitle')}
+            default:
+                return {title: t('auth.verifyConfirmTitle'), subtitle: t('auth.verifyConfirmSubtitle')}
+        }
+    })()
+
     return (
-        <Card title={t('auth.verifyInvalidTitle')} subtitle={t('auth.verifyInvalidSubtitle')}>
-            <div role="alert"
-                 className="mt-6 flex items-start gap-3 rounded-[10px] border border-[#e0c9a6] bg-[#fdf6ea] px-4 py-3.5 text-[#6b5330]">
-                <span className="mt-0.5 flex-none"><Icon name="shield" size={20}/></span>
-                <span className="text-[.92rem] leading-relaxed">{t('auth.verifyInvalidNote')}</span>
-            </div>
-            <ResendForm/>
-            <FooterLinks/>
-            <DemoNote/>
+        <Card title={heading.title} subtitle={heading.subtitle}>
+            {outcome.kind === 'checking' && (
+                <div role="status" aria-live="polite" className="mt-9 flex flex-col items-center gap-4">
+                    <span className="relative flex h-14 w-14 items-center justify-center">
+                        <span className="absolute inset-0 animate-ping rounded-full bg-sage-600/15"/>
+                        <span
+                            className="relative grid h-14 w-14 place-items-center rounded-full bg-[#e3f2fd] text-sage-600">
+                            <Icon name="mail" size={24}/>
+                        </span>
+                    </span>
+                    <p className="text-[.92rem] leading-relaxed text-[#33566c]">{t('auth.verifyWorking')}</p>
+                </div>
+            )}
+
+            {outcome.kind === 'verified' && (
+                <>
+                    <div role="status" aria-live="polite"
+                         className="mt-7 flex items-start gap-3 rounded-[10px] border border-sage-600/25 bg-[#eef6ef] px-4 py-3.5 text-ink">
+                        <span className="mt-0.5 flex-none text-sage-600"><Icon name="check" size={20}/></span>
+                        <span className="text-[.92rem] leading-relaxed">{t('auth.verifySuccessNote')}</span>
+                    </div>
+
+                    <Link to={authRoutes.login} className={`${PRIMARY} mt-7`}>
+                        <Icon name="arrow" size={19}/>
+                        {t('auth.verifyContinue')}
+                    </Link>
+
+                    <p className="mt-4 text-center text-[.86rem] leading-relaxed text-[#33566c]">
+                        {t('auth.verifySuccessFoot')}
+                    </p>
+                </>
+            )}
+
+            {outcome.kind === 'expired' && (
+                <>
+                    <DeadEndNote icon="clock" text={t('auth.verifyExpiredNote')}/>
+                    <ResendForm/>
+                    <FooterLinks/>
+                </>
+            )}
+
+            {outcome.kind === 'invalid' && (
+                <>
+                    <DeadEndNote icon="shield" text={t('auth.verifyInvalidNote')}/>
+                    <ResendForm/>
+                    <FooterLinks/>
+                </>
+            )}
+
+            {outcome.kind === 'missing' && (
+                <>
+                    <DeadEndNote icon="shield" text={t('auth.verifyMissingNote')}/>
+                    <ResendForm/>
+                    <FooterLinks/>
+                </>
+            )}
+
+            {outcome.kind === 'failed' && (
+                <>
+                    <div role="alert"
+                         className="mt-6 rounded-[10px] border border-[#f3c5c5] bg-[#fdf0f0] px-3 py-3 text-center">
+                        <p className="text-[.9rem] font-semibold text-[#a3231c]">{outcome.message}</p>
+                        <button type="button" onClick={retry}
+                                className="mt-2 min-h-10 rounded-lg border border-[#a3231c] px-4 text-[.85rem] font-bold text-[#a3231c] underline underline-offset-2">
+                            {t('auth.verifyRetry')}
+                        </button>
+                    </div>
+                    <FooterLinks/>
+                </>
+            )}
         </Card>
     )
 }

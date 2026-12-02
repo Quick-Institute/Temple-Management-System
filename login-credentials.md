@@ -29,16 +29,46 @@ monk@temple.lk          monk@2026
 superadmin@quicksolution.lk   super@2026
 ```
 
+## The same accounts in the backend
+
+Every account in the table above is a real row in PostgreSQL. `npm run seed:demo` creates the six
+role accounts on *Sri Sambodhi Maha Viharaya* with `email_verified = true` and `status = 'active'`,
+and `npm run seed` (or `npm run seed:admin`) creates the Super Administrator. Sign-in is a normal
+API call - the frontend posts to `/api/auth/login`:
+
+```text
+POST http://localhost:5000/api/auth/login
+Content-Type: application/json
+
+{ "email": "family@temple.lk", "password": "family@2026" }
+```
+
+The Super Administrator signs in the same way:
+
+```text
+POST http://localhost:5000/api/auth/login
+Content-Type: application/json
+
+{ "email": "superadmin@quicksolution.lk", "password": "super@2026" }
+```
+
+The JWT that comes back carries `role: "super-admin"`, which is what the approve and
+request-changes endpoints check. Change the password with `SUPER_ADMIN_EMAIL` /
+`SUPER_ADMIN_PASSWORD` in `backend/.env`, then run `npm run seed:admin` again. [POSTMAN.md](POSTMAN.md)
+step 0b shows the same call in Postman.
+
 ## Notes
 
-- The email is not case-sensitive, and the part before `@` also works as a sign-in name:
-  `family` with `family@2026` signs in as the family user.
+- The email is not case-sensitive. The API looks the account up by address, so the whole address is
+  needed - `family` on its own is not a sign-in name any more.
 - Passwords are exactly as shown, including the `@` and the year.
-- The sign-in card no longer lists these accounts - this file is the single reference.
-- Both Temple Admin accounts are defined in `frontend/src/data/demoUsers.ts` and carry the same role,
-  so they get the same permission matrix and control the same five temples. `templeadmin02@temple.lk`
-  is Ven. Kithalagama Sumana Thero, Assistant Incumbent of Sri Sambodhi Maha Viharaya.
-- The accounts are defined in `frontend/src/data/demoUsers.ts`. Changing a password there changes
-  it everywhere, because there is no backend yet.
-- Sessions are remembered per browser: "Remember me" stores the user in `localStorage`, otherwise
-  `sessionStorage`. Sign out clears both and returns to `/auth/login`.
+- The sign-in card does not list these accounts - this file is the single reference.
+- Both Temple Admin accounts carry the same role, so they get the same permission matrix and control
+  the same temples. `templeadmin02@temple.lk` is Ven. Kithalagama Sumana Thero, Assistant Incumbent
+  of Sri Sambodhi Maha Viharaya.
+- The accounts come from `backend/script/seed-demo-users.ts` (run `npm run seed:demo`). Changing a
+  password there and re-running the script resets it; the frontend keeps no passwords at all.
+- Sessions are remembered per browser: "Remember me" stores the user and the JWT in `localStorage`,
+  otherwise `sessionStorage`. Sign out clears both and returns to `/auth/login`.
+- An account that has registered but not confirmed its address cannot sign in - the API answers
+  `403 EMAIL_NOT_VERIFIED` and the sign-in screen offers "Send a new confirmation link".

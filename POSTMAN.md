@@ -1,6 +1,6 @@
 # Postman guide - testing the API
 
-Everything needed to test the backend with **Postman**: import the collection, run the 37-request
+Everything needed to test the backend with **Postman**: import the collection, run the 41-request
 flow, read the responses, and check the result in PostgreSQL. No frontend is involved.
 
 The requests are grouped **by the role allowed to send them** - the same five sections in the
@@ -44,7 +44,7 @@ The server refuses to start at all if PostgreSQL is unreachable, so a healthy `/
 
 1. Postman → **Import** (top left) → **Files** → choose `POSTMAN-COLLECTION.json` from the repo root.
 2. The collection **"Temple Management System - Registration API"** appears in the left sidebar as **five role
-   folders** - *Common*, *Super Administrator*, *Temple Admin*, *Committee Member*, *Family User* - holding 37 requests
+   folders** - *Common*, *Super Administrator*, *Temple Admin*, *Committee Member*, *Family User* - holding 41 requests
    in total.
 3. Click the collection name → **Variables** tab. Everything is pre-filled; you only need to check
    `baseUrl`:
@@ -59,10 +59,11 @@ The server refuses to start at all if PostgreSQL is unreachable, so a healthy `/
 | `superToken`         | *(empty)*                     | JWT for the system-administrator actions - filled by 0b |
 | `superAdminEmail`    | `superadmin@quicksolution.lk` | sign-in for 0b / 4c                                     |
 | `superAdminPassword` | `super@2026`                  | sign-in for 0b (change it in `.env`, then re-seed)      |
-| `coAdminId`          | *(empty)*                     | saved by 3l, used by 3n                                 |
+| `coAdminId`          | *(empty)*                     | saved by 3l, used by 3m, 3mb and 3n                     |
 | `coAdminEmail`       | *(empty)*                     | unique Co-Administrator email, made by 3j               |
 | `verificationToken`  | *(empty)*                     | filled automatically by Register                        |
 | `verificationUrl`    | *(empty)*                     | the exact link that was emailed                         |
+| `resetToken`         | *(empty)*                     | saved by 7c, used by 7d                                 |
 | `district`           | `Colombo`                     | a valid district, refreshed by request 3b               |
 | `committee`          | `Dayaka Sabhawa`              | a valid committee, refreshed by request 3b              |
 
@@ -79,24 +80,27 @@ below and each one only fills the variables the next one needs.
 
 ### 2.1 Common - every role (16 requests)
 
-| #   | Request                       | Method & path                        | Expect                                  |
-|-----|-------------------------------|--------------------------------------|-----------------------------------------|
-| 0b  | Sign in - Super Administrator | `POST /api/auth/login`               | `200`, fills `superToken`               |
-| 4c  | Sign in - wrong password      | `POST /api/auth/login`               | `401`, same message as an unknown email |
-| 1   | Health                        | `GET /api/health`                    | `200`                                   |
-| 2   | Temples - list                | `GET /api/temples`                   | `200`, 15 temples                       |
-| 3   | Temple by code                | `GET /api/temples/SMB-VIH-0042`      | `200`                                   |
-| 3b  | Registration options          | `GET /api/registration/options`      | `200`, 3 roles, 25 districts            |
-| 3c  | Districts                     | `GET /api/registration/districts`    | `200`, 25 districts                     |
-| 7   | Verify email                  | `GET /api/auth/verify-email?token=…` | `200` `EMAIL_VERIFIED`                  |
-| 7b  | Resend verification           | `POST /api/auth/resend-verification` | `200` (always)                          |
-| 8   | Mail status                   | `GET /api/auth/mail-status`          | `200`, `smtpConfigured`                 |
-| 9   | Current user                  | `GET /api/auth/me + Bearer`          | `200`                                   |
-| 11  | Errors - weak payload         | `POST /api/auth/register`            | `400` + `errors`                        |
-| 12  | Errors - duplicate email      | `POST /api/auth/register`            | `409`                                   |
-| 13  | Errors - unknown temple code  | `POST /api/auth/register`            | `400`                                   |
-| 13b | Errors - district/designation | `POST /api/auth/register`            | `400`                                   |
-| 14  | Errors - no token             | `GET /api/auth/me`                   | `401`                                   |
+| #   | Request                       | Method & path                                   | Expect                                  |
+|-----|-------------------------------|-------------------------------------------------|-----------------------------------------|
+| 0b  | Sign in - Super Administrator | `POST /api/auth/login`                          | `200`, fills `superToken`               |
+| 4c  | Sign in - wrong password      | `POST /api/auth/login`                          | `401`, same message as an unknown email |
+| 1   | Health                        | `GET /api/health`                               | `200`                                   |
+| 2   | Temples - list                | `GET /api/temples`                              | `200`, 15 temples                       |
+| 3   | Temple by code                | `GET /api/temples/SMB-VIH-0042`                 | `200`                                   |
+| 3b  | Registration options          | `GET /api/registration/options`                 | `200`, 3 roles, 25 districts            |
+| 3c  | Districts                     | `GET /api/registration/districts`               | `200`, 25 districts                     |
+| 7   | Verify email                  | `GET /api/auth/verify-email?token=…`            | `200` `EMAIL_VERIFIED`                  |
+| 7b  | Resend verification           | `POST /api/auth/resend-verification`            | `200` (always)                          |
+| 7c  | Forgot password               | `POST /api/auth/forgot-password`                | `200` (always), saves `resetToken`      |
+| 7d  | Reset password                | `POST /api/auth/reset-password`                 | `200`, then the new password signs in   |
+| 7e  | Check a reset link            | `GET /api/auth/reset-password/validate?token=…` | `200`, or `400 TOKEN_USED` after 7d     |
+| 8   | Mail status                   | `GET /api/auth/mail-status`                     | `200`, `smtpConfigured`                 |
+| 9   | Current user                  | `GET /api/auth/me + Bearer`                     | `200`                                   |
+| 11  | Errors - weak payload         | `POST /api/auth/register`                       | `400` + `errors`                        |
+| 12  | Errors - duplicate email      | `POST /api/auth/register`                       | `409`                                   |
+| 13  | Errors - unknown temple code  | `POST /api/auth/register`                       | `400`                                   |
+| 13b | Errors - district/designation | `POST /api/auth/register`                       | `400`                                   |
+| 14  | Errors - no token             | `GET /api/auth/me`                              | `401`                                   |
 
 ### 2.2 Super Administrator (6 requests)
 
@@ -111,24 +115,25 @@ Sign in with **0b** first: it stores the token in `{{superToken}}`.
 | 3o | Send back for changes                 | `POST …/{{templeRecordId}}/request-changes` | `200`, note stored            |
 | 3p | Approve                               | `POST …/{{templeRecordId}}/approve`         | `200`, registration id issued |
 
-### 2.3 Temple Admin (12 requests)
+### 2.3 Temple Admin (13 requests)
 
 Run **4** (or sign in with 0b) so `{{token}}` is filled, then **3j** so `{{templeRecordId}}` exists.
 
-| #  | Request                           | Method & path                                  | Expect                       |
-|----|-----------------------------------|------------------------------------------------|------------------------------|
-| 3f | My temples                        | `GET /api/temple-records/mine + Bearer`        | `200`                        |
-| 3i | Errors - my temples without token | `GET /api/temple-records/mine`                 | `401`                        |
-| 3j | Create a temple request           | `POST /api/temple-records`                     | `201`, `Pending approval`    |
-| 3k | Update a record                   | `PATCH /api/temple-records/{{templeRecordId}}` | `200`, only sent fields move |
-| 3l | Co-Administrator - appoint        | `POST …/{{templeRecordId}}/co-admins`          | `201`                        |
-| 3m | Co-Administrator - duplicate      | `same request, same person`                    | `409`                        |
-| 3n | Co-Administrator - remove         | `DELETE …/co-admins/{{coAdminId}}`             | `200`                        |
-| 3q | Request deletion                  | `POST …/{{templeRecordId}}/request-deletion`   | `200`                        |
-| 3r | Cancel deletion                   | `POST …/{{templeRecordId}}/cancel-deletion`    | `200`, back to `Active`      |
-| 3s | Errors - write without a token    | `POST /api/temple-records`                     | `401`                        |
-| 4  | Register - Temple Admin           | `POST /api/auth/register`                      | `201`                        |
-| 4b | Register - Temple Admin (Other)   | `POST /api/auth/register`                      | `201`                        |
+| #   | Request                             | Method & path                                  | Expect                       |
+|-----|-------------------------------------|------------------------------------------------|------------------------------|
+| 3f  | My temples                          | `GET /api/temple-records/mine + Bearer`        | `200`                        |
+| 3i  | Errors - my temples without token   | `GET /api/temple-records/mine`                 | `401`                        |
+| 3j  | Create a temple request             | `POST /api/temple-records`                     | `201`, `Pending approval`    |
+| 3k  | Update a record                     | `PATCH /api/temple-records/{{templeRecordId}}` | `200`, only sent fields move |
+| 3l  | Co-Administrator - appoint          | `POST …/{{templeRecordId}}/co-admins`          | `201`                        |
+| 3m  | Co-Administrator - update (partial) | `PATCH …/co-admins/{{coAdminId}}`              | `200`, only sent fields move |
+| 3mb | Co-Administrator - duplicate        | `same request, same person`                    | `409`                        |
+| 3n  | Co-Administrator - remove           | `DELETE …/co-admins/{{coAdminId}}`             | `200`                        |
+| 3q  | Request deletion                    | `POST …/{{templeRecordId}}/request-deletion`   | `200`                        |
+| 3r  | Cancel deletion                     | `POST …/{{templeRecordId}}/cancel-deletion`    | `200`, back to `Active`      |
+| 3s  | Errors - write without a token      | `POST /api/temple-records`                     | `401`                        |
+| 4   | Register - Temple Admin             | `POST /api/auth/register`                      | `201`                        |
+| 4b  | Register - Temple Admin (Other)     | `POST /api/auth/register`                      | `201`                        |
 
 ### 2.4 Committee Member (2 requests)
 
@@ -209,7 +214,9 @@ password. `npm run seed:admin` does the same thing on its own, when the database
 | `SUPER_ADMIN_EMAIL`    | `superadmin@quicksolution.lk` |
 | `SUPER_ADMIN_PASSWORD` | `super@2026`                  |
 
-Change the password in `backend/.env` and run `npm run seed:admin` again before this leaves your machine.
+The seeder tells you **where** the password came from (`SUPER_ADMIN_PASSWORD` in `backend/.env`), never
+the value itself - nothing secret is printed to the terminal or a CI log. Change it in `backend/.env`
+and run `npm run seed:admin` again before this leaves your machine.
 
 What the endpoint refuses:
 
@@ -496,6 +503,129 @@ Request body:
 The wording is identical for an unknown address (no account enumeration). A new token **invalidates**
 the old one. Limit: 10 per 15 minutes per IP.
 
+#### 7c–7e · Forgot and reset password
+
+What the two screens under `frontend/src/pages/auth/` send.
+
+```http
+POST {{baseUrl}}/api/auth/forgot-password
+Content-Type: application/json
+
+{ "email": "kasun.family@example.com" }
+```
+
+```json
+{
+  "success": true,
+  "message": "If that address has an account, a link to reset the password is on its way.",
+  "expiresInMinutes": 30
+}
+```
+
+With `EXPOSE_VERIFICATION_LINK=true` the response also carries the link, so you can test without a
+mailbox - **7c saves it as `resetToken` for you**:
+
+```json
+{
+  "success": true,
+  "message": "If that address has an account, a link to reset the password is on its way.",
+  "expiresInMinutes": 30,
+  "reset": {
+    "sent": false,
+    "expiresInMinutes": 30,
+    "expiresAt": "2026-11-17T08:14:24.737Z",
+    "error": "SMTP is not configured. Set SMTP_HOST, SMTP_USER and SMTP_PASS in backend/.env.",
+    "resetUrl": "http://localhost:5173/auth/reset-password?token=…",
+    "token": "…"
+  }
+}
+```
+
+The message is **identical** for an address with no account and for a suspended one, so this request
+cannot be used to discover who is registered. `expiresInMinutes` is `PASSWORD_RESET_TTL_MINUTES`
+(default 30) and is what the screen prints as "the link stays open for …". Limit: 10 per 15 minutes
+per IP (`RESET_RATE_LIMIT_MAX`).
+
+```http
+POST {{baseUrl}}/api/auth/reset-password
+Content-Type: application/json
+
+{ "token": "{{resetToken}}", "password": "Kandy@2026", "confirmPassword": "Kandy@2026" }
+```
+
+```json
+{
+  "success": true,
+  "message": "Password updated. You can sign in with the new password.",
+  "user": {
+    "id": "…",
+    "email": "kasun.family@example.com",
+    "firstName": "Kasun",
+    "role": "family-user"
+  }
+}
+```
+
+| Code                | Status | Meaning                                                   |
+|---------------------|--------|-----------------------------------------------------------|
+| `TOKEN_REQUIRED`    | `400`  | no `token` in the body                                    |
+| `TOKEN_INVALID`     | `400`  | a token this server never issued                          |
+| `TOKEN_USED`        | `400`  | the link was already used - it works once                 |
+| `TOKEN_EXPIRED`     | `410`  | past the 30 minutes - ask for a new link                  |
+| `ACCOUNT_SUSPENDED` | `403`  | the account is on hold, so the password cannot be changed |
+
+The password rules are the ones the registration form uses - 8+ characters, upper and lower case, a
+number and a symbol - and they come back as field errors, not as one sentence:
+
+```json
+{
+  "success": false,
+  "message": "Validation failed.",
+  "errors": {
+    "password": "Use at least one upper case letter, one lower case letter, one number and one symbol."
+  }
+}
+```
+
+#### 7e · Checking a link before using it
+
+The reset page does not wait for a submit to find out whether the link is any good - it asks first,
+and that is what makes a **second** press on the same email say *already used* instead of showing a
+password form that cannot work:
+
+```http
+GET {{baseUrl}}/api/auth/reset-password/validate?token={{resetToken}}
+```
+
+```json
+{
+  "success": true,
+  "valid": true,
+  "expiresAt": "2026-11-17T08:14:24.737Z",
+  "expiresInMinutes": 30
+}
+```
+
+After 7d has saved a password, the same call answers:
+
+```json
+{
+  "success": false,
+  "message": "This reset link has already been used.",
+  "code": "TOKEN_USED"
+}
+```
+
+It **only reads**: run it ten times and 7d still works, because a token is spent by
+`POST /api/auth/reset-password` and nowhere else. Opening the email twice therefore costs nothing.
+`TOKEN_EXPIRED` (410), `TOKEN_INVALID` (400), `TOKEN_REQUIRED` (400) and `ACCOUNT_SUSPENDED` (403) are
+the other answers, and each one is a panel on the page.
+
+Asking for a **new** link invalidates the previous one (`replace`), so the last email always
+wins. Afterwards only the new password signs in - tick the table under **6. Checking the result in
+pgAdmin** to see it: `SELECT email, email_verified, status FROM registration.users WHERE email = '…';`
+and `SELECT expires_at, consumed_at FROM registration.password_reset_tokens;`
+
 #### 8 · Mail status → `200`
 
 ```bash
@@ -724,6 +854,8 @@ Expected `200` - one summary row per temple, the counts the status chips print, 
       "district": "Kegalle",
       "submittedOn": "2024-06-11",
       "approvedOn": "2024-07-02",
+      "reviewNote": null,
+      "deletionRequestedOn": "2026-10-20",
       "coAdminCount": 0,
       "seats": 60
     }
@@ -731,7 +863,26 @@ Expected `200` - one summary row per temple, the counts the status chips print, 
 }
 ```
 
-`counts.all` always equals the four statuses added together. `limit` is capped at 50.
+Every field here is drawn somewhere on the **All Temples** card: `name`/`type`/`village`/`district` in the
+header, `seats` and `submittedOn` in the two figures, `registrationId` (or the "given on approval" chip),
+`reviewNote` in the note the Super Administrator leaves, and `deletionRequestedOn` in the red strip under
+a temple whose removal is pending.
+
+`counts.all` always equals the four statuses added together, and the counts describe the **whole search** -
+selecting one status narrows `temples` and `total`, not the chips. `limit` is capped at 50.
+
+The frontend screen that uses this is **All Temples** (`frontend/src/pages/temple/temple.list.tsx`,
+route `/temple`). It sends the status, the search text and the page to the API and draws exactly one page,
+so the browser never holds the whole register:
+
+| Signed in as        | Request the screen sends                                                                          |
+|---------------------|---------------------------------------------------------------------------------------------------|
+| Super Administrator | `GET /api/temple-records?status=…&search=…&page=…&limit=4`                                        |
+| Temple Admin        | `GET /api/temple-records/mine?…` - same query, only the temples they own (needs the Bearer token) |
+| any other role      | the whole register, read-only                                                                     |
+
+Its row buttons go to `DELETE /api/temple-records/:id` (drop a request that was never approved),
+`POST …/:id/request-deletion` and `POST …/:id/cancel-deletion` - the same three calls as 3q/3r below.
 
 #### 3e · Filter, search and page
 
@@ -960,7 +1111,7 @@ Only the fields you send are validated and written - everything else stays as it
 is a `400 Nothing to update.` Editing is allowed while the record is `Active`, `Pending approval` or
 `Changes requested`; a temple with a deletion request pending is frozen (`409`).
 
-#### 3l–3n · Co-Administrators
+#### 3l–3n · Co-Administrators (appoint, update, remove)
 
 ```http
 POST   {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins
@@ -983,6 +1134,40 @@ returns `409`:
 ```
 
 `appointedOn` is stamped with today's date and returned as `YYYY-MM-DD`.
+
+**The PATCH is partial** - send only what changes. The details screen's status switch sends one field:
+
+```http
+PATCH {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "Suspended" }
+```
+
+→ `200` with the whole person back, everything else untouched:
+
+```json
+{
+  "success": true,
+  "message": "Co-Administrator updated.",
+  "coAdmin": {
+    "id": "…",
+    "role": "Trustee",
+    "name": "Nimal Perera",
+    "email": "nimal@example.com",
+    "phone": "0771234567",
+    "appointedOn": "2026-11-17",
+    "status": "Suspended"
+  }
+}
+```
+
+`status` is one of `Active`, `Invited`, `Suspended` (`Active` when it is left out of an appointment).
+The other keys are `role`, `name`, `email`, `phone` and `reference`. A body with none of them is
+`400 {"success": false, "message": "Nothing to update. Send at least one field."}`, an unknown
+`coAdminId` is `404`, and changing the email to one already appointed somewhere is the same `409` as
+above.
 
 #### 3q–3r · Deletion requests
 
@@ -1188,33 +1373,33 @@ English name is stored.
 
 ## 4. Endpoint reference
 
-| Method & path                        | Body                | Success                               |
-|--------------------------------------|---------------------|---------------------------------------|
-| `GET /api/health`                    | -                   | `200`                                 |
-| `GET /api/temples`                   | -                   | `200` · 15 temples                    |
-| `GET /api/temples/:code`             | -                   | `200` · `404`                         |
-| `GET /api/registration/options`      | -                   | `200`                                 |
-| `GET /api/registration/districts`    | -                   | `200` · 25                            |
-| `POST /api/auth/register`            | role + role fields  | `201` · `400` · `409` · `429`         |
-| `POST /api/auth/login`               | `email`, `password` | `200` · `400` · `401` · `403` · `429` |
-| `GET /api/auth/verify-email?token=`  | -                   | `200` · `400` · `410`                 |
-| `POST /api/auth/verify-email`        | `{ "token": "…" }`  | same                                  |
-| `POST /api/auth/resend-verification` | `{ "email": "…" }`  | `200` (always) · `400` · `429`        |
-| `GET /api/auth/me`                   | - (Bearer)          | `200` · `401`                         |
-| `GET /api/auth/mail-status`          | -                   | `200` · `smtpConfigured`              |
-| `GET /api/temple-records`            | -                   | `200` · filters, counts, paging       |
-| `GET /api/temple-records/mine`       | - (Bearer)          | `200` · `401`                         |
-| `GET /api/temple-records/:id`        | -                   | `200` · `404`                         |
-| `POST /api/temple-records`           | record fields       | `201` · `400` · `401` · `429`         |
-| `PATCH /api/temple-records/:id`      | any record fields   | `200` · `400` · `403` · `409`         |
-| `DELETE /api/temple-records/:id`     | -                   | `200` · `403` · `404` · `409`         |
-| `POST …/:id/approve`                 | -                   | `200` · `403` · `409`                 |
-| `POST …/:id/request-changes`         | `{ "note": "…" }`   | `200` · `400` · `403`                 |
-| `POST …/:id/request-deletion`        | -                   | `200` · `403` · `409`                 |
-| `POST …/:id/cancel-deletion`         | -                   | `200` · `403` · `409`                 |
-| `POST …/:id/co-admins`               | role, name, email   | `201` · `400` · `409`                 |
-| `PATCH …/co-admins/:coAdminId`       | role, name, email   | `200` · `404` · `409`                 |
-| `DELETE …/co-admins/:coAdminId`      | -                   | `200` · `404`                         |
+| Method & path                        | Body                                          | Success                               |
+|--------------------------------------|-----------------------------------------------|---------------------------------------|
+| `GET /api/health`                    | -                                             | `200`                                 |
+| `GET /api/temples`                   | -                                             | `200` · 15 temples                    |
+| `GET /api/temples/:code`             | -                                             | `200` · `404`                         |
+| `GET /api/registration/options`      | -                                             | `200`                                 |
+| `GET /api/registration/districts`    | -                                             | `200` · 25                            |
+| `POST /api/auth/register`            | role + role fields                            | `201` · `400` · `409` · `429`         |
+| `POST /api/auth/login`               | `email`, `password`                           | `200` · `400` · `401` · `403` · `429` |
+| `GET /api/auth/verify-email?token=`  | -                                             | `200` · `400` · `410`                 |
+| `POST /api/auth/verify-email`        | `{ "token": "…" }`                            | same                                  |
+| `POST /api/auth/resend-verification` | `{ "email": "…" }`                            | `200` (always) · `400` · `429`        |
+| `GET /api/auth/me`                   | - (Bearer)                                    | `200` · `401`                         |
+| `GET /api/auth/mail-status`          | -                                             | `200` · `smtpConfigured`              |
+| `GET /api/temple-records`            | -                                             | `200` · filters, counts, paging       |
+| `GET /api/temple-records/mine`       | - (Bearer)                                    | `200` · `401`                         |
+| `GET /api/temple-records/:id`        | -                                             | `200` · `404`                         |
+| `POST /api/temple-records`           | record fields                                 | `201` · `400` · `401` · `429`         |
+| `PATCH /api/temple-records/:id`      | any record fields                             | `200` · `400` · `403` · `409`         |
+| `DELETE /api/temple-records/:id`     | -                                             | `200` · `403` · `404` · `409`         |
+| `POST …/:id/approve`                 | -                                             | `200` · `403` · `409`                 |
+| `POST …/:id/request-changes`         | `{ "note": "…" }`                             | `200` · `400` · `403`                 |
+| `POST …/:id/request-deletion`        | -                                             | `200` · `403` · `409`                 |
+| `POST …/:id/cancel-deletion`         | -                                             | `200` · `403` · `409`                 |
+| `POST …/:id/co-admins`               | role, name, email                             | `201` · `400` · `409`                 |
+| `PATCH …/co-admins/:coAdminId`       | any of role/name/email/phone/reference/status | `200` · `400` · `404` · `409`         |
+| `DELETE …/co-admins/:coAdminId`      | -                                             | `200` · `404`                         |
 
 That table is the whole surface this collection covers: sign-in, registration and the temple
 information endpoints. The `temple-records` routes read `public.temples` and its child tables; the registration
@@ -1293,6 +1478,10 @@ Other conveniences:
 - **More registrations per minute:** start the API with `REGISTER_RATE_LIMIT_MAX=200 npm run dev`.
 - **Hide the token/link in responses:** `EXPOSE_VERIFICATION_LINK=false` in `.env` (production default).
 - **New link without a new account:** request 7b, then read `emailVerification.token` from its response.
+- **New reset link:** request 7c - it saves `resetToken` for 7d. Ask again for a fresh one; the
+  previous link stops working.
+- **Is a link still good?** request 7e reads it without spending it - the same call the page makes
+  when it opens.
 
 ---
 
@@ -1374,4 +1563,3 @@ ORDER BY t.created_at DESC;
   still use their in-browser demo stores, and `/auth/login` in the frontend is the mock sign-in.
 - **Password reset** - no `forgot-password` endpoint; a forgotten password is reset by re-running
   `npm run seed` (super admin) or re-registering.
-

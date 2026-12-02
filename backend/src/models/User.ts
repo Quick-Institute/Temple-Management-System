@@ -155,6 +155,19 @@ export const create = async (user: NewUser): Promise<UserRow> => {
     return rows[0];
 };
 
+/** Saves a new password hash. Used by POST /api/auth/reset-password. */
+export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE registration.users
+         SET password_hash = $2,
+             updated_at    = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [id, passwordHash]
+    );
+    return rows[0];
+};
+
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `UPDATE registration.users

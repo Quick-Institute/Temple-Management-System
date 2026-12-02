@@ -2,6 +2,7 @@ import {useState} from 'react'
 import {Link, useNavigate} from 'react-router-dom'
 import {useAuth} from '../../context/AuthContext'
 import {homeFor} from '../../data/demoUsers'
+import {ApiRequestError, authApi} from '../../services/authApi'
 import {useTranslation} from 'react-i18next'
 import {LotusMark} from '../../components/AuthIcons'
 import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
@@ -73,15 +74,40 @@ export const AuthLoginPage = () => {
     const [rememberMe, setRememberMe] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
     const [error, setError] = useState('')
+    /* Set when the API says the address was never confirmed - the password was right, so the way
+       forward is a new confirmation link, not retyping it. */
+    const [needsVerification, setNeedsVerification] = useState(false)
+    const [resending, setResending] = useState(false)
+    const [resent, setResent] = useState('')
 
     const handleSubmit = async () => {
         setError('')
+        setNeedsVerification(false)
+        setResent('')
         try {
             const user = await signIn({identifier, password, remember: rememberMe})
             /* Each user type lands on its own home screen. */
             navigate(homeFor(user.role))
         } catch (signInError) {
-            setError(signInError instanceof Error ? signInError.message : 'Sign-in failed. Please try again.')
+            setError(signInError instanceof Error ? signInError.message : t('auth.signInFailed'))
+            setNeedsVerification(
+                signInError instanceof ApiRequestError && signInError.code === 'EMAIL_NOT_VERIFIED',
+            )
+        }
+    }
+
+    /* POST /api/auth/resend-verification - the API answers the same way even when no account
+       matches, so the wording here must not promise an email exists. */
+    const resend = async () => {
+        setResending(true)
+        setResent('')
+        try {
+            await authApi.resendVerification(identifier.trim())
+            setResent(t('auth.loginResendSent'))
+        } catch (resendError) {
+            setResent(resendError instanceof Error ? resendError.message : t('auth.loginResendFailed'))
+        } finally {
+            setResending(false)
         }
     }
 
@@ -132,6 +158,30 @@ export const AuthLoginPage = () => {
                             name={showPassword ? 'eyeOff' : 'eye'} size={19}/></button></span>
                     </label>
 
+                    {/*
+                      * The API's answer sits under the field it is about - the password and the email - not
+                      * under the Google / Facebook buttons, where it read like a comment on those.
+                      * Centred, because these are one-line sentences rather than field-level hints.
+                      */}
+                    {error && (
+                        <div role="alert"
+                             className="-mt-4 mb-6 rounded-[10px] border border-[#f3c5c5] bg-[#fdf0f0] px-3 py-2 text-center">
+                            <p className="text-[.85rem] font-semibold text-[#a3231c]">{error}</p>
+                            {needsVerification && (
+                                <div className="mt-2 border-t border-[#f3c5c5] pt-2">
+                                    <button type="button" onClick={resend} disabled={resending}
+                                            className="text-[.85rem] font-bold text-[#a3231c] underline underline-offset-2 disabled:cursor-wait disabled:opacity-70">
+                                        {resending ? t('auth.loginResending') : t('auth.loginResend')}
+                                    </button>
+                                    {resent && (
+                                        <p aria-live="polite"
+                                           className="mt-1 text-[.8rem] font-medium text-[#5b7285]">{resent}</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     <div
                         className="-mt-1 mb-8 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[.85rem] lg:mb-10">
                         <label className="inline-flex cursor-pointer items-center gap-2.5 text-[#222]"><input
@@ -158,11 +208,6 @@ export const AuthLoginPage = () => {
                             to={authRoutes.facebook}><FacebookIcon/><span
                             className="sr-only sm:not-sr-only">{t('auth.continueFacebook')}</span></Link>
                     </div>
-                    {error && (
-                        <p className="mt-4 rounded-[10px] border border-[#f3c5c5] bg-[#fdf0f0] px-3 py-2 text-[.85rem] font-semibold text-[#a3231c]"
-                           role="alert">{error}</p>
-                    )}
-
                     <div
                         className="my-6 text-center text-[.84rem] font-bold text-[#656565] sm:my-8">{t('common.or')}</div>
                     <Link

@@ -5,8 +5,10 @@ import type {DemoUser} from '../data/demoUsers'
 
 type AuthContextValue = {
     isSigningIn: boolean
-    /** The signed-in demo user, or null before sign-in. */
+    /** The signed-in user (built from the API's answer), or null before sign-in. */
     user: DemoUser | null
+    /** The JWT for this session - pass it as a Bearer header for protected endpoints. */
+    token: string | null
     signIn: (credentials: LoginCredentials) => Promise<DemoUser>
     signOut: () => void
 }
@@ -16,15 +18,19 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 export const AuthProvider = ({children}: { children: ReactNode }) => {
     const [isSigningIn, setIsSigningIn] = useState(false)
     const [user, setUser] = useState<DemoUser | null>(() => authService.current())
+    const [token, setToken] = useState<string | null>(() => authService.token())
 
     const value = useMemo<AuthContextValue>(() => ({
         isSigningIn,
         user,
+        token,
         signIn: async (credentials) => {
             setIsSigningIn(true)
             try {
+                /* Throws an ApiRequestError when the API refuses - the screen shows its message. */
                 const signedIn = await authService.login(credentials)
                 setUser(signedIn)
+                setToken(authService.token())
                 return signedIn
             } finally {
                 setIsSigningIn(false)
@@ -35,8 +41,9 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
             /* A half-filled social profile belongs to the account that was signed in, not the next one. */
             clearDraft()
             setUser(null)
+            setToken(null)
         },
-    }), [isSigningIn, user])
+    }), [isSigningIn, user, token])
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
