@@ -1,6 +1,12 @@
 /* ------------------------------------------------------------------
-   Demo accounts - one per role in the proposal (section 14).
-   No backend is called yet, so the sign-in screen checks these records.
+   The session shape the screens read, plus one sample record per role
+   in the proposal (section 14).
+
+   Sign-in itself now goes through the API (src/services/authService.tsx),
+   so this list is only a reference for the layout work and for
+   `homeFor()`. The passwords in it are the demo logins created by
+   `npm run seed:demo` in the backend - the browser never keeps a password
+   once somebody is signed in.
    ------------------------------------------------------------------ */
 
 import type {RoleKey} from './permissions'
@@ -8,9 +14,10 @@ import type {RoleKey} from './permissions'
 export type DemoRole = RoleKey
 
 export type DemoUser = {
-    /** What the person types into "Email Address" (the part before @ also works). */
+    /** The email address the person signs in with. */
     identifier: string
-    password: string
+    /** Only the sample records carry this; a signed-in session never does. */
+    password?: string
     id: string
     name: string
     shortName: string
@@ -125,7 +132,7 @@ export const demoUsers: DemoUser[] = [
     },
 ]
 
-/** "family@temple.lk" or "family" both resolve to the same demo account. */
+/** "family@temple.lk" or "family" both resolve to the same sample record. */
 const normalise = (value: string) => value.trim().toLowerCase()
 
 export const findDemoUser = (identifier: string, password: string): DemoUser | null => {

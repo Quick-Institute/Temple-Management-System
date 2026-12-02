@@ -61,6 +61,8 @@ export type TempleRecord = {
     registrationId: string | null
     name: string
     type: string
+    /** The free text typed when `type` is "Other"; empty for every other type. */
+    typeOther?: string
     status: TempleStatus
     established: string
     chiefIncumbent: string

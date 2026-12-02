@@ -6,6 +6,7 @@ import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {authRoutes} from '../../routes/authRoutes'
+import {ApiRequestError, authApi} from '../../services/authApi'
 
 type ResetIconName = 'arrow' | 'check' | 'key' | 'mail' | 'person' | 'shield'
 
@@ -60,6 +61,8 @@ export const ForgotPasswordPage = () => {
     const [sentTo, setSentTo] = useState<string | null>(null)
     const [cooldown, setCooldown] = useState(0)
     const [resent, setResent] = useState(false)
+    /* How long the link lives - the API says so, so the sentence cannot drift from the server. */
+    const [expiresIn, setExpiresIn] = useState(30)
     const inputRef = useRef<HTMLInputElement>(null)
 
     /* Resend cooldown - 30 seconds, counted down without another round trip. */
@@ -68,6 +71,32 @@ export const ForgotPasswordPage = () => {
         const timer = window.setTimeout(() => setCooldown((n) => n - 1), 1000)
         return () => window.clearTimeout(timer)
     }, [cooldown])
+
+    /*
+     * POST /api/auth/forgot-password.
+     *
+     * The API answers the same way for an address with an account and one without, so the screen
+     * cannot promise that an email really left - it says "if that address has an account", and the
+     * only failure it reports is one it can see (no server, or the rate limit).
+     */
+    const request = async (value: string, focusOnError: boolean) => {
+        setError(undefined)
+        setSending(true)
+        try {
+            const answer = await authApi.forgotPassword(value)
+            setExpiresIn(answer.expiresInMinutes ?? 30)
+            setSentTo(value)
+            setCooldown(30)
+        } catch (requestError) {
+            const message = requestError instanceof ApiRequestError
+                ? requestError.errors?.email ?? requestError.message
+                : t('auth.forgotFailed')
+            setError(message)
+            if (focusOnError) inputRef.current?.focus()
+        } finally {
+            setSending(false)
+        }
+    }
 
     const submit = (event: FormEvent) => {
         event.preventDefault()
@@ -85,14 +114,7 @@ export const ForgotPasswordPage = () => {
             return
         }
 
-        setError(undefined)
-        setSending(true)
-        // Demo build: nothing is sent - the confirmation state is shown immediately.
-        window.setTimeout(() => {
-            setSending(false)
-            setSentTo(value)
-            setCooldown(30)
-        }, 700)
+        void request(value, true)
     }
 
     /* ---------------------------- Step 2 ---------------------------- */
@@ -112,7 +134,7 @@ export const ForgotPasswordPage = () => {
                           */}
                         <p className={AUTH_SUBTITLE}>
                             {t('auth.checkInboxBody').split('%%')[0]}
-                            <b className="font-bold">{mask(sentTo)}</b>
+                            <b className="font-bold">{mask(sentTo ?? '')}</b>
                             {t('auth.checkInboxBody').split('%%')[1]}
                         </p>
                     </header>
@@ -122,7 +144,7 @@ export const ForgotPasswordPage = () => {
                         <span className="mt-0.5 flex-none text-sage-600"><ResetIcon name="check" size={20}/></span>
                         <span className="text-[.92rem] leading-relaxed">
                             {t('auth.linkExpiry').split('%%')[0]}
-                            <b className="font-bold">30</b>
+                            <b className="font-bold">{expiresIn}</b>
                             {t('auth.linkExpiry').split('%%')[1]}
                         </span>
                     </div>
@@ -134,20 +156,20 @@ export const ForgotPasswordPage = () => {
                         </li>
                         <li className="flex gap-2.5">
                             <span className="mt-0.5 flex-none text-sage-600"><ResetIcon name="shield"
-                                                                                         size={18}/></span>
+                                                                                        size={18}/></span>
                             <span>{t('auth.inboxNote2')}</span>
                         </li>
                         <li className="flex gap-2.5">
                             <span className="mt-0.5 flex-none text-sage-600"><ResetIcon name="person"
-                                                                                         size={18}/></span>
+                                                                                        size={18}/></span>
                             <span>{t('auth.inboxNote3')}</span>
                         </li>
                     </ul>
 
-                    <button className={`${PRIMARY} mt-7`} type="button" disabled={cooldown > 0}
+                    <button className={`${PRIMARY} mt-7`} type="button" disabled={cooldown > 0 || sending}
                             onClick={() => {
                                 setResent(true)
-                                setCooldown(30)
+                                if (sentTo) void request(sentTo, false)
                             }}>
                         <ResetIcon name="mail" size={19}/>
                         {cooldown > 0
@@ -155,9 +177,15 @@ export const ForgotPasswordPage = () => {
                             : t('auth.resend')}
                     </button>
 
-                    {resent && cooldown > 0 &&
+                    {resent && cooldown > 0 && !error &&
                         <p role="status" className="mt-2.5 text-center text-[.86rem] text-[#3d6b52]">
-                            {t('auth.resentTo').replace('%%', mask(sentTo))}
+                            {t('auth.resentTo').replace('%%', mask(sentTo ?? ''))}
+                        </p>}
+
+                    {/* A resend can fail on its own (rate limit, server down) - say so in place. */}
+                    {error &&
+                        <p role="alert" className="mt-2.5 text-center text-[.86rem] font-bold text-status-rose">
+                            {error}
                         </p>}
 
                     <div

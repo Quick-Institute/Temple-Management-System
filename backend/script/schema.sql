@@ -110,6 +110,25 @@ CREATE TABLE IF NOT EXISTS registration.email_verification_tokens
 CREATE INDEX IF NOT EXISTS idx_evt_user_id ON registration.email_verification_tokens (user_id);
 CREATE INDEX IF NOT EXISTS idx_evt_token_hash ON registration.email_verification_tokens (token_hash);
 
+-- ----------------------------------------------------------------------------
+-- password_reset_tokens
+-- The forgot-password link. Same rules as email verification: only the
+-- SHA-256 hash is stored, one live token per user, and a row is spent
+-- (consumed_at) the moment the new password is saved.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS registration.password_reset_tokens
+(
+    id          UUID PRIMARY KEY     DEFAULT gen_random_uuid(),
+    user_id     UUID        NOT NULL REFERENCES registration.users (id) ON DELETE CASCADE,
+    token_hash  CHAR(64)    NOT NULL UNIQUE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_prt_user_id ON registration.password_reset_tokens (user_id);
+CREATE INDEX IF NOT EXISTS idx_prt_token_hash ON registration.password_reset_tokens (token_hash);
+
 -- Keep updated_at fresh
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS
 $$

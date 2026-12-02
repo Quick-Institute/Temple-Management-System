@@ -23,6 +23,7 @@ export type TempleRow = {
     registrationId: string | null;
     name: string;
     type: string | null;
+    typeOther: string | null;
     status: string;
     established: string | null;
     chiefIncumbent: string | null;
@@ -74,6 +75,8 @@ export type TempleRecord = {
     registrationId: string | null;
     name: string;
     type: string | null;
+    /** Free text typed when `type` is "Other". */
+    typeOther: string | null;
     status: string;
     established: string | null;
     chiefIncumbent: string | null;
@@ -116,6 +119,10 @@ export type TempleSummary = {
     district: string | null;
     submittedOn: string | null;
     approvedOn: string | null;
+    /** The Super Administrator's note when a request was sent back - shown on the list card. */
+    reviewNote: string | null;
+    /** Set while a deletion request is waiting, so the card can say since when. */
+    deletionRequestedOn: string | null;
     coAdminCount: number;
     seats: number;
 };
@@ -135,7 +142,7 @@ const ISO_DATE = (value: Date | string | null): string | null => {
 };
 
 const COLUMNS = `
-    t."id", t."code", t."registrationId", t."name", t."type", t."status", t."established",
+    t."id", t."code", t."registrationId", t."name", t."type", t."typeOther", t."status", t."established",
     t."chiefIncumbent", t."description", t."address", t."village", t."gnDivision",
     t."dsDivision", t."district", t."province", t."postalCode", t."phone", t."phoneAlt",
     t."email", t."website", t."landExtent", t."facilities", t."danaSessions",
@@ -153,6 +160,7 @@ export const publicRecord = (
     registrationId: row.registrationId,
     name: row.name,
     type: row.type,
+    typeOther: row.typeOther,
     status: row.status,
     established: row.established,
     chiefIncumbent: row.chiefIncumbent,
@@ -242,10 +250,15 @@ export const list = async (
         `SUM(CASE WHEN t."status" = '${status.replace(/'/g, "''")}' THEN 1 ELSE 0 END)::int AS "s${index}"`
     ).join(',\n                ');
 
+    /*
+     * The status chips print how many records are in each status, so they must not collapse to the
+     * one that is selected: the counts keep the search and owner filters and drop the status one.
+     */
+    const countFilter = filters({...options, status: undefined});
     const countResult = await pool.query<Record<string, number>>(
         `SELECT ${statusColumns}
-         FROM public."temples" t ${clause}`,
-        params
+         FROM public."temples" t ${countFilter.clause}`,
+        countFilter.params
     );
 
     const counts: Record<string, number> = {all: 0};
@@ -270,6 +283,8 @@ export const list = async (
                 t."district",
                 t."submittedOn",
                 t."approvedOn",
+                t."reviewNote",
+                t."deletionRequestedOn",
                 (SELECT COUNT(*)::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
                 COALESCE((SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '')::int)
                           FROM public."temple_capacity" cap
@@ -288,6 +303,7 @@ export const list = async (
             ...row,
             submittedOn: ISO_DATE(row.submittedOn),
             approvedOn: ISO_DATE(row.approvedOn),
+            deletionRequestedOn: ISO_DATE(row.deletionRequestedOn),
             seats: Number(row.seats ?? 0),
         })),
     };
@@ -357,7 +373,10 @@ export const findById = async (id: string): Promise<TempleRecord | undefined> =>
     );
 };
 
-export type TempleSeed = Omit<TempleRecord, "ownerEmail"> & { ownerEmails: string[] };
+export type TempleSeed = Omit<TempleRecord, "ownerEmail" | "typeOther"> & {
+    ownerEmails: string[];
+    typeOther?: string | null;
+};
 
 /**
  * Insert-or-replace one record and all of its children, in one transaction.
@@ -563,6 +582,7 @@ export const nextRegistrationId = async (name: string): Promise<string> => {
 export type NewRecord = {
     name: string;
     type: string;
+    typeOther: string | null;
     established: string | null;
     chiefIncumbent: string;
     description: string | null;
@@ -592,19 +612,22 @@ export const create = async (record: NewRecord, ownerEmail: string): Promise<Tem
         await client.query("BEGIN");
 
         await client.query(
-            `INSERT INTO public."temples" ("id", "code", "name", "type", "status", "established", "chiefIncumbent",
+            `INSERT INTO public."temples" ("id", "code", "name", "type", "typeOther", "status", "established",
+                                           "chiefIncumbent",
                                            "description", "address", "village", "gnDivision", "dsDivision", "district",
                                            "province", "postalCode", "phone", "phoneAlt", "email", "website",
                                            "landExtent",
                                            "facilities", "danaSessions", "bankName", "bankBranch", "bankAccountName",
                                            "bankAccountNumber", "submittedOn", "updatedAt")
-             VALUES ($1, $2, $3, $4, 'Pending approval', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                     $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, CURRENT_DATE, CURRENT_TIMESTAMP)`,
+             VALUES ($1, $2, $3, $4, $5, 'Pending approval', $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                     $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, CURRENT_DATE,
+                     CURRENT_TIMESTAMP)`,
             [
                 id,
                 `PENDING-${id}`,
                 record.name,
                 record.type,
+                record.typeOther,
                 record.established,
                 record.chiefIncumbent,
                 record.description,
@@ -660,6 +683,7 @@ export const create = async (record: NewRecord, ownerEmail: string): Promise<Tem
 const FIELD_COLUMNS: Record<string, string> = {
     name: "name",
     type: "type",
+    typeOther: "typeOther",
     established: "established",
     chiefIncumbent: "chiefIncumbent",
     description: "description",

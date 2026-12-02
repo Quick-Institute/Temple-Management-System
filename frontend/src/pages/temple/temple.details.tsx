@@ -1,5 +1,5 @@
-import {useState} from 'react'
-import {Link, Navigate, useLocation, useParams} from 'react-router-dom'
+import {useEffect, useState} from 'react'
+import {Link, Navigate, useLocation, useNavigate, useParams} from 'react-router-dom'
 import {
     ArrowLeft,
     Banknote,
@@ -27,9 +27,8 @@ import {
 } from 'lucide-react'
 import {AppShell} from '../../layouts/AppShell'
 import TempleFooterWave from '../../components/TempleFooterWave'
-import {useTemples} from '../../data/templeStore.tsx'
 import {useTranslation} from 'react-i18next'
-import type {CoAdministrator} from '../../data/templeStatus'
+import type {CoAdministrator, TempleRecord} from '../../data/templeStatus'
 import {canDrop, coAdminRoleShort, prettyDate, statusTone} from '../../data/templeStatus'
 import {DISTRICTS} from '../../data/temples'
 import {adminRoutes} from '../../routes/adminRoutes'
@@ -41,6 +40,13 @@ import {
     canDeleteTempleRecord,
     canEditTempleRecord,
 } from '../../data/templeAccess'
+import {ApiRequestError} from '../../services/authApi'
+import {templeApi} from '../../services/templeApi'
+import {toTempleRecord} from '../../services/templeRecord'
+
+/** A message from the API that reads the way the screen needs it to. */
+const messageOf = (error: unknown): string =>
+    error instanceof ApiRequestError || error instanceof Error ? error.message : 'Something went wrong.'
 
 /** One label above one value - the only row style on this page. */
 const Row = ({label, children}: { label: string; children: React.ReactNode }) => (
@@ -82,16 +88,115 @@ export const TempleDetailsPage = () => {
     const {t, i18n} = useTranslation()
     const {user} = useAuth()
     const {role} = usePermissions()
-    const {getRecord, requestDeletion, cancelDeletion, dropRequest, setCoAdminStatus} = useTemples()
+    const navigate = useNavigate()
+
+    /* The page reads the record from the API, so it shows what the server actually holds. */
+    const [temple, setTemple] = useState<TempleRecord | null>(null)
+    const [loadedId, setLoadedId] = useState<string | null>(null)
+    const [loadError, setLoadError] = useState<string | null>(null)
+    /* Bumped after every write (and by the retry button) so the record is read again. */
+    const [reloadKey, setReloadKey] = useState(0)
+    /* Which action is running, so its button can wait instead of firing twice. */
+    const [busy, setBusy] = useState<string | null>(null)
+    const [actionError, setActionError] = useState<string | null>(null)
     /* Which Co-Administrator is open in the form: a new one (null draft) or one being edited. */
     const [coAdminForm, setCoAdminForm] = useState<{ admin: CoAdministrator | null } | null>(null)
     const location = useLocation()
     const [tab, setTab] = useState<TabKey>('summary')
-    const flash = (location.state as { flash?: string } | null)?.flash
+    const flashState = location.state as { flash?: string; warning?: string } | null
+    const flash = flashState?.flash
+    const flashWarning = flashState?.warning
 
-    const temple = id ? getRecord(id) : undefined
-    /* A record that was dropped while its detail page was open goes back to the list. */
-    if (!temple) return <Navigate to={adminRoutes.templeInformation} replace/>
+    const loading = Boolean(id) && loadedId !== id && loadError === null
+
+    useEffect(() => {
+        if (!id) return
+
+        let live = true
+        templeApi
+            .get(id)
+            .then((result) => {
+                if (!live) return
+                setTemple(toTempleRecord(result.temple))
+                setLoadError(null)
+                setLoadedId(id)
+            })
+            .catch((error: unknown) => {
+                if (!live) return
+                setLoadError(messageOf(error))
+            })
+
+        return () => {
+            live = false
+        }
+    }, [id, reloadKey])
+
+    const reload = () => setReloadKey((current) => current + 1)
+
+    /** One write, then a fresh read - so the page never shows a status the server has moved on from. */
+    const run = async (key: string, action: () => Promise<unknown>) => {
+        if (busy) return
+        setBusy(key)
+        setActionError(null)
+        try {
+            await action()
+            reload()
+        } catch (error) {
+            setActionError(messageOf(error))
+        } finally {
+            setBusy(null)
+        }
+    }
+
+    /* A record that was dropped, or an id that never existed, goes back to the list. */
+    if (!id) return <Navigate to={adminRoutes.templeInformation} replace/>
+
+    if (loadError) {
+        return (
+            <AppShell footer={<TempleFooterWave/>}>
+                <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
+                    <Link to={adminRoutes.templeInformation}
+                          className="inline-flex w-fit items-center gap-2 text-[1rem] font-semibold text-ink-soft hover:text-ink">
+                        <ArrowLeft size={18}/> {t('details.backToAll')}
+                    </Link>
+                    <div role="alert" className="section-card flex flex-col items-start gap-3 px-5 py-6">
+                        <span className="flex items-start gap-2 text-[1rem] text-status-rose">
+                            <CircleAlert size={19} className="mt-0.5 flex-none"/>
+                            <span>
+                                <strong className="block font-semibold">{t('details.loadFailed')}</strong>
+                                <span className="text-ink-soft">{loadError}</span>
+                            </span>
+                        </span>
+                        <span className="flex flex-wrap gap-2">
+                            <button type="button" className="btn btn-primary btn-sm"
+                                    onClick={() => {
+                                        setLoadError(null)
+                                        reload()
+                                    }}>{t('list.retry')}</button>
+                            <Link to={adminRoutes.templeInformation}
+                                  className="btn btn-outline btn-sm">{t('details.backToAll')}</Link>
+                        </span>
+                    </div>
+                </div>
+            </AppShell>
+        )
+    }
+
+    if (loading || !temple) {
+        return (
+            <AppShell footer={<TempleFooterWave/>}>
+                <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
+                    <div className="section-card flex items-center gap-3 px-5 py-6 text-[1rem] text-ink-soft">
+                        <span aria-hidden="true"
+                              className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-sage-500"/>
+                        {t('details.loading')}
+                    </div>
+                </div>
+            </AppShell>
+        )
+    }
+
+    const templeId = temple.id
 
     /* Scoped actions: a Co-Administrator may update / delete only their assigned temple, and
        never appoint Co-Administrators or create a new temple. */
@@ -168,6 +273,22 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
+                {flashWarning && (
+                    <div role="alert"
+                         className="flex items-start gap-3 rounded-xl border border-status-amber/30 bg-accent-gold-50 px-4 py-3 text-[1rem] text-status-amber">
+                        <CircleAlert size={20} className="mt-0.5 flex-none"/>
+                        <span>{t('details.coAdminWarning', {message: flashWarning})}</span>
+                    </div>
+                )}
+
+                {actionError && (
+                    <div role="alert"
+                         className="flex items-start gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[1rem] text-status-rose">
+                        <CircleAlert size={20} className="mt-0.5 flex-none"/>
+                        <span>{actionError}</span>
+                    </div>
+                )}
+
                 {temple.status === 'Pending approval' && (
                     <div
                         className="flex items-start gap-3 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[1rem] text-status-blue">
@@ -192,7 +313,8 @@ export const TempleDetailsPage = () => {
                         <span>{t('list.askedDeleteOn', {date: date(temple.deletionRequestedOn)})}</span>
                         {mayDelete && (
                             <button type="button" className="btn btn-outline btn-sm ml-auto"
-                                    onClick={() => cancelDeletion(temple.id)}>
+                                    disabled={busy !== null}
+                                    onClick={() => run('cancel', () => templeApi.cancelDeletion(templeId))}>
                                 <Undo2 size={17}/> {t('details.keepTemple')}
                             </button>
                         )}
@@ -254,7 +376,10 @@ export const TempleDetailsPage = () => {
                     <div className="grid gap-4 xl:grid-cols-2">
                         <Card icon={<FileText size={19}/>} title={t('dash.templeInfo')}>
                             <Row label={t('temple.form.fName')}>{temple.name}</Row>
-                            <Row label={t('temple.form.fType')}>{opt('type', temple.type)}</Row>
+                            <Row label={t('temple.form.fType')}>
+                                {opt('type', temple.type)}
+                                {temple.type === 'Other' && temple.typeOther ? ` - ${temple.typeOther}` : ''}
+                            </Row>
                             <Row label={t('temple.form.fEstablished')}>{temple.established || '-'}</Row>
                             <Row label={t('temple.form.fChief')}>{temple.chiefIncumbent || '-'}</Row>
                             <Row label={t('temple.form.fLand')}>{temple.landExtent || '-'}</Row>
@@ -319,9 +444,12 @@ export const TempleDetailsPage = () => {
                                   </button>
                               ) : undefined}>
                             {mayAppoint && coAdminForm && (
-                                <CoAdminForm templeId={temple.id}
+                                <CoAdminForm templeId={templeId}
                                              admin={coAdminForm.admin}
-                                             onDone={() => setCoAdminForm(null)}/>
+                                             onDone={() => {
+                                                 setCoAdminForm(null)
+                                                 reload()
+                                             }}/>
                             )}
                             {temple.coAdmins.length > 0 ? (
                                 <div className="grid gap-4 py-4 sm:grid-cols-2">
@@ -364,12 +492,16 @@ export const TempleDetailsPage = () => {
                                                     </button>
                                                     {admin.status === 'Suspended' ? (
                                                         <button type="button" className="btn btn-outline btn-sm"
-                                                                onClick={() => setCoAdminStatus(temple.id, admin.id, 'Active')}>
+                                                                disabled={busy !== null}
+                                                                onClick={() => run(`co-${admin.id}`,
+                                                                    () => templeApi.updateCoAdmin(templeId, admin.id, {status: 'Active'}))}>
                                                             <Play size={16}/> {t('details.resume')}
                                                         </button>
                                                     ) : (
                                                         <button type="button" className="btn btn-outline btn-sm"
-                                                                onClick={() => setCoAdminStatus(temple.id, admin.id, 'Suspended')}>
+                                                                disabled={busy !== null}
+                                                                onClick={() => run(`co-${admin.id}`,
+                                                                    () => templeApi.updateCoAdmin(templeId, admin.id, {status: 'Suspended'}))}>
                                                             <Pause size={16}/> {t('details.suspend')}
                                                         </button>
                                                     )}
@@ -503,23 +635,23 @@ export const TempleDetailsPage = () => {
                         <Card icon={<ShieldCheck size={19}/>} title={t('details.otherActions')}>
                             <div className="flex flex-col items-start gap-3 py-4">
                                 {mayDelete && canDrop(temple.status) && (
-                                    <button type="button" className="btn btn-outline"
-                                            onClick={() => {
-                                                dropRequest(temple.id)
-                                                window.location.assign(adminRoutes.templeInformation)
+                                    <button type="button" className="btn btn-outline" disabled={busy !== null}
+                                            onClick={async () => {
+                                                await run('drop', () => templeApi.drop(templeId))
+                                                navigate(adminRoutes.templeInformation)
                                             }}>
                                         <Trash2 size={18}/> {t('details.removeRequest')}
                                     </button>
                                 )}
                                 {mayDelete && temple.status === 'Active' && (
-                                    <button type="button" className="btn btn-outline"
-                                            onClick={() => requestDeletion(temple.id)}>
+                                    <button type="button" className="btn btn-outline" disabled={busy !== null}
+                                            onClick={() => run('deletion', () => templeApi.requestDeletion(templeId))}>
                                         <Trash2 size={18}/> {t('details.askDeleteTemple')}
                                     </button>
                                 )}
                                 {mayDelete && temple.status === 'Deletion requested' && (
-                                    <button type="button" className="btn btn-outline"
-                                            onClick={() => cancelDeletion(temple.id)}>
+                                    <button type="button" className="btn btn-outline" disabled={busy !== null}
+                                            onClick={() => run('cancel', () => templeApi.cancelDeletion(templeId))}>
                                         <Undo2 size={18}/> {t('details.keepTemple')}
                                     </button>
                                 )}
@@ -578,7 +710,6 @@ const CoAdminForm = ({templeId, admin, onDone}: {
     onDone: () => void
 }) => {
     const {t} = useTranslation()
-    const {addCoAdmin, updateCoAdmin, coAdminAssignment} = useTemples()
     const [role, setRole] = useState(admin?.role ?? CO_ADMIN_ROLES[0])
     const [name, setName] = useState(admin?.name ?? '')
     const [email, setEmail] = useState(admin?.email ?? '')
@@ -586,22 +717,30 @@ const CoAdminForm = ({templeId, admin, onDone}: {
     const [reference, setReference] = useState(admin?.reference ?? '')
     const [status, setStatus] = useState<CoAdministrator['status']>(admin?.status ?? 'Active')
     const [error, setError] = useState('')
+    const [saving, setSaving] = useState(false)
 
-    /* Tell them early if the email already belongs to another temple. */
-    const taken = coAdminAssignment(email)
-    const takenElsewhere = taken && taken.templeId !== templeId
-
-    const save = () => {
-        const draft = {role, name, email, phone, reference, status}
-        const result = admin
-            ? updateCoAdmin(templeId, admin.id, draft)
-            : addCoAdmin(templeId, draft)
-        if ('messageKey' in result) {
-            /* The store hands back a key so the reason appears in the signed-in language. */
-            setError(t(result.messageKey, result.params ?? {}))
-            return
+    const save = async () => {
+        if (saving) return
+        setSaving(true)
+        setError('')
+        const draft = {
+            role,
+            name: name.trim(),
+            email: email.trim(),
+            phone: phone.trim() || null,
+            reference: reference.trim() || null,
+            status,
         }
-        onDone()
+        try {
+            if (admin) await templeApi.updateCoAdmin(templeId, admin.id, draft)
+            else await templeApi.addCoAdmin(templeId, draft)
+            onDone()
+        } catch (saveError) {
+            /* The server refuses a second appointment of the same person, and says why. */
+            setError(messageOf(saveError))
+        } finally {
+            setSaving(false)
+        }
     }
 
     return (
@@ -649,13 +788,6 @@ const CoAdminForm = ({templeId, admin, onDone}: {
                 </Field>
             </div>
 
-            {takenElsewhere && (
-                <p className="mt-3 flex items-start gap-2 rounded-xl border border-accent-gold/40 bg-accent-gold-50 px-3 py-2 text-[0.9rem] text-status-amber">
-                    <CircleAlert size={16} className="mt-0.5 flex-none"/>
-                    {t('details.takenElsewhere', {email: email.trim().toLowerCase(), temple: taken?.templeName ?? ''})}
-                </p>
-            )}
-
             {error && (
                 <p className="mt-3 flex items-start gap-2 rounded-xl border border-status-rose/30 bg-lotus-50 px-3 py-2 text-[0.9rem] text-status-rose">
                     <CircleAlert size={16} className="mt-0.5 flex-none"/>{error}
@@ -663,8 +795,10 @@ const CoAdminForm = ({templeId, admin, onDone}: {
             )}
 
             <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" className="btn btn-primary btn-sm" onClick={save}>
-                    <ShieldCheck size={16}/> {admin ? t('details.saveChanges') : t('details.appoint')}
+                <button type="button" className="btn btn-primary btn-sm" onClick={save}
+                        disabled={saving} aria-busy={saving}>
+                    <ShieldCheck size={16}/>{' '}
+                    {saving ? t('temple.form.saving') : admin ? t('details.saveChanges') : t('details.appoint')}
                 </button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={onDone}>{t('common.cancel')}</button>
             </div>

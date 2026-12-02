@@ -1,4 +1,4 @@
-import {type FormEvent, type ReactNode, useMemo, useState} from 'react'
+import {type FormEvent, type ReactNode, useEffect, useMemo, useState} from 'react'
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
 import {
     ArrowLeft,
@@ -31,10 +31,10 @@ import {
     DANA_SESSION_SUGGESTIONS,
     DISTRICTS_EN,
     FACILITY_SUGGESTIONS,
+    provinceForDistrict,
     PROVINCES,
     TEMPLE_TYPES,
 } from '../../data/templeOptions'
-import {useTemples} from '../../data/templeStore.tsx'
 import type {CapacityField, CoAdministrator, TempleRecord} from '../../data/templeStatus'
 import {coAdminRoleShort} from '../../data/templeStatus'
 import {DISTRICTS} from '../../data/temples'
@@ -44,6 +44,9 @@ import {useTranslation} from 'react-i18next'
 import {usePermissions} from '../../hooks/usePermissions'
 import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess'
 import {isAllowed} from '../../data/permissions'
+import {ApiRequestError} from '../../services/authApi'
+import {templeApi, type TempleWritePayload} from '../../services/templeApi'
+import {toTempleRecord} from '../../services/templeRecord'
 
 /* --------------------------------- form ------------------------------------ */
 
@@ -90,8 +93,9 @@ const EMPTY: FormState = {
 
 const fromRecord = (record: TempleRecord): FormState => ({
     name: record.name,
+    /* A record saved before `typeOther` existed may still hold the custom text in `type`. */
     type: TEMPLE_TYPES.includes(record.type) ? record.type : 'Other',
-    otherType: TEMPLE_TYPES.includes(record.type) ? '' : record.type,
+    otherType: TEMPLE_TYPES.includes(record.type) ? (record.typeOther ?? '') : record.type,
     established: record.established,
     chiefIncumbent: record.chiefIncumbent,
     description: record.description,
@@ -145,8 +149,64 @@ const validate = (form: FormState, t: (key: string) => string): Errors => {
     if (form.capacity.some((row) => row.seats && !/^\d+$/.test(row.seats))) {
         errors.capacity = t('temple.form.vSeats')
     }
+    if (form.coAdmins.some((row) => row.name.trim() === '' || row.email.trim() === '')) {
+        errors.coAdmins = t('temple.form.vCoAdmin')
+    }
     return errors
 }
+
+/** The server's field names are the form's field names, so an error lands on the right input. */
+const FIELD_NAMES: (keyof FormState)[] = [
+    'name', 'type', 'otherType', 'established', 'chiefIncumbent', 'description', 'address',
+    'village', 'gnDivision', 'dsDivision', 'district', 'province', 'postalCode', 'phone',
+    'phoneAlt', 'email', 'website', 'landExtent', 'facilities', 'capacity', 'danaSessions',
+    'bank', 'branch', 'accountName', 'accountNumber', 'coAdmins',
+]
+
+const messageOf = (error: unknown): string =>
+    error instanceof ApiRequestError || error instanceof Error ? error.message : 'Something went wrong.'
+
+/** Empty text is sent as null; a capacity row without a label is dropped, not stored. */
+const writePayload = (form: FormState): TempleWritePayload => {
+    const emptyToNull = (value: string) => (value.trim() === '' ? null : value.trim())
+    return {
+        name: form.name.trim(),
+        type: form.type,
+        typeOther: form.type === 'Other' ? form.otherType.trim() : null,
+        established: emptyToNull(form.established),
+        chiefIncumbent: form.chiefIncumbent.trim(),
+        description: emptyToNull(form.description),
+        address: emptyToNull(form.address),
+        village: form.village.trim(),
+        gnDivision: emptyToNull(form.gnDivision),
+        dsDivision: emptyToNull(form.dsDivision),
+        district: form.district,
+        province: emptyToNull(form.province),
+        postalCode: emptyToNull(form.postalCode),
+        phone: form.phone.trim(),
+        phoneAlt: emptyToNull(form.phoneAlt),
+        email: emptyToNull(form.email),
+        website: emptyToNull(form.website),
+        landExtent: emptyToNull(form.landExtent),
+        facilities: form.facilities,
+        danaSessions: form.danaSessions,
+        capacity: form.capacity
+            .filter((row) => row.label.trim() !== '')
+            .map((row) => ({label: row.label.trim(), seats: row.seats.trim()})),
+        banking: {
+            bank: form.bank.trim(),
+            branch: form.branch.trim(),
+            accountName: form.accountName.trim(),
+            accountNumber: form.accountNumber.trim(),
+        },
+    }
+}
+
+/** True when the person was changed in the form, so only real edits are sent. */
+const coAdminChanged = (before: CoAdministrator, after: CoAdministrator) =>
+    before.role !== after.role || before.name !== after.name || before.email !== after.email ||
+    before.phone !== after.phone || before.reference !== after.reference ||
+    before.status !== after.status
 
 /* ------------------------------- UI atoms ---------------------------------- */
 
@@ -222,11 +282,20 @@ export const AddTemplePage = () => {
     const {user} = useAuth()
     const {role} = usePermissions()
     const {t, i18n} = useTranslation()
-    const {createRequest, updateRecord, getRecord} = useTemples()
 
     const editId = params.get('id')
     const editing = params.get('mode') === 'edit' && Boolean(editId)
-    const record = editing && editId ? getRecord(editId) : undefined
+
+    /* Edit mode opens the record the API returns - the same one the detail page shows - so the
+       form never fills from stale demo data. `loadedId` records which id the form was filled from. */
+    const [record, setRecord] = useState<TempleRecord | null>(null)
+    const [loadedId, setLoadedId] = useState<string | null>(null)
+    const [loadError, setLoadError] = useState<string | null>(null)
+    const [saving, setSaving] = useState(false)
+    const [saveError, setSaveError] = useState<string | null>(null)
+    /* Bumped by the "Try again" button so the load effect runs once more. */
+    const [retryKey, setRetryKey] = useState(0)
+    const loadingRecord = editing && loadedId !== editId && loadError === null
 
     /* A Co-Administrator may update their assigned temple but never create one, and never
        appoint Co-Administrators. The route guard already enforces this; these flags also shape
@@ -234,9 +303,8 @@ export const AddTemplePage = () => {
     const mayCreate = canCreateTemple(role)
     const mayAppointCoAdmins = isAllowed(role, 'appointCoAdmin')
 
-    const [form, setForm] = useState<FormState>(record ? fromRecord(record) : EMPTY)
+    const [form, setForm] = useState<FormState>(EMPTY)
     const [errors, setErrors] = useState<Errors>({})
-    const [saved, setSaved] = useState<'created' | 'updated' | null>(null)
     const [photo, setPhoto] = useState<string | null>(null)
     const [newFacility, setNewFacility] = useState('')
     /* The role chosen in the "Appoint a Co-Administrator" dropdown. */
@@ -244,15 +312,23 @@ export const AddTemplePage = () => {
     /* Optional sections are closed until asked for - a short form reads as a simple form.
        Appointments are not required, so that section starts closed too, unless the temple
        already has Co-Administrators worth showing. */
-    const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-        'sec-coadmin': (record?.coAdmins?.length ?? 0) > 0,
-    })
+    const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
     const toggleSection = (id: string) => setOpenSections((current) => ({...current, [id]: !current[id]}))
 
     const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
         setForm((current) => ({...current, [key]: value}))
         setErrors((current) => ({...current, [key]: undefined}))
-        setSaved(null)
+    }
+
+    /* A district sits in exactly one province, so picking it fills the province in. The province
+       box stays editable, for a record whose paperwork says otherwise. */
+    const setDistrict = (value: string) => {
+        setForm((current) => ({
+            ...current,
+            district: value,
+            province: provinceForDistrict(value) || current.province,
+        }))
+        setErrors((current) => ({...current, district: undefined}))
     }
 
     const toggle = (key: 'facilities' | 'danaSessions', value: string) => {
@@ -262,7 +338,6 @@ export const AddTemplePage = () => {
                 ? current[key].filter((item) => item !== value)
                 : [...current[key], value],
         }))
-        setSaved(null)
     }
 
     const addFacility = () => {
@@ -273,7 +348,6 @@ export const AddTemplePage = () => {
             facilities: current.facilities.includes(value) ? current.facilities : [...current.facilities, value],
         }))
         setNewFacility('')
-        setSaved(null)
     }
 
     const setCapacity = (id: string, patch: Partial<CapacityField>) => {
@@ -282,7 +356,6 @@ export const AddTemplePage = () => {
             capacity: current.capacity.map((row) => (row.id === id ? {...row, ...patch} : row)),
         }))
         setErrors((current) => ({...current, capacity: undefined}))
-        setSaved(null)
     }
 
     const addCapacity = () => {
@@ -290,12 +363,10 @@ export const AddTemplePage = () => {
             ...current,
             capacity: [...current.capacity, {id: `cap-${Date.now()}`, label: '', seats: ''}],
         }))
-        setSaved(null)
     }
 
     const removeCapacity = (id: string) => {
         setForm((current) => ({...current, capacity: current.capacity.filter((row) => row.id !== id)}))
-        setSaved(null)
     }
 
     /* A temple may appoint any number of Co-Administrators and repeat a designation (an assistant
@@ -330,7 +401,6 @@ export const AddTemplePage = () => {
                 status: 'Invited',
             }],
         }))
-        setSaved(null)
     }
 
     const setCoAdmin = (id: string, patch: Partial<CoAdministrator>) => {
@@ -338,12 +408,10 @@ export const AddTemplePage = () => {
             ...current,
             coAdmins: current.coAdmins.map((admin) => (admin.id === id ? {...admin, ...patch} : admin)),
         }))
-        setSaved(null)
     }
 
     const removeCoAdmin = (id: string) => {
         setForm((current) => ({...current, coAdmins: current.coAdmins.filter((admin) => admin.id !== id)}))
-        setSaved(null)
     }
 
     /* The percentage is derived from the same checklist the panel renders, so the two never
@@ -361,67 +429,190 @@ export const AddTemplePage = () => {
 
     const filled = Math.round((checklist.filter((item) => item.done).length / checklist.length) * 100)
 
-    /* An edit link for a record that has since been dropped lands back on the list. The guard sits
-       after every hook so the hook order never changes between renders. */
-    if (editing && !record) return <Navigate to={adminRoutes.templeInformation} replace/>
-    /* Defense in depth: a Co-Administrator (or any read-only role) cannot create a temple, and can
-       only edit a record they are allowed to manage. */
-    if (!editing && !mayCreate) return <Navigate to={adminRoutes.templeInformation} replace/>
-    if (editing && !canEditTempleRecord(user, record)) return <Navigate to={adminRoutes.templeInformation} replace/>
+    /* Edit mode reads the record from the API. The form is filled once it arrives, so an empty form
+       is never shown for a temple that exists. */
+    useEffect(() => {
+        if (!editing || !editId) return
 
-    const onSubmit = (event: FormEvent) => {
+        let live = true
+        templeApi
+            .get(editId)
+            .then((result) => {
+                if (!live) return
+                const loaded = toTempleRecord(result.temple)
+                setRecord(loaded)
+                setForm(fromRecord(loaded))
+                setOpenSections({'sec-coadmin': loaded.coAdmins.length > 0})
+                setLoadError(null)
+                setLoadedId(editId)
+            })
+            .catch((error: unknown) => {
+                if (!live) return
+                setLoadError(messageOf(error))
+            })
+
+        return () => {
+            live = false
+        }
+    }, [editing, editId, retryKey])
+
+    /* Defense in depth: a Co-Administrator (or any read-only role) cannot create a temple, and can
+       only edit a record they are allowed to manage. The guard sits after every hook so the hook
+       order never changes between renders. */
+    if (!editing && !mayCreate) return <Navigate to={adminRoutes.templeInformation} replace/>
+    /* Editable only while the record is yours and its status allows it - the API refuses either way,
+       so say which it is instead of bouncing silently to the list. */
+    if (editing && record && !canEditTempleRecord(user, record)) {
+        const frozen = record.status === 'Deletion requested'
+        return (
+            <AppShell footer={<TempleFooterWave/>}>
+                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                    <div role="alert" className="section-card flex flex-col items-start gap-3 px-5 py-6">
+                        <span className="flex items-start gap-2 text-[1rem] text-status-rose">
+                            <CircleAlert size={19} className="mt-0.5 flex-none"/>
+                            <span>
+                                <strong className="block font-semibold">{t('temple.form.notEditable')}</strong>
+                                <span className="text-ink-soft">
+                                    {frozen
+                                        ? t('temple.form.notEditableFrozen', {name: record.name})
+                                        : t('temple.form.notEditableOwner', {name: record.name})}
+                                </span>
+                            </span>
+                        </span>
+                        <Link to={`${adminRoutes.templeInformation}/${record.id}`}
+                              className="btn btn-primary btn-sm">{t('details.backToTemple')}</Link>
+                    </div>
+                </div>
+            </AppShell>
+        )
+    }
+
+    /** Writes the Co-Administrator list the form holds: appoints, changes and withdrawals. */
+    const syncCoAdmins = async (templeId: string, before: CoAdministrator[]): Promise<string | null> => {
+        const known = new Map(before.map((person) => [person.id, person]))
+        const failures: string[] = []
+
+        for (const person of before) {
+            if (form.coAdmins.some((row) => row.id === person.id)) continue
+            try {
+                await templeApi.removeCoAdmin(templeId, person.id)
+            } catch (error) {
+                failures.push(messageOf(error))
+            }
+        }
+
+        for (const row of form.coAdmins) {
+            const draft = {
+                role: row.role,
+                name: row.name.trim(),
+                email: row.email.trim(),
+                phone: row.phone.trim() || null,
+                reference: row.reference.trim() || null,
+                status: row.status,
+            }
+            const existing = known.get(row.id)
+            try {
+                if (!existing) await templeApi.addCoAdmin(templeId, draft)
+                else if (coAdminChanged(existing, row)) await templeApi.updateCoAdmin(templeId, existing.id, draft)
+            } catch (error) {
+                failures.push(messageOf(error))
+            }
+        }
+
+        return failures.length > 0 ? failures[0] : null
+    }
+
+    const onSubmit = async (event: FormEvent) => {
         event.preventDefault()
+        if (saving) return
+
         const nextErrors = validate(form, t)
         setErrors(nextErrors)
+        setSaveError(null)
         if (Object.keys(nextErrors).length > 0) {
             document.getElementById('temple-form')?.scrollIntoView({behavior: 'smooth', block: 'start'})
             return
         }
 
-        const payload = {
-            name: form.name,
-            type: form.type === 'Other' ? form.otherType.trim() : form.type,
-            established: form.established,
-            chiefIncumbent: form.chiefIncumbent,
-            description: form.description,
-            address: form.address,
-            village: form.village,
-            gnDivision: form.gnDivision,
-            dsDivision: form.dsDivision,
-            district: form.district,
-            province: form.province,
-            postalCode: form.postalCode,
-            phone: form.phone,
-            phoneAlt: form.phoneAlt,
-            email: form.email,
-            website: form.website,
-            landExtent: form.landExtent,
-            facilities: form.facilities,
-            capacity: form.capacity.filter((row) => row.label.trim() !== ''),
-            danaSessions: form.danaSessions,
-            banking: {
-                bank: form.bank,
-                branch: form.branch,
-                accountName: form.accountName,
-                accountNumber: form.accountNumber,
-            },
-            /* Only a role that may appoint Co-Administrators can change that list; everyone else
-               (e.g. a Co-Administrator editing their own temple) preserves it unchanged. */
-            coAdmins: mayAppointCoAdmins ? form.coAdmins : (record?.coAdmins ?? []),
-            committee: record?.committee ?? [],
-            documents: record?.documents ?? [],
-        }
+        setSaving(true)
+        try {
+            const payload = writePayload(form)
+            const result = editing && record
+                ? await templeApi.update(record.id, payload)
+                : await templeApi.create(payload)
+            const savedId = result.temple.id
 
-        if (editing && record) {
-            updateRecord(record.id, payload)
-            setSaved('updated')
-            navigate(`${adminRoutes.templeInformation}/${record.id}`, {state: {flash: 'updated'}})
-            return
-        }
+            /* Co-Administrators are written after the record exists. A failure there must not hide
+               the fact that the temple itself was saved, so it travels on as a warning. */
+            const warning = mayAppointCoAdmins
+                ? await syncCoAdmins(savedId, editing && record ? record.coAdmins : [])
+                : null
 
-        const created = createRequest(payload)
-        setSaved('created')
-        navigate(`${adminRoutes.templeInformation}/${created.id}`, {state: {flash: 'created'}})
+            navigate(`${adminRoutes.templeInformation}/${savedId}`, {
+                state: {flash: editing ? 'updated' : 'created', ...(warning ? {warning} : {})},
+            })
+        } catch (error) {
+            /* The server reports every invalid field at once, under the form's own names. */
+            if (error instanceof ApiRequestError && error.errors) {
+                const fieldErrors: Errors = {}
+                for (const [field, message] of Object.entries(error.errors)) {
+                    if (FIELD_NAMES.includes(field as keyof FormState)) {
+                        fieldErrors[field as keyof FormState] = message
+                    }
+                }
+                setErrors(fieldErrors)
+                if (Object.keys(fieldErrors).length === 0) setSaveError(messageOf(error))
+            } else {
+                setSaveError(messageOf(error))
+            }
+            document.getElementById('temple-form')?.scrollIntoView({behavior: 'smooth', block: 'start'})
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    if (loadingRecord) {
+        return (
+            <AppShell footer={<TempleFooterWave/>}>
+                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                    <div className="section-card flex items-center gap-3 px-5 py-6 text-[1rem] text-ink-soft">
+                        <span aria-hidden="true"
+                              className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-sage-500"/>
+                        {t('temple.form.loadingRecord')}
+                    </div>
+                </div>
+            </AppShell>
+        )
+    }
+
+    if (loadError) {
+        return (
+            <AppShell footer={<TempleFooterWave/>}>
+                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                    <div role="alert"
+                         className="section-card flex flex-col items-start gap-3 px-5 py-6 text-[1rem] text-status-rose">
+                        <span className="flex items-start gap-2">
+                            <CircleAlert size={19} className="mt-0.5 flex-none"/>
+                            <span>
+                                <strong className="block font-semibold">{t('temple.form.loadFailed')}</strong>
+                                <span className="text-ink-soft">{loadError}</span>
+                            </span>
+                        </span>
+                        <span className="flex flex-wrap gap-2">
+                            <button type="button" className="btn btn-primary btn-sm"
+                                    onClick={() => {
+                                        setLoadError(null)
+                                        setRetryKey((current) => current + 1)
+                                    }}>
+                                {t('list.retry')}
+                            </button>
+                            <Link to={adminRoutes.templeInformation}
+                                  className="btn btn-outline btn-sm">{t('details.backToAll')}</Link>
+                        </span>
+                    </div>
+                </div>
+            </AppShell>
+        )
     }
 
     const assignedId = record?.registrationId ?? null
@@ -476,8 +667,12 @@ export const AddTemplePage = () => {
                         <div className="flex flex-none gap-2">
                             <Link to={adminRoutes.templeInformation}
                                   className="btn btn-outline btn-sm">{t('common.cancel')}</Link>
-                            <button type="submit" form="temple-form" className="btn btn-primary btn-sm">
-                                <Save size={15}/> {editing ? t('temple.form.save') : t('temple.form.submit')}
+                            <button type="submit" form="temple-form" className="btn btn-primary btn-sm"
+                                    disabled={saving} aria-busy={saving}>
+                                <Save size={15}/>{' '}
+                                {saving
+                                    ? t('temple.form.saving')
+                                    : editing ? t('temple.form.save') : t('temple.form.submit')}
                             </button>
                         </div>
                     </div>
@@ -511,15 +706,13 @@ export const AddTemplePage = () => {
                     </div>
                 )}
 
-                {saved && (
-                    <div role="status"
-                         className="flex items-start gap-2.5 rounded-xl border border-accent-green/30 bg-accent-green-50 px-4 py-3 text-[0.86rem] text-accent-green">
-                        <CircleCheck size={17} className="mt-0.5 flex-none"/>
+                {saveError && (
+                    <div role="alert"
+                         className="flex items-start gap-2.5 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[0.86rem] text-status-rose">
+                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
                         <div>
-                            <strong className="block font-semibold">
-                                {saved === 'updated' ? t('temple.form.savedUpdated') : t('temple.form.savedCreated')}
-                            </strong>
-                            <span className="text-ink-soft">{t('temple.form.savedLocal')}</span>
+                            <strong className="block font-semibold">{t('temple.form.saveFailed')}</strong>
+                            <span className="text-ink-soft">{saveError}</span>
                         </div>
                     </div>
                 )}
@@ -616,13 +809,17 @@ export const AddTemplePage = () => {
                                          icon={<MapPin size={17}/>}
                                          placeholder={t('temple.form.phDistrict')} options={DISTRICTS_EN}
                                          optionLabel={districtLabel} texts={selectTexts}
-                                         value={form.district} onChange={(value) => set('district', value)}
+                                         value={form.district} onChange={setDistrict}
                                          error={errors.district}/>
-                            <SelectField id="province" label={t('temple.form.fProvince')}
-                                         icon={<MapPin size={17}/>}
-                                         placeholder={t('temple.form.phProvince')} options={PROVINCES}
-                                         optionLabel={(value) => opt('province', value)} texts={selectTexts}
-                                         value={form.province} onChange={(value) => set('province', value)}/>
+                            {/* Filled in from the district; still changeable. */}
+                            <div className="min-w-0">
+                                <SelectField id="province" label={t('temple.form.fProvince')}
+                                             icon={<MapPin size={17}/>}
+                                             placeholder={t('temple.form.phProvince')} options={PROVINCES}
+                                             optionLabel={(value) => opt('province', value)} texts={selectTexts}
+                                             value={form.province} onChange={(value) => set('province', value)}/>
+                                <p className="field-hint">{t('temple.form.hintProvince')}</p>
+                            </div>
                         </Section>
 
                         {/* Contact */}
@@ -659,6 +856,9 @@ export const AddTemplePage = () => {
                                      optional open={!!openSections['sec-coadmin']}
                                      onToggle={() => toggleSection('sec-coadmin')}>
                                 <div className="sm:col-span-2 flex flex-col gap-3">
+                                    {errors.coAdmins && (
+                                        <p role="alert" className="field-error">{errors.coAdmins}</p>
+                                    )}
                                     {form.coAdmins.length === 0 && (
                                         <p className="rounded-xl border border-dashed border-line bg-cream px-3 py-4 text-[0.84rem] text-muted">
                                             {t('temple.form.coEmpty')}
@@ -970,9 +1170,18 @@ export const AddTemplePage = () => {
                         </section>
 
                         <div className="flex flex-col gap-2 rounded-2xl border border-line bg-cream px-4 py-4">
-                            <button type="submit" form="temple-form" className="btn btn-primary">
-                                <Save size={16}/> {editing ? t('temple.form.save') : t('temple.form.submit')}
+                            <button type="submit" form="temple-form" className="btn btn-primary"
+                                    disabled={saving} aria-busy={saving}>
+                                <Save size={16}/>{' '}
+                                {saving
+                                    ? t('temple.form.saving')
+                                    : editing ? t('temple.form.save') : t('temple.form.submit')}
                             </button>
+                            {saving && (
+                                <p role="status" className="text-center text-[0.86rem] text-muted">
+                                    {t('temple.form.savingNote')}
+                                </p>
+                            )}
                             <Link to={adminRoutes.templeInformation}
                                   className="btn btn-outline">{t('common.cancel')}</Link>
                         </div>
