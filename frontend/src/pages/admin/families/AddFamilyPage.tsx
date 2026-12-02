@@ -3,9 +3,16 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
+import { LanguageToggle } from '../../../components/LanguageToggle';
 import TempleFooterWave, { GoldenLotusIcon } from '../../../components/TempleFooterWave.tsx';
 import { SRI_LANKA_DISTRICTS, INITIAL_FAMILIES, KNOWN_DEVOTEES_REGISTRY } from '../../../data/seed';
-import { familiesApi } from '../../../services/api.ts';
+import {
+  familiesApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import {
   formatSriLankanPhone,
@@ -34,7 +41,26 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
   const paramToken = searchParams.get('token') || '';
   const isVerifiedScan = isQrMode || Boolean(paramTempleCode && paramToken && verifyQrSecurityToken(paramTempleCode, paramToken));
 
-  const { temple } = useActiveTemple();
+  const { user } = useAuth();
+  const isPublicQrView = Boolean(isVerifiedScan && !user);
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () => {
+      if (scopedTemple) return scopedTemple;
+      if (paramTempleCode) {
+        const hookCode = (hookTemple?.registrationId || hookTemple?.id || '').trim().toLowerCase();
+        if (hookCode && hookCode === paramTempleCode.trim().toLowerCase()) return hookTemple;
+        return null;
+      }
+      return mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple;
+    },
+    [scopedTemple, paramTempleCode, mismatchedHook, user, hookTemple]
+  );
+
   const currentTempleName = temple?.name || '';
   const currentTempleCode = paramTempleCode || temple?.registrationId || temple?.id || '';
 
@@ -48,13 +74,32 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
     email: '',
     phone: '',
     address: '',
-    village: 'Temple Road',
-    district: 'Hambantota',
-    postalCode: '82200',
+    village: temple?.village || 'Temple Road',
+    district: temple?.district || 'Colombo',
+    postalCode: temple?.postalCode || '',
     password: '',
     confirmPassword: '',
     clericalNotes: ''
   });
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple, paramTempleCode).then((resolved) => {
+      if (!isMounted || !resolved) return;
+      setScopedTemple(resolved);
+      setFormData((prev) => ({
+        ...prev,
+        templeName: resolved.name || prev.templeName,
+        templeCode: paramTempleCode || resolved.registrationId || resolved.id || prev.templeCode,
+        village: prev.village === 'Temple Road' || !prev.village ? (resolved.village || prev.village) : prev.village,
+        district: !prev.district || prev.district === 'Colombo' ? (resolved.district || prev.district) : prev.district,
+        postalCode: prev.postalCode || resolved.postalCode || '',
+      }));
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple, paramTempleCode]);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -64,6 +109,66 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
   const [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dbDuplicateMatch, setDbDuplicateMatch] = useState<{
+    name: string;
+    nic: string;
+    phone: string;
+    cleanPhone: string;
+    familyId: string;
+    templeName: string;
+    village: string;
+    matchType: string;
+  } | null>(null);
+
+  // Real-time PostgreSQL DB Duplicate Account Check (FR-37)
+  useEffect(() => {
+    const cleanPhone = formData.phone.replace(/[^0-9]/g, '');
+    const cleanNic = formData.nic.trim();
+    const cleanEmail = formData.email.trim();
+    const hasLookup =
+      cleanNic.length >= 8 ||
+      cleanPhone.length >= 7 ||
+      (cleanEmail.includes('@') && cleanEmail.includes('.'));
+
+    let isMounted = true;
+    const timer = setTimeout(() => {
+      if (!hasLookup) {
+        if (isMounted) setDbDuplicateMatch(null);
+        return;
+      }
+
+      familiesApi.checkDuplicate({
+        nic: cleanNic.length >= 8 ? cleanNic : undefined,
+        phone: cleanPhone.length >= 7 ? formData.phone : undefined,
+        email: cleanEmail.includes('@') && cleanEmail.includes('.') ? cleanEmail : undefined,
+      })
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.duplicate) {
+            setDbDuplicateMatch({
+              name: res.name || 'Registered Devotee',
+              nic: cleanNic.toUpperCase() || 'Verified NIC',
+              phone: res.phone || '',
+              cleanPhone: (res.phone || '').replace(/[^0-9]/g, ''),
+              familyId: res.familyCode || '',
+              templeName: res.templeName || 'Affiliated Temple',
+              village: res.village || '-',
+              matchType: res.matchType || 'Database Record',
+            });
+          } else {
+            setDbDuplicateMatch(null);
+          }
+        })
+        .catch(() => {
+          if (isMounted) setDbDuplicateMatch(null);
+        });
+    }, 400);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [formData.nic, formData.phone, formData.email]);
 
   useEffect(() => {
     const handleToggle = () => setMobileMenuOpen((prev) => !prev);
@@ -74,8 +179,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
   // Dynamic Family Members State
   const [members, setMembers] = useState<FamilyMemberInput[]>([]);
 
-  // Real-time Duplicate Account Detection
-  const duplicateMatch = (() => {
+  // Real-time Duplicate Account Detection (PostgreSQL DB + local cache/seed fallback)
+  const localDuplicateMatch = (() => {
     const cleanPhone = formData.phone.replace(/[^0-9]/g, '');
     const cleanNic = formData.nic.trim().toLowerCase();
     const cleanEmail = formData.email.trim().toLowerCase();
@@ -141,6 +246,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
 
     return null;
   })();
+
+  const duplicateMatch = dbDuplicateMatch || localDuplicateMatch;
 
   // Smooth scroll helper
   const scrollToSection = (sectionId: string) => {
@@ -225,7 +332,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
   };
 
   const handleSaveDraft = () => {
-    setNotificationMsg('Dayaka family registration draft saved successfully.');
+    setNotificationMsg(t('families.addPage.draftSaved'));
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
@@ -233,51 +340,51 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
     const errs: Record<string, string> = {};
 
     if (!data.templeName.trim()) {
-      errs.templeName = 'Temple Name is required';
+      errs.templeName = t('form.err.templeNameReq');
     }
     if (!data.templeCode.trim()) {
-      errs.templeCode = 'Temple Code is required';
+      errs.templeCode = t('form.err.templeCodeReq');
     }
     if (!data.firstName.trim()) {
-      errs.firstName = 'First Name is required';
+      errs.firstName = t('form.err.firstNameReq');
     }
     if (!data.lastName.trim()) {
-      errs.lastName = 'Last Name is required';
+      errs.lastName = t('form.err.lastNameReq');
     }
     if (!data.phone.trim()) {
-      errs.phone = 'Mobile Phone Number is required';
+      errs.phone = t('form.err.mobileReq');
     } else if (!isValidSriLankanPhone(data.phone)) {
-      errs.phone = 'Please enter a valid 10-digit Sri Lankan phone number (e.g. 071-2345678)';
+      errs.phone = t('form.err.phoneInvalid');
     }
     if (data.nic && data.nic.trim()) {
       const nicCheck = getNicValidation(data.nic);
       if (!nicCheck.isValid) {
-        errs.nic = nicCheck.message || 'Invalid Sri Lankan National ID (NIC)';
+        errs.nic = nicCheck.message || t('form.err.nicInvalid');
       }
     }
     if (!data.email.trim()) {
-      errs.email = 'Email Address is required';
+      errs.email = t('form.err.emailReq');
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
-      errs.email = 'Please enter a valid email address (e.g. name@domain.com)';
+      errs.email = t('form.err.emailInvalid');
     }
     if (!data.address.trim()) {
-      errs.address = 'Street Address is required';
+      errs.address = t('form.err.addressReq');
     }
     if (!data.village.trim()) {
-      errs.village = 'Village / Ward is required';
+      errs.village = t('form.err.villageReq');
     }
     if (!data.district.trim()) {
-      errs.district = 'District selection is required';
+      errs.district = t('form.err.districtReq');
     }
     if (!data.password) {
-      errs.password = 'Password is required';
+      errs.password = t('form.err.passwordReq');
     } else if (data.password.length < 6) {
-      errs.password = 'Password must be at least 6 characters';
+      errs.password = t('form.err.passwordMin');
     }
     if (!data.confirmPassword) {
-      errs.confirmPassword = 'Confirm Password is required';
+      errs.confirmPassword = t('form.err.confirmPasswordReq');
     } else if (data.password !== data.confirmPassword) {
-      errs.confirmPassword = 'Passwords do not match';
+      errs.confirmPassword = t('form.err.passwordMismatch');
     }
 
     return errs;
@@ -290,7 +397,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       const count = Object.keys(errs).length;
-      setErrorMessage(`Please fill in all ${count} mandatory fields highlighted in red below.`);
+      setErrorMessage(t('form.err.fillMandatoryCount', { count }));
 
       const firstField = Object.keys(errs)[0];
       if (['templeName', 'templeCode'].includes(firstField)) {
@@ -312,7 +419,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
 
     // Prevent accidental creation of duplicate devotee accounts
     if (duplicateMatch && !duplicateAcknowledged) {
-      setErrorMessage(`Duplicate Devotee Account Detected (${duplicateMatch.matchType} matches "${duplicateMatch.name}"). Please review warning or approve Clergy Exception.`);
+      setErrorMessage(t('families.addPage.duplicateBlocked', { matchType: duplicateMatch.matchType, name: duplicateMatch.name }));
       scrollToSection('sec-head');
       return;
     }
@@ -384,13 +491,13 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
       // Update session cache without storing unencrypted sensitive data in localStorage
       saveSessionFamily(newFamilyRecord);
 
-      setNotificationMsg(`Family "${familyHeadName}" (${generatedFamilyId}) registered successfully!`);
+      setNotificationMsg(t('families.addPage.createdSuccess', { name: familyHeadName, id: generatedFamilyId }));
       setTimeout(() => {
-        navigate('/families');
+        navigate(!user && isVerifiedScan ? '/auth/login' : '/families');
       }, 1200);
     } catch (err: unknown) {
       console.error('Failed to create family:', err);
-      const msg = err instanceof Error ? err.message : 'Error communicating with server. Please try again.';
+      const msg = err instanceof Error ? err.message : t('families.addPage.createError');
       setErrorMessage(msg);
       setIsSubmitting(false);
       return;
@@ -400,24 +507,55 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
   return (
     <div className="temple-portal flex h-auto min-h-screen w-full overflow-visible bg-[#F0F8FF] text-[#0F172A]">
 
-      {/* ============ SHARED SACRED TEMPLE SIDEBAR (DESKTOP) ============ */}
-      <div className="sticky top-0 hidden lg:block h-dvh shrink-0 self-start z-30">
-        <Sidebar />
-      </div>
+      {/* ============ SHARED SACRED TEMPLE SIDEBAR (ADMIN VIEW ONLY) ============ */}
+      {!isPublicQrView && (
+        <>
+          <div className="sticky top-0 hidden lg:block h-dvh shrink-0 self-start z-30">
+            <Sidebar />
+          </div>
 
-      {/* ============ MOBILE SIDEBAR DRAWER ============ */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-sage-950/50 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
-          <Sidebar isMobile mobileOpen onNavigate={() => setMobileMenuOpen(false)} onClose={() => setMobileMenuOpen(false)} />
-        </div>
+          {mobileMenuOpen && (
+            <div className="fixed inset-0 z-50 lg:hidden">
+              <div className="absolute inset-0 bg-sage-950/50 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
+              <Sidebar isMobile mobileOpen onNavigate={() => setMobileMenuOpen(false)} onClose={() => setMobileMenuOpen(false)} />
+            </div>
+          )}
+        </>
       )}
 
       {/* ============ SCROLLABLE MAIN CONTENT AREA ============ */}
       <div className="flex-1 flex flex-col h-auto min-w-0 overflow-visible">
 
-        {/* Dashboard Sacred Top Header */}
-        <DashboardHeader onMenuClick={() => setMobileMenuOpen(true)} />
+        {/* Top Navigation: Full Admin Header vs Clean Public QR Onboarding Header */}
+        {!isPublicQrView ? (
+          <DashboardHeader onMenuClick={() => setMobileMenuOpen(true)} />
+        ) : (
+          <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-sky-200 px-4 sm:px-8 py-3">
+            <div className="max-w-[1260px] mx-auto flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GoldenLotusIcon className="w-7 h-7 text-[#0284C7] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13.5px] sm:text-[15px] font-bold text-[#0C4A6E] truncate">
+                    {temple?.name || t('families.addPage.verifiedQr')}
+                  </div>
+                  <div className="text-[11px] text-sky-700 font-medium truncate">
+                    {t('families.addPage.verifiedQr')} • {currentTempleCode}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <LanguageToggle tone="bar" label={false} />
+                <Link
+                  to="/auth/login"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white transition-colors shadow-xs"
+                >
+                  <span className="material-symbols-outlined text-[16px]">login</span>
+                  <span>{isSi ? 'පිවිසෙන්න' : 'Sign In'}</span>
+                </Link>
+              </div>
+            </div>
+          </header>
+        )}
 
         {/* Add Family Page Main Container (Spacious max-w-[1260px] layout) */}
         <main className="flex-1 p-6 lg:p-8 space-y-6 max-w-[1260px] w-full mx-auto">
@@ -485,24 +623,24 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] uppercase tracking-wider font-bold transition-all hover:bg-white bg-white/80 text-sky-900 border border-sky-300 shadow-xs"
                   >
                     <span className="material-symbols-outlined text-[14px]">arrow_back</span>
-                    <span>Back to Registry</span>
+                    <span>{t('families.addPage.back')}</span>
                   </Link>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs">
                     <span className="material-symbols-outlined text-[15px] text-emerald-700">verified</span>
-                    <span>{isSi ? 'තහවුරු කළ QR ලියාපදිංචිය' : 'Verified QR Devotee Onboarding'}</span>
+                    <span>{isSi ? 'තහවුරු කළ QR ලියාපදිංචිය' : t('families.addPage.verifiedQr')}</span>
                   </span>
                 )}
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-[#0369A1] border border-sky-300/60 shadow-2xs">
-                  {isVerifiedScan ? (isSi ? 'නිල දායක ලේඛනය' : 'Parish Enrollment') : 'Temple Admin'}
+                  {isVerifiedScan ? (isSi ? 'නිල දායක ලේඛනය' : t('families.addPage.parishEnrollment')) : t('families.addPage.templeAdminBadge')}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
-                  Duplicate Shield
+                  {t('families.addPage.duplicateShield')}
                 </span>
               </div>
 
               <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
-                Register New Dayaka Family,
+                {t('families.addPage.heroLead')}
               </span>
               <h1 className="font-serif text-[22px] sm:text-[27px] font-bold text-[#0C4A6E] tracking-tight leading-tight">
                 {temple?.name || t('temple.defaultName', 'Temple')}!
@@ -514,7 +652,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                 </div>
               </div>
               <p className="text-[12px] sm:text-[13px] text-sky-900/80 font-normal leading-relaxed">
-                Together we preserve our heritage and serve the community.
+                {t('common.heroTagline')}
               </p>
             </div>
 
@@ -524,7 +662,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                 <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
               </div>
               <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
-                “May all beings be happy,<br />healthy and at peace.”
+                “{t('common.heroBlessingLine1')}<br />{t('common.heroBlessingLine2')}”
               </p>
             </div>
 
@@ -548,8 +686,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="material-symbols-outlined text-[17px]">temple_buddhist</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7]">Step 1</div>
-                  <div className="text-[12px] font-bold text-[#0F172A] truncate">Temple Details</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7]">{t('common.step', { num: 1 })}</div>
+                  <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('families.addPage.step1Title')}</div>
                 </div>
               </button>
 
@@ -563,8 +701,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="material-symbols-outlined text-[17px]">person</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#059669]">Step 2</div>
-                  <div className="text-[12px] font-bold text-[#0F172A] truncate">Household Head</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#059669]">{t('common.step', { num: 2 })}</div>
+                  <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('families.addPage.step2Title')}</div>
                 </div>
               </button>
 
@@ -578,8 +716,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="material-symbols-outlined text-[17px]">home_pin</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#D97706]">Step 3</div>
-                  <div className="text-[12px] font-bold text-[#0F172A] truncate">Ward &amp; Address</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#D97706]">{t('common.step', { num: 3 })}</div>
+                  <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('families.addPage.step3Title')}</div>
                 </div>
               </button>
 
@@ -593,8 +731,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="material-symbols-outlined text-[17px]">lock</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#4F46E5]">Step 4</div>
-                  <div className="text-[12px] font-bold text-[#0F172A] truncate">Portal Access</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#4F46E5]">{t('common.step', { num: 4 })}</div>
+                  <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('families.addPage.step4Title')}</div>
                 </div>
               </button>
 
@@ -608,9 +746,9 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="material-symbols-outlined text-[17px]">diversity_3</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7E22CE]">Step 5</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7E22CE]">{t('common.step', { num: 5 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">
-                    {members.length > 0 ? `${members.length} Members` : 'Dependents'}
+                    {members.length > 0 ? t('families.addPage.membersCountShort', { count: members.length }) : t('families.addPage.step5Default')}
                   </div>
                 </div>
               </button>
@@ -620,8 +758,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
             {/* Live Progress Bar */}
             <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="font-semibold text-[#0C4A6E]">Form Completion:</span>
-                <span>{formProgress} of 5 sections complete</span>
+                <span className="font-semibold text-[#0C4A6E]">{t('families.addPage.formCompletion')}</span>
+                <span>{t('families.addPage.sectionsComplete', { done: formProgress })}</span>
               </div>
               <div className="w-36 sm:w-48 h-2 rounded-full bg-gray-100 overflow-hidden">
                 <div
@@ -646,15 +784,15 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-[#0284C7]">Institutional Dayaka Ledger</span>
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-[#0284C7]">{t('families.addPage.ledgerBadge')}</span>
                   <span className="text-[10px] text-sky-200">•</span>
-                  <span className="text-[10px] font-mono text-sky-700 font-semibold">Form ID: FAM-2026-REG</span>
+                  <span className="text-[10px] font-mono text-sky-700 font-semibold">Form ID: FAM-{new Date().getFullYear()}-REG</span>
                 </div>
                 <h2 className="text-[17px] sm:text-[19px] font-bold leading-tight text-[#0C4A6E]">
-                  Dayaka Family Registration Form
+                  {t('families.addPage.formHeading')}
                 </h2>
                 <p className="text-[13px] mt-1 text-sky-700/80">
-                  Complete temple affiliation, primary household head credentials, residential ward, security access, and family dependents.
+                  {t('families.addPage.formDesc')}
                 </p>
               </div>
             </div>
@@ -674,7 +812,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                     </h3>
                   </div>
                   <span className="self-start sm:self-auto px-2.5 py-0.5 sm:py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-200">
-                    Parish Seal
+                    {t('families.addPage.parishSeal')}
                   </span>
                 </div>
 
@@ -1219,17 +1357,17 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                               {index + 1}
                             </span>
                             <span className="text-xs font-bold text-[#0F172A] uppercase tracking-wider">
-                              Household Member #{index + 1}
+                              {t('families.addPage.memberHeading', { num: index + 1 })}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleRemoveMember(m.id)}
                             className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors border border-transparent hover:border-rose-200"
-                            title="Remove member"
+                            title={t('families.form.remove')}
                           >
                             <span className="material-symbols-outlined text-[17px]">delete</span>
-                            <span>Remove</span>
+                            <span>{t('families.form.remove')}</span>
                           </button>
                         </div>
 
@@ -1246,7 +1384,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                                 value={m.fullName}
                                 onChange={(e) => handleMemberChange(m.id, 'fullName', e.target.value)}
                                 className="form-input text-sm"
-                                placeholder="Full name of member"
+                                placeholder={t('families.addPage.memberNamePlaceholder')}
                                 required
                               />
                             </div>
@@ -1263,14 +1401,14 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                                 onChange={(e) => handleMemberChange(m.id, 'relationship', e.target.value)}
                                 className="form-input text-sm cursor-pointer appearance-none pr-9 font-medium"
                               >
-                                <option value="Spouse">Spouse</option>
-                                <option value="Son">Son</option>
-                                <option value="Daughter">Daughter</option>
-                                <option value="Mother">Mother</option>
-                                <option value="Father">Father</option>
-                                <option value="Brother">Brother</option>
-                                <option value="Sister">Sister</option>
-                                <option value="Other Dependent">Other Dependent</option>
+                                <option value="Spouse">{t('families.rel.spouse')}</option>
+                                <option value="Son">{t('families.rel.son')}</option>
+                                <option value="Daughter">{t('families.rel.daughter')}</option>
+                                <option value="Mother">{t('families.rel.mother')}</option>
+                                <option value="Father">{t('families.rel.father')}</option>
+                                <option value="Brother">{t('families.rel.brother')}</option>
+                                <option value="Sister">{t('families.rel.sister')}</option>
+                                <option value="Other Dependent">{t('families.rel.other')}</option>
                               </select>
                               <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[20px] text-[#64748B]">
                                 expand_more
@@ -1288,7 +1426,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                               value={m.age}
                               onChange={(e) => handleMemberChange(m.id, 'age', e.target.value)}
                               className="form-input text-sm text-center font-mono font-medium"
-                              placeholder="Age"
+                              placeholder={t('families.form.age')}
                               min="0"
                               max="120"
                             />
@@ -1305,8 +1443,8 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                                 onChange={(e) => handleMemberChange(m.id, 'gender', e.target.value as 'Male' | 'Female')}
                                 className="form-input text-sm cursor-pointer appearance-none pr-9 font-medium"
                               >
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
+                                <option value="Male">{t('common.male')}</option>
+                                <option value="Female">{t('common.female')}</option>
                               </select>
                               <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[20px] text-[#64748B]">
                                 expand_more
@@ -1323,9 +1461,9 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                       <span className="material-symbols-outlined text-[26px]">diversity_3</span>
                     </div>
                     <div className="max-w-md mx-auto">
-                      <h4 className="text-sm font-bold text-[#0F172A]">No Family Dependents Added Yet</h4>
+                      <h4 className="text-sm font-bold text-[#0F172A]">{t('families.addPage.noMembersTitle')}</h4>
                       <p className="text-xs text-[#64748B] mt-1">
-                        Optional: Register spouse, children, or elderly parents living in this household to record merit and Dana participation.
+                        {t('families.addPage.noMembersDesc')}
                       </p>
                     </div>
                     <button
@@ -1334,7 +1472,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-purple-700 bg-white border border-purple-200 hover:bg-purple-50 transition-all shadow-xs"
                     >
                       <span className="material-symbols-outlined text-[16px] text-purple-600">add_circle</span>
-                      <span>Add First Household Member</span>
+                      <span>{t('families.addPage.addFirstMember')}</span>
                     </button>
                   </div>
                 )}
@@ -1346,7 +1484,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 text-gray-700 shadow-xs">
                     <span className="material-symbols-outlined text-[19px]">edit_note</span>
                   </span>
-                  <span>6. Clerical &amp; Pastoral Remarks</span>
+                  <span>{t('families.addPage.sec6Title')}</span>
 
                 </h3>
                 <textarea
@@ -1355,9 +1493,9 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                   onChange={handleInputChange}
                   rows={3}
                   className="form-input text-sm"
-                  placeholder="Enter any special temple notes, ancestral pirith preferences, or dana seniority remarks..."
+                  placeholder={t('families.addPage.sec6Placeholder')}
                 ></textarea>
-                <p className="form-hint">Internal administrative remarks visible only to temple clergy</p>
+                <p className="form-hint">{t('families.addPage.sec6Hint')}</p>
               </div>
 
               {/* Mandatory Fields Error Summary Banner */}
@@ -1367,10 +1505,10 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                     <span className="material-symbols-outlined text-[24px] text-red-600 flex-shrink-0 mt-0.5">error</span>
                     <div className="flex-1">
                       <h4 className="text-[14px] font-bold text-red-950">
-                        Mandatory Fields Missing ({Object.keys(fieldErrors).length} fields required)
+                        {t('families.addPage.missingTitle', { count: Object.keys(fieldErrors).length })}
                       </h4>
                       <p className="text-[12.5px] text-red-800 mt-0.5 leading-relaxed">
-                        Please complete all highlighted mandatory fields above before submitting.
+                        {t('families.addPage.missingDesc')}
                       </p>
                     </div>
                   </div>
@@ -1380,7 +1518,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
               {/* Form Actions Footer with Responsive, Compact & Elegant Sky Buttons */}
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between pt-5 sm:pt-7 border-t border-slate-200 gap-3">
                 <Link
-                  to="/families"
+                  to={isPublicQrView ? '/auth/login' : '/families'}
                   className="w-full sm:w-auto px-4 py-2 sm:py-2.5 rounded-xl text-[12px] sm:text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all hover:bg-slate-100 bg-white text-slate-700 border border-slate-300 shadow-2xs"
                 >
                   <span className="material-symbols-outlined text-[17px]">close</span>
@@ -1403,7 +1541,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                     <span className="material-symbols-outlined text-[18px] sm:text-[19px] shrink-0">
                       {isSubmitting ? 'sync' : 'how_to_reg'}
                     </span>
-                    <span>{isSubmitting ? 'Registering...' : t('families.form.submit', 'Register Family')}</span>
+                    <span>{isSubmitting ? t('families.addPage.registering') : t('families.form.submit', 'Register Family')}</span>
                   </button>
                 </div>
               </div>
@@ -1415,11 +1553,11 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-between px-2 text-[11px] gap-2 text-[#64748B]">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px] text-[#0C4A6E]">history_edu</span>
-              <span>Every family registration is permanently timestamped in the Temple Immutable Audit Vault.</span>
+              <span>{t('families.addPage.auditFootnote')}</span>
             </div>
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#CBD5E1] shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-[#166534] inline-block"></span>
-              <span className="font-semibold text-[#0F172A]">Verified Duplicate Protection</span>
+              <span className="font-semibold text-[#0F172A]">{t('families.addPage.duplicateBadge')}</span>
             </div>
           </div>
 

@@ -4,11 +4,21 @@ import { useTranslation } from 'react-i18next';
 import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
 import TempleFooterWave, { GoldenLotusIcon } from '../../../components/TempleFooterWave.tsx';
-import { familiesApi, type ApiFamilyRecord } from '../../../services/api.ts';
+import {
+  familiesApi,
+  templesApi,
+  usersApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ApiFamilyRecord,
+  type ApiTempleDetail,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import { recordAuditAction } from '../../../services/auditLogger';
 import { secureRandomInt } from '../../../utils/cryptoRandom';
-import { updateSessionFamilies, getSessionFamilies } from '../../../utils/sessionCache';
+import { updateSessionFamilies } from '../../../utils/sessionCache';
 import { useQrCode } from '../../../utils/useQrCode';
 import { buildSecureQrUrl } from '../../../utils/qrSecurity';
 import { downloadFlyerImage } from '../../../utils/flyerCanvasGenerator';
@@ -34,28 +44,171 @@ interface ClearanceCertState {
   };
 }
 
+function filterTemplesByDistrict(
+  templesList: Array<{ name: string; code: string; district: string }>,
+  district: string
+) {
+  const normalized = (district || '').trim().toLowerCase();
+  return templesList.filter(
+    (tItem) => (tItem.district || '').trim().toLowerCase() === normalized
+  );
+}
+
 export default function FamiliesPage() {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const isSi = i18n.language?.startsWith('si');
-  const { temple } = useActiveTemple();
+  const [dbTempleDetail, setDbTempleDetail] = useState<ApiTempleDetail | null>(null);
+  const [dbTempleOfficials, setDbTempleOfficials] = useState<Array<{ name: string; designation: string }>>([]);
+
+  const { user } = useAuth();
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const [templeResolved, setTempleResolved] = useState(false);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () =>
+      scopedTemple ??
+      (mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple),
+    [scopedTemple, mismatchedHook, user, hookTemple]
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple)
+      .then((resolved) => {
+        if (isMounted) setScopedTemple(resolved);
+      })
+      .finally(() => {
+        if (isMounted) setTempleResolved(true);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple]);
+
   const currentTempleCode = temple?.registrationId || temple?.id || '-';
-  const currentTempleName = temple?.name || 'Temple';
+  const currentTempleName = temple?.name || t('temple.defaultName', 'Temple');
+  const currentTempleDistrict = dbTempleDetail?.district || temple?.district || 'Colombo';
+  const currentTempleVillage = dbTempleDetail?.village || temple?.village || '-';
+  const effectiveChiefIncumbentName = dbTempleDetail?.chiefIncumbent || temple?.chiefIncumbent || '';
+  const currentChiefIncumbent = effectiveChiefIncumbentName || t('families.transferModal.clergy1', 'Chief Incumbent (Viharadhipathi)');
+  const currentChiefIncumbentTitle = effectiveChiefIncumbentName
+    ? `${effectiveChiefIncumbentName} (${t('common.chiefIncumbent', 'Chief Incumbent')})`
+    : t('families.transferModal.clergy1', 'Chief Incumbent (Viharadhipathi)');
+
+  const authorizingOfficerOptions = useMemo(() => {
+    const options: string[] = [];
+    const seenNames = new Set<string>();
+    const addOption = (name: string, label: string) => {
+      const key = name.trim().toLowerCase();
+      if (!key || seenNames.has(key)) return;
+      seenNames.add(key);
+      options.push(label);
+    };
+
+    if (effectiveChiefIncumbentName) {
+      addOption(effectiveChiefIncumbentName, currentChiefIncumbentTitle);
+    }
+
+    for (const official of dbTempleOfficials) {
+      if (!official.name?.trim()) continue;
+      addOption(official.name, `${official.name} (${official.designation})`);
+    }
+
+    if (dbTempleOfficials.length === 0 && dbTempleDetail?.committee && dbTempleDetail.committee.length > 0) {
+      for (const member of dbTempleDetail.committee) {
+        if (!member.name?.trim()) continue;
+        addOption(member.name, `${member.name} (${member.role})`);
+      }
+    }
+
+    if (options.length === 0) {
+      options.push(t('families.transferModal.clergy1', 'Chief Incumbent (Viharadhipathi)'));
+      options.push(t('families.transferModal.clergy2', 'Parish Clergy / Dayaka Sabhawa Secretary'));
+      options.push(t('families.transferModal.clergy3', 'Dayaka Sabhawa Executive Committee'));
+    }
+    return options;
+  }, [effectiveChiefIncumbentName, currentChiefIncumbentTitle, dbTempleDetail, dbTempleOfficials, t]);
+
+  const currentSecretaryName = useMemo(() => {
+    const dbSec = dbTempleOfficials.find((o) => o.name?.trim() && o.designation?.toLowerCase().includes('secretary'));
+    if (dbSec?.name) return dbSec.name.trim();
+    const committeeSec = (dbTempleDetail?.committee || []).find((m) => m.name?.trim() && m.role?.toLowerCase().includes('secretary'));
+    if (committeeSec?.name) return committeeSec.name.trim();
+    return t('families.certModal.secretaryTitle', 'Secretary, Dayaka Sabhawa');
+  }, [dbTempleDetail, dbTempleOfficials, t]);
+
+  const getStatusLabel = (status?: string) => {
+    if (status === 'Deactivated') return t('common.deactivated', 'Deactivated');
+    if (status === 'Transferred') return t('common.transferred', 'Transferred');
+    return t('common.active', 'Active');
+  };
+
+  const getDeactivateReasonLabel = (reason?: string) => {
+    switch (reason) {
+      case 'Relocated outside parish boundary':
+        return t('families.deactivateModal.reasonRelocated', 'Relocated outside parish boundary');
+      case 'Devotee voluntary withdrawal / Household request':
+        return t('families.deactivateModal.reasonWithdrawal', 'Devotee voluntary withdrawal / Household request');
+      case 'Deceased without living successors in household':
+        return t('families.deactivateModal.reasonDeceased', 'Deceased without living successors in household');
+      case 'Duplicate or erroneous ledger entry':
+        return t('families.deactivateModal.reasonDuplicate', 'Duplicate or erroneous ledger entry');
+      case 'Extended non-attendance / Clergy directive':
+        return t('families.deactivateModal.reasonNonAttendance', 'Extended non-attendance / Clergy directive');
+      default:
+        return reason || t('families.details.defaultDeactivateReason', 'Parish boundary relocation / administrative directive');
+    }
+  };
+
+  const getTransferReasonLabel = (reason?: string) => {
+    switch (reason) {
+      case 'Permanent Residence Relocation':
+        return t('families.transferModal.reasonRelocation', 'Permanent Residence Relocation');
+      case 'Marriage / Household Reorganization':
+        return t('families.transferModal.reasonMarriage', 'Marriage / Household Reorganization');
+      case 'Devotee Request to Ancestral Viharaya':
+        return t('families.transferModal.reasonAncestral', 'Devotee Request to Ancestral Viharaya');
+      case 'Administrative Division Realignment':
+        return t('families.transferModal.reasonDivision', 'Administrative Division Realignment');
+      default:
+        return reason || t('families.transferModal.reasonRelocation', 'Permanent Residence Relocation');
+    }
+  };
+
+  const getWardLabel = (ward?: string) => {
+    switch (ward) {
+      case 'temple-road':
+        return t('families.ward.templeRoad', 'Temple Road');
+      case 'north-ward':
+        return t('families.ward.northWard', 'North Ward');
+      case 'pahala-gama':
+        return t('families.ward.pahalaGama', 'Pahala Gama');
+      case 'meda-gama':
+        return t('families.ward.medaGama', 'Meda Gama');
+      default:
+        return ward?.replace('-', ' ') || '';
+    }
+  };
+  const currentSealYear = new Date().getFullYear();
+  const currentBeYear = currentSealYear + 543;
+  const currentIssueDateLabel = new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
   const secureQrUrl = useMemo(() => buildSecureQrUrl(currentTempleCode), [currentTempleCode]);
   const { dataUrl: qrDataUrl } = useQrCode(secureQrUrl, { width: 320 });
 
-  const [families, setFamilies] = useState<FamilyRecord[]>(() => {
-    try {
-      const saved = getSessionFamilies();
-      if (Array.isArray(saved) && saved.length > 0) return saved as unknown as FamilyRecord[];
-      return INITIAL_FAMILIES;
-    } catch {
-      return INITIAL_FAMILIES;
-    }
-  });
+  const [families, setFamilies] = useState<FamilyRecord[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Incoming Transfers from other temples state
+  const [incomingTransfers, setIncomingTransfers] = useState([]);
 
   useEffect(() => {
     const handleToggle = () => setMobileMenuOpen((prev) => !prev);
@@ -63,30 +216,26 @@ export default function FamiliesPage() {
     return () => window.removeEventListener('toggle-temple-sidebar', handleToggle);
   }, []);
 
-  // Fetch real-time families from PostgreSQL Backend API (FR-23, FR-09) with smart seeds fallback
+  // Fetch real-time families from PostgreSQL Backend API (FR-23, FR-09) strictly scoped to active temple
   useEffect(() => {
+    if (!templeResolved && mismatchedHook) return;
     let isMounted = true;
     const queryParams = {
-      templeCode: temple?.registrationId,
-      templeName: temple?.name,
-      templeId: temple?.id,
+      templeCode: temple?.registrationId || undefined,
+      templeName: temple?.name || undefined,
+      templeId: temple?.id || undefined,
     };
     familiesApi.getAll(queryParams)
       .then((res) => {
         if (isMounted) {
-          if (res.data && res.data.length > 0) {
-            // Live PostgreSQL Database Data
-            const mapped = res.data.map((f: ApiFamilyRecord) => ({
-              ...f,
-              id: f.familyCode || f.id,
-              key: f.id,
-            }));
-            setFamilies(mapped as unknown as FamilyRecord[]);
-            updateSessionFamilies(mapped);
-          } else {
-            // DB is empty for this temple: gracefully show seed data so page is never empty for team demo
-            setFamilies(INITIAL_FAMILIES);
-          }
+          const rows = Array.isArray(res.data) ? res.data : [];
+          const mapped = rows.map((f: ApiFamilyRecord) => ({
+            ...f,
+            id: f.familyCode || f.id,
+            key: f.id,
+          }));
+          setFamilies(mapped as unknown as FamilyRecord[]);
+          updateSessionFamilies(mapped);
         }
       })
       .catch((err) => {
@@ -96,30 +245,39 @@ export default function FamiliesPage() {
       .finally(() => {
         if (isMounted) setIsLoading(false);
       });
+    familiesApi.getIncomingTransfers(queryParams)
+      .then((res) => {
+        if (isMounted) {
+          setIncomingTransfers(res.data || []);
+        }
+      })
+      .catch((err) => {
+        console.warn('Incoming transfers API offline, using seed fallback:', err);
+        if (isMounted) setIncomingTransfers(INITIAL_INCOMING_TRANSFERS);
+      });
+
     return () => {
       isMounted = false;
     };
-  }, [temple?.registrationId, temple?.name, temple?.id]);
+  }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id]);
 
   const handleRefreshData = () => {
     setIsLoading(true);
     const queryParams = {
-      templeCode: temple?.registrationId,
-      templeName: temple?.name,
-      templeId: temple?.id,
+      templeCode: temple?.registrationId || undefined,
+      templeName: temple?.name || undefined,
+      templeId: temple?.id || undefined,
     };
     familiesApi.getAll(queryParams)
       .then((res) => {
-        if (res.data && res.data.length > 0) {
-          const mapped = res.data.map((f: ApiFamilyRecord) => ({
-            ...f,
-            id: f.familyCode || f.id,
-            key: f.id,
-          }));
-          setFamilies(mapped as unknown as FamilyRecord[]);
-        } else {
-          setFamilies(INITIAL_FAMILIES);
-        }
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const mapped = rows.map((f: ApiFamilyRecord) => ({
+          ...f,
+          id: f.familyCode || f.id,
+          key: f.id,
+        }));
+        setFamilies(mapped as unknown as FamilyRecord[]);
+        updateSessionFamilies(mapped);
       })
       .catch((err) => {
         console.warn('Backend API refresh failed, preserving seed data:', err);
@@ -127,6 +285,14 @@ export default function FamiliesPage() {
       })
       .finally(() => {
         setIsLoading(false);
+      });
+
+    familiesApi.getIncomingTransfers(queryParams)
+      .then((res) => {
+        setIncomingTransfers(res.data || []);
+      })
+      .catch((err) => {
+        console.warn('Incoming transfers refresh failed:', err);
       });
   };
 
@@ -156,23 +322,110 @@ export default function FamiliesPage() {
   const [deactivateAcknowledged, setDeactivateAcknowledged] = useState(false);
   const [deactivateErrors, setDeactivateErrors] = useState<{ reason?: string; notes?: string; ack?: string }>({});
 
+  // Registered active temples for inter-temple transfer dropdown
+  const [registeredTemples, setRegisteredTemples] = useState(() => AFFILIATED_TEMPLES);
+  const [isTemplesLoading, setIsTemplesLoading] = useState(true);
+
+  // Fetch registered Active temples from backend API (/api/temple-records), excluding current temple
+  useEffect(() => {
+    let isMounted = true;
+
+    const isCurrentTemple = (name?: string | null, code?: string | null) => {
+      const curName = (temple?.name || '').trim().toLowerCase();
+      const curCode = (temple?.registrationId || temple?.id || '').trim().toLowerCase();
+      const candName = (name || '').trim().toLowerCase();
+      const candCode = (code || '').trim().toLowerCase();
+      return Boolean((curCode && candCode && curCode === candCode) || (curName && candName && curName === candName));
+    };
+
+    templesApi.getActiveList()
+      .then((apiTemples) => {
+        if (!isMounted) return;
+        const mapped = apiTemples
+          .filter((item) => item.name && !isCurrentTemple(item.name, item.registrationId || item.id))
+          .map((item) => ({
+            name: item.name,
+            code: item.registrationId || item.id,
+            district: item.district || '',
+          }));
+
+        if (mapped.length > 0) {
+          setRegisteredTemples(mapped);
+        } else {
+          setRegisteredTemples(AFFILIATED_TEMPLES.filter((tItem) => !isCurrentTemple(tItem.name, tItem.code)));
+        }
+
+        // Fetch full DB details (chiefIncumbent + committee) for the currently active temple
+        const currentDbTemple = apiTemples.find((item) => isCurrentTemple(item.name, item.registrationId || item.id));
+        const lookupTempleId = currentDbTemple?.id || temple?.id;
+        if (lookupTempleId) {
+          templesApi.getById(lookupTempleId)
+            .then((res) => {
+              if (isMounted && res.temple) setDbTempleDetail(res.temple);
+            })
+            .catch(() => {
+              if (isMounted) setDbTempleDetail(null);
+            });
+        } else {
+          setDbTempleDetail(null);
+        }
+
+        // Also fetch active temple officials from PostgreSQL public.users
+        usersApi.getAll({
+          templeCode: temple?.registrationId,
+          templeName: temple?.name,
+          templeId: currentDbTemple?.id || temple?.id,
+          status: 'active',
+        })
+          .then((res) => {
+            if (isMounted && res.data) {
+              setDbTempleOfficials(
+                res.data
+                  .filter((u) => u.name)
+                  .map((u) => ({ name: u.name, designation: u.designation || 'Official' }))
+              );
+            }
+          })
+          .catch(() => {
+            if (isMounted) setDbTempleOfficials([]);
+          });
+      })
+      .catch((err) => {
+        console.warn('Could not load registered temples from API, using seed fallback:', err);
+        if (isMounted) {
+          setRegisteredTemples(AFFILIATED_TEMPLES.filter((tItem) => !isCurrentTemple(tItem.name, tItem.code)));
+          setDbTempleDetail(null);
+          setDbTempleOfficials([]);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsTemplesLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [temple?.registrationId, temple?.name, temple?.id]);
+
   // Transfer modal form states
   const [transferData, setTransferData] = useState({
-    destinationDistrict: 'Hambantota',
-    destinationTemple: 'Bodhirukkaramaya - Walasmulla',
+    destinationDistrict: '',
+    destinationTemple: '',
     destinationTempleCustom: '',
-    destinationTempleCode: 'TPL-2024-0198',
+    destinationTempleCode: '',
     transferReason: 'Permanent Residence Relocation',
     effectiveDate: new Date().toISOString().split('T')[0],
-    authorizedBy: 'Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)',
+    authorizedBy: '',
     issueCertificate: true,
     transferDanaHistory: true,
     notifyReceivingTemple: true,
     clergyRemarks: ''
   });
 
-  // Incoming Transfers from other temples state (in-memory state complying with CWE-312)
-  const [incomingTransfers, setIncomingTransfers] = useState(() => INITIAL_INCOMING_TRANSFERS);
+  const templesForSelectedDistrict = useMemo(
+    () => filterTemplesByDistrict(registeredTemples, transferData.destinationDistrict),
+    [registeredTemples, transferData.destinationDistrict]
+  );
 
   const [isIncomingModalOpen, setIsIncomingModalOpen] = useState(false);
   const [selectedIncoming, setSelectedIncoming] = useState(null);
@@ -180,13 +433,13 @@ export default function FamiliesPage() {
 
   // Acceptance form state
   const [acceptFormData, setAcceptFormData] = useState({
-    assignedFamilyId: 'FAM-0945',
-    assignedWard: 'meda-gama',
-    assignedVillage: 'Meda Gama',
+    assignedFamilyId: '',
+    assignedWard: 'temple-road',
+    assignedVillage: '',
     onboardDana: true,
     importMerits: true,
     sendWelcomeSms: true,
-    clergyEndorsement: 'Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)',
+    clergyEndorsement: '',
     acceptanceNotes: ''
   });
 
@@ -197,12 +450,16 @@ export default function FamiliesPage() {
   const templeFamilies = useMemo(() => {
     return families.filter((f) => {
       if (!temple) return true;
-      return (
-        !f.templeName ||
-        f.templeName.toLowerCase() === temple.name.toLowerCase() ||
-        (Boolean(temple.registrationId) && Boolean(f.templeCode) && f.templeCode === temple.registrationId) ||
-        (temple.name.toLowerCase().includes('sambodhi') && f.templeName.toLowerCase().includes('sambodhi'))
-      );
+      const curName = (temple.name || '').trim().toLowerCase();
+      const curCode = (temple.registrationId || '').trim().toLowerCase();
+      const curId = (temple.id || '').trim().toLowerCase();
+      const fName = (f.templeName || '').trim().toLowerCase();
+      const fCode = (f.templeCode || '').trim().toLowerCase();
+      const fId = String((f as unknown as { templeId?: string }).templeId || '').trim().toLowerCase();
+      if (curId && fId && curId === fId) return true;
+      if (curCode && fCode && curCode === fCode) return true;
+      if (curName && fName && curName === fName) return true;
+      return false;
     });
   }, [families, temple]);
 
@@ -249,26 +506,58 @@ export default function FamiliesPage() {
     navigate(`/families/edit/${family.id}`);
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingFamily) return;
 
     const updatedName = editingFamily.name || `${editingFamily.firstName || ''} ${editingFamily.lastName || ''}`.trim();
     const finalized = { ...editingFamily, name: updatedName };
 
-    setFamilies((prev) =>
-      prev.map((f) => (f.id === finalized.id ? finalized : f))
-    );
-    if (selectedFamily && selectedFamily.id === finalized.id) {
-      setSelectedFamily(finalized);
+    try {
+      await familiesApi.update(finalized.id, {
+        name: updatedName,
+        firstName: finalized.firstName,
+        lastName: finalized.lastName,
+        nic: finalized.nic,
+        phone: finalized.phone,
+        email: finalized.email,
+        address: finalized.address,
+        ward: finalized.ward,
+        village: finalized.village,
+        gnDivision: finalized.gnDivision,
+        memberCount: finalized.members?.length || finalized.memberCount,
+        members: finalized.members,
+        notes: finalized.notes,
+      });
+
+      setFamilies((prev) => {
+        const next = prev.map((f) => (f.id === finalized.id ? finalized : f));
+        updateSessionFamilies(next as unknown as Record<string, unknown>[]);
+        return next;
+      });
+      if (selectedFamily && selectedFamily.id === finalized.id) {
+        setSelectedFamily(finalized);
+      }
+      setIsEditOpen(false);
+      setNotificationMsg({
+        type: 'success',
+        title: t('families.toast.editTitle', 'Family Details Updated'),
+        desc: t('families.toast.editDesc', {
+          name: finalized.name,
+          id: finalized.id,
+          defaultValue: `Ledger record for ${finalized.name} (${finalized.id}) updated successfully.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 4000);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to save family details';
+      setNotificationMsg({
+        type: 'error',
+        title: t('families.toast.editErrorTitle', 'Failed to Update Family'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5000);
     }
-    setIsEditOpen(false);
-    setNotificationMsg({
-      type: 'success',
-      title: 'Family Details Updated',
-      desc: `Ledger record for ${finalized.name} (${finalized.id}) updated successfully.`
-    });
-    setTimeout(() => setNotificationMsg(null), 4000);
   };
 
   const handleAddMemberToEdit = () => {
@@ -303,36 +592,53 @@ export default function FamiliesPage() {
     setIsDeleteOpen(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deletingFamily) return;
 
-    // Call Backend API Delete
-    familiesApi.delete(deletingFamily.id).catch((err) => {
-      console.warn('Backend delete sync:', err);
-    });
+    try {
+      // Call Backend API Delete
+      await familiesApi.delete(deletingFamily.id);
 
-    // Record into Audit Trail
-    recordAuditAction({
-      targetType: 'Family',
-      targetName: deletingFamily.name,
-      targetId: String(deletingFamily.id),
-      action: 'Deleted',
-      reason: 'Permanently removed from parish ledger by temple administrator',
-      statusBadge: 'deleted',
-    });
+      // Record into Audit Trail
+      recordAuditAction({
+        targetType: 'Family',
+        targetName: deletingFamily.name,
+        targetId: String(deletingFamily.id),
+        action: 'Deleted',
+        reason: 'Permanently removed from parish ledger by temple administrator',
+        statusBadge: 'deleted',
+      });
 
-    setFamilies((prev) => prev.filter((f) => f.id !== deletingFamily.id));
-    if (selectedFamily && selectedFamily.id === deletingFamily.id) {
-      setIsDetailsOpen(false);
-      setSelectedFamily(null);
+      setFamilies((prev) => {
+        const next = prev.filter((f) => f.id !== deletingFamily.id);
+        updateSessionFamilies(next as unknown as Record<string, unknown>[]);
+        return next;
+      });
+      if (selectedFamily && selectedFamily.id === deletingFamily.id) {
+        setIsDetailsOpen(false);
+        setSelectedFamily(null);
+      }
+      setIsDeleteOpen(false);
+      setNotificationMsg({
+        type: 'warning',
+        title: t('families.toast.deleteTitle', 'Family Record Deleted'),
+        desc: t('families.toast.deleteDesc', {
+          name: deletingFamily.name,
+          id: deletingFamily.id,
+          defaultValue: `${deletingFamily.name} (${deletingFamily.id}) permanently removed from the ledger.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 4500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to delete family record';
+      setIsDeleteOpen(false);
+      setNotificationMsg({
+        type: 'error',
+        title: t('families.toast.deleteErrorTitle', 'Failed to Delete Family'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5000);
     }
-    setIsDeleteOpen(false);
-    setNotificationMsg({
-      type: 'warning',
-      title: 'Family Record Deleted',
-      desc: `${deletingFamily.name} (${deletingFamily.id}) permanently removed from the ledger.`
-    });
-    setTimeout(() => setNotificationMsg(null), 4500);
   };
 
   // Card and Certificate Modal Handlers
@@ -343,13 +649,13 @@ export default function FamiliesPage() {
 
   const handleOpenClearanceCert = (family: FamilyRecord, customTransferData?: ClearanceCertState['transferInfo']) => {
     const info = customTransferData || {
-      destinationDistrict: family.district || 'Hambantota',
-      destinationTemple: transferData.destinationTemple === 'Other' ? (transferData.destinationTempleCustom || 'Affiliated Temple') : transferData.destinationTemple,
-      destinationTempleCode: transferData.destinationTempleCode || 'TPL-2024-0198',
+      destinationDistrict: family.district || currentTempleDistrict,
+      destinationTemple: transferData.destinationTemple === 'Other' ? (transferData.destinationTempleCustom || t('families.details.affiliatedTemple', 'Affiliated Temple')) : (transferData.destinationTemple || t('families.details.affiliatedTemple', 'Affiliated Temple')),
+      destinationTempleCode: transferData.destinationTempleCode || '-',
       transferReason: transferData.transferReason || 'Permanent Residence Relocation',
       effectiveDate: transferData.effectiveDate || new Date().toISOString().split('T')[0],
-      authorizedBy: transferData.authorizedBy || 'Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)',
-      clergyRemarks: transferData.clergyRemarks || 'All parish dues, Dana quotas, and records reconciled.'
+      authorizedBy: transferData.authorizedBy || currentChiefIncumbentTitle,
+      clergyRemarks: transferData.clergyRemarks || t('families.certModal.defaultRemarks', 'All parish dues, Dana quotas, and records reconciled.')
     };
     setSelectedTransferCert({ family, transferInfo: info });
     setIsClearanceCertModalOpen(true);
@@ -396,7 +702,7 @@ export default function FamiliesPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `Temple_Families_Ledger_2026_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `Temple_Families_Ledger_${currentSealYear}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -404,8 +710,11 @@ export default function FamiliesPage() {
 
     setNotificationMsg({
       type: 'success',
-      title: 'Family Ledger Exported',
-      desc: `Exported ${families.length} devotee household records into CSV format.`
+      title: t('families.toast.exportTitle', 'Family Ledger Exported'),
+      desc: t('families.toast.exportDesc', {
+        count: families.length,
+        defaultValue: `Exported ${families.length} devotee household records into CSV format.`,
+      }),
     });
     setTimeout(() => setNotificationMsg(null), 4500);
   };
@@ -414,8 +723,11 @@ export default function FamiliesPage() {
   const handlePrintRegistry = () => {
     setNotificationMsg({
       type: 'info',
-      title: 'Preparing Printable Roster',
-      desc: `Formatting parish ledger with ${filteredFamilies.length} records for A4 print and PDF generation.`
+      title: t('families.toast.printTitle', 'Preparing Printable Roster'),
+      desc: t('families.toast.printDesc', {
+        count: filteredFamilies.length,
+        defaultValue: `Formatting parish ledger with ${filteredFamilies.length} records for A4 print and PDF generation.`,
+      }),
     });
     setTimeout(() => {
       window.print();
@@ -431,132 +743,165 @@ export default function FamiliesPage() {
     setIsDeactivateOpen(true);
   };
 
-  const handleConfirmDeactivate = () => {
+  const handleConfirmDeactivate = async () => {
     if (!selectedFamily) return;
 
     // Strict Required Validations for Deactivation
     const errors: { reason?: string; notes?: string; ack?: string } = {};
     if (!deactivateReason || !deactivateReason.trim()) {
-      errors.reason = 'Please select a primary reason for deactivating this household record.';
+      errors.reason = t('families.deactivateModal.errReason', 'Please select a primary reason for deactivating this household record.');
     }
     if (!deactivateNotes || deactivateNotes.trim().length < 5) {
-      errors.notes = 'Administrative notes / clergy reference is required (minimum 5 characters).';
+      errors.notes = t('families.deactivateModal.errNotes', 'Administrative notes / clergy reference is required (minimum 5 characters).');
     }
     if (!deactivateAcknowledged) {
-      errors.ack = 'You must confirm that this deactivation has been authorized by clergy or secretary.';
+      errors.ack = t('families.deactivateModal.errAck', 'You must confirm that this deactivation has been authorized by clergy or secretary.');
     }
 
     if (Object.keys(errors).length > 0) {
       setDeactivateErrors(errors);
       return;
     }
-    const updated = families.map((f) =>
-      f.id === selectedFamily.id
-        ? {
-          ...f,
-          status: 'Deactivated' as const,
-          deactivationReason: deactivateReason,
-          deactivationNotes: deactivateNotes,
-          deactivatedAt: new Date().toISOString()
-        }
-        : f
-    );
-    setFamilies(updated);
-    updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
 
-    // Call Backend API Status Deactivate (FR-16)
-    familiesApi.updateStatus(selectedFamily.id, {
-      status: 'Deactivated',
-      deactivateReason,
-      deactivateNotes,
-    }).catch(console.error);
+    try {
+      // Call Backend API Status Deactivate (FR-16)
+      await familiesApi.updateStatus(selectedFamily.id, {
+        status: 'Deactivated',
+        deactivateReason,
+        deactivateNotes,
+      });
 
-    if (selectedFamily) {
+      const updated = families.map((f) =>
+        f.id === selectedFamily.id
+          ? {
+            ...f,
+            status: 'Deactivated' as const,
+            deactivationReason: deactivateReason,
+            deactivationNotes: deactivateNotes,
+            deactivatedAt: new Date().toISOString()
+          }
+          : f
+      );
+      setFamilies(updated);
+      updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
+
       setSelectedFamily({
         ...selectedFamily,
         status: 'Deactivated',
         deactivationReason: deactivateReason,
         deactivationNotes: deactivateNotes
       });
+
+      // Record into immutable audit logs
+      recordAuditAction({
+        targetType: 'Family',
+        targetName: selectedFamily.name,
+        targetId: String(selectedFamily.id),
+        action: 'Deactivated',
+        reason: `${deactivateReason} ${deactivateNotes ? `• ${deactivateNotes}` : ''}`,
+        statusBadge: 'deactivated',
+      });
+
+      setIsDeactivateOpen(false);
+      setNotificationMsg({
+        type: 'warning',
+        title: t('families.toast.deactivateTitle', 'Family Ledger Record Deactivated'),
+        desc: t('families.toast.deactivateDesc', {
+          name: selectedFamily.name,
+          id: selectedFamily.id,
+          defaultValue: `${selectedFamily.name} (${selectedFamily.id}) has been formally deactivated in the parish ledger. Administrative action logged.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 5500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to deactivate family record';
+      setNotificationMsg({
+        type: 'error',
+        title: t('families.toast.deactivateErrorTitle', 'Failed to Deactivate Family'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5500);
     }
-
-    // Record into immutable audit logs
-    recordAuditAction({
-      targetType: 'Family',
-      targetName: selectedFamily.name,
-      targetId: String(selectedFamily.id),
-      action: 'Deactivated',
-      reason: `${deactivateReason} ${deactivateNotes ? `• ${deactivateNotes}` : ''}`,
-      statusBadge: 'deactivated',
-    });
-
-    setIsDeactivateOpen(false);
-    setNotificationMsg({
-      type: 'warning',
-      title: 'Family Ledger Record Deactivated',
-      desc: `${selectedFamily.name} (${selectedFamily.id}) has been formally deactivated in the parish ledger. Administrative action logged.`
-    });
-    setTimeout(() => setNotificationMsg(null), 5500);
   };
 
-  const handleReactivateFamily = (family) => {
-    const updated = families.map((f) =>
-      f.id === family.id
-        ? {
-          ...f,
-          status: 'Active' as const,
+  const handleReactivateFamily = async (family) => {
+    try {
+      // Call Backend API Status Reactivate (FR-16)
+      await familiesApi.updateStatus(family.id, {
+        status: 'Active',
+        deactivateReason: undefined,
+        deactivateNotes: undefined,
+      });
+
+      const updated = families.map((f) =>
+        f.id === family.id
+          ? {
+            ...f,
+            status: 'Active' as const,
+            deactivationReason: undefined,
+            deactivationNotes: undefined
+          }
+          : f
+      );
+      setFamilies(updated);
+      updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
+
+      if (selectedFamily && selectedFamily.id === family.id) {
+        setSelectedFamily({
+          ...selectedFamily,
+          status: 'Active',
           deactivationReason: undefined,
           deactivationNotes: undefined
-        }
-        : f
-    );
-    setFamilies(updated);
-    updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
+        });
+      }
 
-    // Call Backend API Status Reactivate (FR-16)
-    familiesApi.updateStatus(family.id, {
-      status: 'Active',
-      deactivateReason: undefined,
-      deactivateNotes: undefined,
-    }).catch(console.error);
-
-    if (selectedFamily && selectedFamily.id === family.id) {
-      setSelectedFamily({
-        ...selectedFamily,
-        status: 'Active',
-        deactivationReason: undefined,
-        deactivationNotes: undefined
+      // Record into immutable audit logs
+      recordAuditAction({
+        targetType: 'Family',
+        targetName: family.name,
+        targetId: String(family.id),
+        action: 'Reactivated',
+        reason: 'Reinstated to active parish register / devotions resumed',
+        statusBadge: 'active',
       });
+
+      setNotificationMsg({
+        type: 'success',
+        title: t('families.toast.reactivateTitle', 'Family Account Reactivated'),
+        desc: t('families.toast.reactivateDesc', {
+          name: family.name,
+          id: family.id,
+          defaultValue: `${family.name} (${family.id}) has been successfully reinstated into the active Dayaka register.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 4500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to reactivate family record';
+      setNotificationMsg({
+        type: 'error',
+        title: t('families.toast.reactivateErrorTitle', 'Failed to Reactivate Family'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5500);
     }
-
-    // Record into immutable audit logs
-    recordAuditAction({
-      targetType: 'Family',
-      targetName: family.name,
-      targetId: String(family.id),
-      action: 'Reactivated',
-      reason: 'Reinstated to active parish register / devotions resumed',
-      statusBadge: 'active',
-    });
-
-    setNotificationMsg({
-      type: 'success',
-      title: 'Family Account Reactivated',
-      desc: `${family.name} (${family.id}) has been successfully reinstated into the active Dayaka register.`
-    });
-    setTimeout(() => setNotificationMsg(null), 4500);
   };
 
   const handleOpenTransfer = (family) => {
     setSelectedFamily(family);
+    const initialDistrict = SRI_LANKA_DISTRICTS.includes(family.district)
+      ? family.district
+      : (registeredTemples[0]?.district || currentTempleDistrict);
+    const districtTemples = filterTemplesByDistrict(registeredTemples, initialDistrict);
+    const firstMatch = districtTemples[0];
+
     setTransferData({
-      destinationDistrict: family.district || 'Hambantota',
-      destinationTemple: 'Bodhirukkaramaya - Walasmulla',
+      destinationDistrict: initialDistrict,
+      destinationTemple: firstMatch ? firstMatch.name : 'Other',
       destinationTempleCustom: '',
-      destinationTempleCode: 'TPL-2024-0198',
+      destinationTempleCode: firstMatch ? firstMatch.code : '',
       transferReason: 'Permanent Residence Relocation',
       effectiveDate: new Date().toISOString().split('T')[0],
-      authorizedBy: 'Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)',
+      authorizedBy: authorizingOfficerOptions[0] || currentChiefIncumbentTitle,
       issueCertificate: true,
       transferDanaHistory: true,
       notifyReceivingTemple: true,
@@ -565,7 +910,19 @@ export default function FamiliesPage() {
     setIsTransferOpen(true);
   };
 
-  const handleDestinationTempleSelect = (val) => {
+  const handleDestinationDistrictChange = (nextDistrict: string) => {
+    const districtTemples = filterTemplesByDistrict(registeredTemples, nextDistrict);
+    const firstMatch = districtTemples[0];
+    setTransferData((prev) => ({
+      ...prev,
+      destinationDistrict: nextDistrict,
+      destinationTemple: firstMatch ? firstMatch.name : 'Other',
+      destinationTempleCode: firstMatch ? firstMatch.code : '',
+      destinationTempleCustom: '',
+    }));
+  };
+
+  const handleDestinationTempleSelect = (val: string) => {
     if (val === 'Other') {
       setTransferData((prev) => ({
         ...prev,
@@ -573,69 +930,91 @@ export default function FamiliesPage() {
         destinationTempleCode: ''
       }));
     } else {
-      const match = AFFILIATED_TEMPLES.find((t) => t.name === val);
+      const match = registeredTemples.find((tItem) => tItem.name === val);
       setTransferData((prev) => ({
         ...prev,
         destinationTemple: val,
         destinationTempleCode: match ? match.code : '',
-        destinationDistrict: match ? match.district : prev.destinationDistrict
+        destinationDistrict: match && match.district ? match.district : prev.destinationDistrict
       }));
     }
   };
 
-  const handleConfirmTransfer = (e) => {
+  const handleConfirmTransfer = async (e) => {
     e.preventDefault();
     if (!selectedFamily) return;
     const destName = transferData.destinationTemple === 'Other'
       ? (transferData.destinationTempleCustom || 'Affiliated Temple')
       : transferData.destinationTemple;
 
-    const clearanceTrackingCode = `CERT-TR-2026-${secureRandomInt(1000, 10000)}`;
+    const clearanceTrackingCode = `CERT-TR-${currentSealYear}-${secureRandomInt(1000, 10000)}`;
 
-    const updated = families.map((f) =>
-      f.id === selectedFamily.id
-        ? {
-          ...f,
-          status: 'Transferred' as const,
-          enrollmentMode: `Transferred to ${destName.split('-')[0].trim()}`,
-          enrollmentType: 'transfer' as const,
-          transferData: {
-            destinationTemple: destName,
-            destinationDistrict: transferData.destinationDistrict,
-            destinationTempleCode: transferData.destinationTempleCode,
-            transferReason: transferData.transferReason,
-            effectiveDate: transferData.effectiveDate,
-            authorizedBy: transferData.authorizedBy,
-            clergyRemarks: transferData.clergyRemarks,
-            certificateNumber: clearanceTrackingCode
+    try {
+      // Call Backend API Transfer (FR-35, FR-36, FR-16)
+      await familiesApi.transfer(selectedFamily.id, {
+        destinationDistrict: transferData.destinationDistrict,
+        destinationTemple: destName,
+        destinationTempleCode: transferData.destinationTempleCode,
+        transferReason: transferData.transferReason,
+        effectiveDate: transferData.effectiveDate,
+        authorizedBy: transferData.authorizedBy,
+        clergyRemarks: transferData.clergyRemarks,
+        issueCertificate: transferData.issueCertificate,
+        transferDanaHistory: transferData.transferDanaHistory,
+        notifyReceivingTemple: transferData.notifyReceivingTemple,
+        certificateNumber: clearanceTrackingCode,
+      });
+
+      const updated = families.map((f) =>
+        f.id === selectedFamily.id
+          ? {
+            ...f,
+            status: 'Transferred' as const,
+            enrollmentMode: `Transferred to ${destName.split('-')[0].trim()}`,
+            enrollmentType: 'transfer' as const,
+            transferData: {
+              destinationTemple: destName,
+              destinationDistrict: transferData.destinationDistrict,
+              destinationTempleCode: transferData.destinationTempleCode,
+              transferReason: transferData.transferReason,
+              effectiveDate: transferData.effectiveDate,
+              authorizedBy: transferData.authorizedBy,
+              clergyRemarks: transferData.clergyRemarks,
+              certificateNumber: clearanceTrackingCode
+            }
           }
-        }
-        : f
-    );
-    setFamilies(updated);
-    updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
+          : f
+      );
+      setFamilies(updated);
+      updateSessionFamilies(updated as unknown as Record<string, unknown>[]);
 
-    // Call Backend API Transfer (FR-35, FR-36, FR-16)
-    familiesApi.transfer(selectedFamily.id, {
-      destinationDistrict: transferData.destinationDistrict,
-      destinationTemple: destName,
-      destinationTempleCode: transferData.destinationTempleCode,
-      transferReason: transferData.transferReason,
-      effectiveDate: transferData.effectiveDate,
-      authorizedBy: transferData.authorizedBy,
-      clergyRemarks: transferData.clergyRemarks,
-      issueCertificate: transferData.issueCertificate,
-      transferDanaHistory: transferData.transferDanaHistory,
-      notifyReceivingTemple: transferData.notifyReceivingTemple,
-    }).catch(console.error);
-
-    setIsTransferOpen(false);
-    setNotificationMsg({
-      type: 'success',
-      title: 'Inter-Temple Transfer Dispatched',
-      desc: `Official clearance issued for ${selectedFamily.name} (${selectedFamily.id}) to ${destName}. Clearance Certificate #${clearanceTrackingCode} generated.`
-    });
-    setTimeout(() => setNotificationMsg(null), 6500);
+      setIsTransferOpen(false);
+      setNotificationMsg({
+        type: 'success',
+        title: t('families.toast.transferTitle', 'Inter-Temple Transfer Dispatched'),
+        desc: t('families.toast.transferDesc', {
+          name: selectedFamily.name,
+          id: selectedFamily.id,
+          dest: destName,
+          cert: clearanceTrackingCode,
+          defaultValue: `Official clearance issued for ${selectedFamily.name} (${selectedFamily.id}) to ${destName}. Clearance Certificate #${clearanceTrackingCode} generated.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 6500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to reach temple server';
+      setNotificationMsg({
+        type: 'error',
+        title: t('families.toast.transferErrorTitle', 'Transfer Failed'),
+        desc: t('families.toast.transferErrorDesc', {
+          name: selectedFamily.name,
+          id: selectedFamily.id,
+          reason,
+          defaultValue: `Could not complete transfer for ${selectedFamily.name} (${selectedFamily.id}): ${reason}`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 6500);
+    }
   };
 
   // Incoming Transfer Handlers
@@ -644,18 +1023,18 @@ export default function FamiliesPage() {
     const nextIdNum = secureRandomInt(820, 990);
     setAcceptFormData({
       assignedFamilyId: `FAM-0${nextIdNum}`,
-      assignedWard: incoming.ward || 'meda-gama',
-      assignedVillage: incoming.newVillage || 'Meda Gama',
+      assignedWard: incoming.ward || 'temple-road',
+      assignedVillage: incoming.newVillage || temple?.village || 'Temple Road',
       onboardDana: true,
       importMerits: true,
       sendWelcomeSms: true,
-      clergyEndorsement: 'Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)',
+      clergyEndorsement: authorizingOfficerOptions[0] || currentChiefIncumbentTitle,
       acceptanceNotes: `Transferred under clearance cert ${incoming.certificateNumber} from ${incoming.originTempleName}.`
     });
     setIsAcceptModalOpen(true);
   };
 
-  const handleConfirmAcceptIncoming = (e) => {
+  const handleConfirmAcceptIncoming = async (e) => {
     e.preventDefault();
     if (!selectedIncoming) return;
 
@@ -672,8 +1051,8 @@ export default function FamiliesPage() {
       phone: selectedIncoming.phone,
       address: selectedIncoming.newAddress,
       village: acceptFormData.assignedVillage,
-      district: selectedIncoming.district || 'Hambantota',
-      postalCode: selectedIncoming.postalCode || '82200',
+      district: selectedIncoming.district || currentTempleDistrict,
+      postalCode: selectedIncoming.postalCode || temple?.postalCode || '',
       ward: acceptFormData.assignedWard,
       status: 'Active' as const,
       enrollmentMode: `Transferred from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('-')[0].trim()}`,
@@ -682,11 +1061,54 @@ export default function FamiliesPage() {
       members: selectedIncoming.members || []
     };
 
-    const updatedFamilies = [newEnrolledFamily, ...families];
-    setFamilies(updatedFamilies);
-    updateSessionFamilies(updatedFamilies as unknown as Record<string, unknown>[]);
+    const isSeedIncoming = String(selectedIncoming.id).startsWith('TRF-IN-');
+    try {
+      // Persist acceptance to PostgreSQL Backend API
+      await familiesApi.acceptIncomingTransfer(selectedIncoming.id, {
+        assignedFamilyId: acceptFormData.assignedFamilyId,
+        assignedWard: acceptFormData.assignedWard,
+        assignedVillage: acceptFormData.assignedVillage,
+        destinationTempleCode: temple?.registrationId || temple?.id,
+        destinationTempleName: temple?.name || currentTempleName,
+        clergyEndorsement: acceptFormData.clergyEndorsement,
+        acceptanceNotes: acceptFormData.acceptanceNotes,
+      });
 
-    const remainingIncoming = incomingTransfers.filter((t) => t.id !== selectedIncoming.id);
+      const res = await familiesApi.getAll({
+        templeCode: temple?.registrationId,
+        templeName: temple?.name,
+        templeId: temple?.id,
+      });
+      if (res?.data && res.data.length > 0) {
+        const mapped = res.data.map((f: ApiFamilyRecord) => ({
+          ...f,
+          id: f.familyCode || f.id,
+          key: f.id,
+        }));
+        setFamilies(mapped as unknown as FamilyRecord[]);
+        updateSessionFamilies(mapped);
+      } else {
+        const updatedFamilies = [newEnrolledFamily, ...families];
+        setFamilies(updatedFamilies);
+        updateSessionFamilies(updatedFamilies as unknown as Record<string, unknown>[]);
+      }
+    } catch (err) {
+      if (!isSeedIncoming) {
+        const reason = err instanceof Error ? err.message : 'Unable to accept transfer';
+        setNotificationMsg({
+          type: 'error',
+          title: t('families.toast.acceptErrorTitle', 'Transfer Acceptance Failed'),
+          desc: reason,
+        });
+        setTimeout(() => setNotificationMsg(null), 6500);
+        return;
+      }
+      const updatedFamilies = [newEnrolledFamily, ...families];
+      setFamilies(updatedFamilies);
+      updateSessionFamilies(updatedFamilies as unknown as Record<string, unknown>[]);
+    }
+
+    const remainingIncoming = incomingTransfers.filter((tItem) => tItem.id !== selectedIncoming.id);
     setIncomingTransfers(remainingIncoming);
 
     setIsAcceptModalOpen(false);
@@ -694,22 +1116,46 @@ export default function FamiliesPage() {
       setIsIncomingModalOpen(false);
     }
 
+    const originTrimmed = (selectedIncoming.originTempleName || t('families.details.affiliatedTemple', 'Affiliated Temple')).split('-')[0].trim();
     setNotificationMsg({
       type: 'success',
-      title: 'Parish Transfer Accepted & Enrolled',
-      desc: `${selectedIncoming.name} from ${(selectedIncoming.originTempleName || 'Affiliated Temple').split('-')[0].trim()} has been formally enrolled into the Dayaka Ledger as ${acceptFormData.assignedFamilyId}.`
+      title: t('families.toast.acceptTitle', 'Parish Transfer Accepted & Enrolled'),
+      desc: t('families.toast.acceptDesc', {
+        name: selectedIncoming.name,
+        origin: originTrimmed,
+        id: acceptFormData.assignedFamilyId,
+        defaultValue: `${selectedIncoming.name} from ${originTrimmed} has been formally enrolled into the Dayaka Ledger as ${acceptFormData.assignedFamilyId}.`,
+      }),
     });
     setTimeout(() => setNotificationMsg(null), 6500);
   };
 
-  const handleRejectIncoming = (incomingId, name) => {
-    if (!window.confirm(`Are you sure you want to decline the incoming transfer request for ${name}?`)) return;
-    const remainingIncoming = incomingTransfers.filter((t) => t.id !== incomingId);
+  const handleRejectIncoming = async (incomingId, name) => {
+    if (!window.confirm(t('families.toast.rejectConfirm', { name, defaultValue: `Are you sure you want to decline the incoming transfer request for ${name}?` }))) return;
+    const isSeedIncoming = String(incomingId).startsWith('TRF-IN-');
+    try {
+      await familiesApi.rejectIncomingTransfer(incomingId, {});
+    } catch (err) {
+      if (!isSeedIncoming) {
+        const reason = err instanceof Error ? err.message : 'Unable to return transfer request';
+        setNotificationMsg({
+          type: 'error',
+          title: t('families.toast.rejectErrorTitle', 'Failed to Return Transfer Request'),
+          desc: reason,
+        });
+        setTimeout(() => setNotificationMsg(null), 6000);
+        return;
+      }
+    }
+    const remainingIncoming = incomingTransfers.filter((tItem) => tItem.id !== incomingId);
     setIncomingTransfers(remainingIncoming);
     setNotificationMsg({
       type: 'warning',
-      title: 'Transfer Request Returned',
-      desc: `Incoming transfer request for ${name} was returned with notification dispatched to the origin viharaya.`
+      title: t('families.toast.rejectTitle', 'Transfer Request Returned'),
+      desc: t('families.toast.rejectDesc', {
+        name,
+        defaultValue: `Incoming transfer request for ${name} was returned with notification dispatched to the origin viharaya.`,
+      }),
     });
     setTimeout(() => setNotificationMsg(null), 5000);
   };
@@ -718,7 +1164,7 @@ export default function FamiliesPage() {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(secureQrUrl);
     }
-    alert(isSi ? 'ආරක්ෂිත ලියාපදිංචි සබැඳිය (Direct Link) පිටපත් කරන ලදී!' : 'Secure Temple enrollment direct link copied to clipboard!');
+    alert(t('families.qr.copySuccess', 'Secure Temple enrollment direct link copied to clipboard!'));
   };
 
   return (
@@ -819,11 +1265,11 @@ export default function FamiliesPage() {
                   <span>{temple?.address || 'Sri Lanka'}</span>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-[#0369A1] border border-sky-300/60 shadow-2xs">
-                  Temple Admin
+                  {t('common.templeAdmin', 'Temple Admin')}
                 </span>
               </div>
               <p className="text-[12px] sm:text-[13px] text-sky-900/80 font-normal leading-relaxed">
-                Together we preserve our heritage and serve the community.
+                {t('common.heroTagline', 'Together we preserve our heritage and serve the community.')}
               </p>
             </div>
 
@@ -833,7 +1279,7 @@ export default function FamiliesPage() {
                 <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
               </div>
               <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
-                “May all beings be happy,<br />healthy and at peace.”
+                “{t('common.heroBlessingLine1', 'May all beings be happy,')}<br />{t('common.heroBlessingLine2', 'healthy and at peace.')}”
               </p>
             </div>
 
@@ -855,7 +1301,7 @@ export default function FamiliesPage() {
                   <div className="text-[10px] sm:text-[11.5px] text-gray-500 font-medium truncate">{t('families.kpi.total', 'Total Families')}</div>
                   <div className="text-[16px] sm:text-[22px] font-bold text-gray-900 leading-tight mt-0.5">{templeFamilies.length}</div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-[#16A34A] font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>↑ {templeFamilies.filter(f => f.status === 'Active').length} active</span>
+                    <span>{t('families.kpi.activeCount', { count: templeFamilies.filter(f => f.status === 'Active').length, defaultValue: `↑ ${templeFamilies.filter(f => f.status === 'Active').length} active` })}</span>
                   </div>
                 </div>
               </div>
@@ -906,7 +1352,7 @@ export default function FamiliesPage() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-[10px] sm:text-[11.5px] text-gray-500 font-medium truncate">{t('families.kpi.wards', 'Parish Wards')}</div>
-                  <div className="text-[16px] sm:text-[22px] font-bold text-gray-900 leading-tight mt-0.5">4 Wards</div>
+                  <div className="text-[16px] sm:text-[22px] font-bold text-gray-900 leading-tight mt-0.5">{t('families.kpi.wardsCount', '4 Wards')}</div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-purple-600 font-semibold flex items-center gap-0.5 mt-0.5">
                     <span>{t('families.kpi.synced', 'Villages Synced')}</span>
                   </div>
@@ -950,7 +1396,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={exportFamiliesToCSV}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] sm:text-[12px] font-semibold transition-all hover:bg-sky-50 bg-white text-[#0C4A6E] border border-sky-200 shadow-2xs hover:border-[#0284C7] cursor-pointer"
-                title="Download complete registry in CSV format"
+                title={t('families.btn.exportTitle', 'Download complete registry in CSV format')}
               >
                 <span className="material-symbols-outlined text-[16px] text-[#0284C7]">download</span>
                 <span>{t('families.btn.exportCsv', 'Export (CSV)')}</span>
@@ -959,7 +1405,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={handlePrintRegistry}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] sm:text-[12px] font-semibold transition-all hover:bg-sky-50 bg-white text-slate-700 border border-slate-200 shadow-2xs hover:border-[#0284C7] cursor-pointer"
-                title="Print formal parish Dayaka Ledger report / PDF"
+                title={t('families.btn.printTitle', 'Print formal parish Dayaka Ledger report / PDF')}
               >
                 <span className="material-symbols-outlined text-[16px] text-slate-600">print</span>
                 <span>{t('families.btn.printReport', 'Print Report')}</span>
@@ -968,7 +1414,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={handleRefreshData}
                 className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-[12px] font-semibold transition-all hover:bg-sky-50 bg-white text-[#0284C7] border border-sky-200 shadow-2xs hover:border-[#0284C7] cursor-pointer"
-                title="Refresh Ledger Data"
+                title={t('families.btn.refreshTitle', 'Refresh Ledger Data')}
               >
                 <span className={`material-symbols-outlined text-[16px] ${isLoading ? 'animate-spin' : ''}`}>refresh</span>
                 <span className="hidden md:inline">{t('families.btn.refresh', 'Refresh')}</span>
@@ -1005,8 +1451,8 @@ export default function FamiliesPage() {
                   </div>
                 </div>
                 <div className="block sm:hidden min-w-0">
-                  <span className="text-[10px] uppercase font-bold text-[#0284C7] tracking-wider block">{isSi ? 'ලියාපදිංචි වන්න' : 'Scan to Join'}</span>
-                  <h4 className="text-[13px] font-bold text-gray-900 leading-tight">{isSi ? 'විහාරස්ථ QR කේතය' : 'Temple Dayaka QR'}</h4>
+                  <span className="text-[10px] uppercase font-bold text-[#0284C7] tracking-wider block">{t('families.qr.scanToJoin', 'Scan to Join')}</span>
+                  <h4 className="text-[13px] font-bold text-gray-900 leading-tight">{t('families.qr.templeQr', 'Temple Dayaka QR')}</h4>
                   <span className="text-[10.5px] text-sky-700 font-mono mt-0.5 block">{currentTempleCode}</span>
                 </div>
               </div>
@@ -1016,28 +1462,26 @@ export default function FamiliesPage() {
                 <div className="hidden sm:flex items-center gap-2 mb-1">
                   <span className="material-symbols-outlined text-[19px] text-[#0284C7]">qr_code_scanner</span>
                   <h2 className="text-[15px] sm:text-[17px] font-bold text-[#0C4A6E]">
-                    {isSi ? 'විහාරස්ථ දායක ලියාපදිංචි සහ ස්ථානමාරු QR කේතය' : 'Temple Registration & Inter-Temple Transfer QR'}
+                    {t('families.qr.heading', 'Temple Registration & Inter-Temple Transfer QR')}
                   </h2>
                 </div>
                 <p className="text-[11px] sm:text-[12.5px] leading-relaxed mb-3 text-sky-800/80">
-                  {isSi
-                    ? 'පින්වත් දායක පවුල්වලට ජංගම දුරකථනයෙන් මෙම QR කේතය Scan කර තමන්ගේම පවුලේ තොරතුරු ස්වයංක්‍රීයව ලියාපදිංචි කළ හැක.'
-                    : 'Devotees can scan this QR code with their mobile devices to self-register or automatically transfer household records.'}
+                  {t('families.qr.desc', 'Devotees can scan this QR code with their mobile devices to self-register or automatically transfer household records.')}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
                   <div className="p-2 sm:p-2.5 rounded-lg flex flex-col border bg-[#F0F9FF] border-sky-100">
-                    <span className="text-[9px] uppercase font-bold text-sky-700">{isSi ? 'විහාර කේතය' : 'Temple ID'}</span>
+                    <span className="text-[9px] uppercase font-bold text-sky-700">{t('families.qr.templeId', 'Temple ID')}</span>
                     <span className="font-mono text-[11px] font-bold text-[#0C4A6E] mt-0.5 truncate">{currentTempleCode}</span>
                   </div>
                   <div className="p-2 sm:p-2.5 rounded-lg flex flex-col border bg-[#F0F9FF] border-sky-100">
-                    <span className="text-[9px] uppercase font-bold text-sky-700">{isSi ? 'සෘජු සබැඳිය' : 'Direct URL'}</span>
+                    <span className="text-[9px] uppercase font-bold text-sky-700">{t('families.qr.directUrl', 'Direct URL')}</span>
                     <a className="text-[11px] hover:underline truncate font-medium text-[#0284C7] mt-0.5" href={secureQrUrl} onClick={(e) => { e.preventDefault(); handleCopyLink(); }}>
                       {secureQrUrl.replace(/^https?:\/\//, '').split('?')[0]}
                     </a>
                   </div>
                   <div className="p-2 sm:p-2.5 rounded-lg flex flex-col border bg-[#F0F9FF] border-sky-100">
-                    <span className="text-[9px] uppercase font-bold text-sky-700">{isSi ? 'ලියාපදිංචි පවුල්' : 'Registered Families'}</span>
-                    <span className="text-[12px] font-bold text-[#0C4A6E] mt-0.5">{families.length} {isSi ? 'පවුල් සංඛ්‍යාව' : 'Households'}</span>
+                    <span className="text-[9px] uppercase font-bold text-sky-700">{t('families.qr.registeredFamilies', 'Registered Families')}</span>
+                    <span className="text-[12px] font-bold text-[#0C4A6E] mt-0.5">{t('families.qr.households', { count: families.length, defaultValue: `${families.length} Households` })}</span>
                   </div>
                 </div>
               </div>
@@ -1050,7 +1494,7 @@ export default function FamiliesPage() {
                   className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11.5px] sm:text-[12.5px] text-white font-semibold transition-all bg-[#0284C7] hover:bg-[#0369A1] active:scale-95 border border-sky-400/50 shadow-md shadow-sky-600/20 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[17px] text-white">print</span>
-                  <span>{isSi ? 'පත්‍රිකාව මුද්‍රණය' : 'Print Flyer'}</span>
+                  <span>{t('families.qr.printFlyer', 'Print Flyer')}</span>
                 </button>
                 <button
                   type="button"
@@ -1058,7 +1502,7 @@ export default function FamiliesPage() {
                   className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11.5px] sm:text-[12.5px] font-semibold transition-all hover:bg-sky-50 bg-white text-sky-950 border border-sky-200 shadow-2xs cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px] text-sky-600">link</span>
-                  <span>{isSi ? 'සබැඳිය පිටපත්' : 'Copy Link'}</span>
+                  <span>{t('families.qr.copyLink', 'Copy Link')}</span>
                 </button>
               </div>
             </div>
@@ -1071,11 +1515,11 @@ export default function FamiliesPage() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
-                <h3 className="text-[12px] sm:text-[13px] font-bold tracking-tight text-[#111827]">System Integrity Safeguard</h3>
-                <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-bold tracking-wider text-white bg-[#0C4A6E]">Active</span>
+                <h3 className="text-[12px] sm:text-[13px] font-bold tracking-tight text-[#111827]">{t('families.safeguard.title', 'System Integrity Safeguard')}</h3>
+                <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-bold tracking-wider text-white bg-[#0C4A6E]">{t('common.active', 'Active')}</span>
               </div>
               <p className="text-[11px] sm:text-[12px] mt-0.5 leading-relaxed text-[#6B7280]">
-                Strict duplicate prevention is enforced against mobile primary contacts and household identities across all affiliated temples.
+                {t('families.safeguard.desc', 'Strict duplicate prevention is enforced against mobile primary contacts and household identities across all affiliated temples.')}
               </p>
             </div>
           </div>
@@ -1090,14 +1534,19 @@ export default function FamiliesPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <h4 className="text-[12px] sm:text-[13px] font-bold text-[#1E3A8A]">
-                      {incomingTransfers.length} Incoming Transfer Request{incomingTransfers.length > 1 ? 's' : ''}
+                      {incomingTransfers.length > 1
+                        ? t('families.incomingBanner.titlePlural', { count: incomingTransfers.length, defaultValue: `${incomingTransfers.length} Incoming Transfer Requests` })
+                        : t('families.incomingBanner.title', { count: incomingTransfers.length, defaultValue: `${incomingTransfers.length} Incoming Transfer Request` })}
                     </h4>
                     <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-bold tracking-wider bg-blue-200 text-blue-900">
-                      Pending
+                      {t('families.incomingBanner.pending', 'Pending')}
                     </span>
                   </div>
                   <p className="text-[11px] text-blue-800/80 truncate mt-0.5">
-                    Transferred from {incomingTransfers.map((t) => (t.originTempleName || 'Affiliated Temple').split('-')[0].trim()).join(' & ')}
+                    {t('families.incomingBanner.from', {
+                      temples: incomingTransfers.map((tr) => (tr.originTempleName || t('families.details.affiliatedTemple', 'Affiliated Temple')).split('-')[0].trim()).join(' & '),
+                      defaultValue: `Transferred from ${incomingTransfers.map((tr) => (tr.originTempleName || 'Affiliated Temple').split('-')[0].trim()).join(' & ')}`,
+                    })}
                   </p>
                 </div>
               </div>
@@ -1106,7 +1555,7 @@ export default function FamiliesPage() {
                 onClick={() => setIsIncomingModalOpen(true)}
                 className="w-full sm:w-auto px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold bg-[#0C4A6E] hover:bg-[#075985] text-white flex-shrink-0 flex items-center justify-center gap-1 shadow-2xs transition-all border border-[#0284C7]/40 cursor-pointer"
               >
-                <span>Review &amp; Accept</span>
+                <span>{t('families.incomingBanner.btn', 'Review & Accept')}</span>
                 <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
               </button>
             </div>
@@ -1138,7 +1587,7 @@ export default function FamiliesPage() {
                     className="md:hidden flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-[11.5px] font-bold bg-white border border-gray-300 text-[#0C4A6E] shadow-2xs hover:bg-gray-50 flex-shrink-0 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[17px] text-[#0C4A6E]">tune</span>
-                    <span>Filters</span>
+                    <span>{t('common.filters', 'Filters')}</span>
                     {(wardFilter !== 'all' || statusFilter !== 'all') && (
                       <span className="w-2 h-2 rounded-full bg-[#0284C7]"></span>
                     )}
@@ -1152,10 +1601,10 @@ export default function FamiliesPage() {
                       className="w-full appearance-none pl-3.5 pr-8 py-2.5 rounded-xl text-[13px] focus:outline-none cursor-pointer bg-white border border-[#E5E7EB] text-[#111827]"
                     >
                       <option value="all">{t('families.filter.allWards', 'All Wards / Villages')}</option>
-                      <option value="temple-road">Temple Road</option>
-                      <option value="north-ward">North Ward</option>
-                      <option value="pahala-gama">Pahala Gama</option>
-                      <option value="meda-gama">Meda Gama</option>
+                      <option value="temple-road">{t('families.ward.templeRoad', 'Temple Road')}</option>
+                      <option value="north-ward">{t('families.ward.northWard', 'North Ward')}</option>
+                      <option value="pahala-gama">{t('families.ward.pahalaGama', 'Pahala Gama')}</option>
+                      <option value="meda-gama">{t('families.ward.medaGama', 'Meda Gama')}</option>
                     </select>
                     <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] pointer-events-none text-[#6B7280]">expand_more</span>
                   </div>
@@ -1169,22 +1618,22 @@ export default function FamiliesPage() {
                     >
                       <option value="all">{t('families.filter.allStatus', 'All Statuses')}</option>
                       <option value="Active">{t('families.filter.active', 'Active Only')}</option>
-                      <option value="Transferred">{t('families.filter.inactive', 'Transferred')}</option>
-                      <option value="Deactivated">Deactivated</option>
+                      <option value="Transferred">{t('families.filter.transferred', 'Transferred')}</option>
+                      <option value="Deactivated">{t('families.filter.deactivated', 'Deactivated')}</option>
                     </select>
                     <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] pointer-events-none text-[#6B7280]">expand_more</span>
                   </div>
                 </div>
 
                 <div className="hidden md:flex items-center gap-2 flex-shrink-0 self-end md:self-auto">
-                  <span className="text-[13px] font-medium text-[#6B7280]">{filteredFamilies.length} Registered Households</span>
+                  <span className="text-[13px] font-medium text-[#6B7280]">{t('families.table.registeredCount', { count: filteredFamilies.length, defaultValue: `${filteredFamilies.length} Registered Households` })}</span>
                 </div>
               </div>
 
               {/* Active Filter Chips Strip */}
               {(wardFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11.5px]">
-                  <span className="text-gray-500 font-medium">Active filters:</span>
+                  <span className="text-gray-500 font-medium">{t('families.table.activeFilters', 'Active filters:')}</span>
                   {searchQuery && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-800 font-medium">
                       <span>"{searchQuery}"</span>
@@ -1193,13 +1642,13 @@ export default function FamiliesPage() {
                   )}
                   {wardFilter !== 'all' && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#0C4A6E] font-medium border border-emerald-200">
-                      <span>Ward: {wardFilter}</span>
+                      <span>{t('families.table.wardChip', { ward: getWardLabel(wardFilter), defaultValue: `Ward: ${wardFilter}` })}</span>
                       <button type="button" onClick={() => setWardFilter('all')} className="hover:text-red-600">×</button>
                     </span>
                   )}
                   {statusFilter !== 'all' && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-medium border border-amber-200">
-                      <span>Status: {statusFilter}</span>
+                      <span>{t('families.table.statusChip', { status: getStatusLabel(statusFilter), defaultValue: `Status: ${statusFilter}` })}</span>
                       <button type="button" onClick={() => setStatusFilter('all')} className="hover:text-red-600">×</button>
                     </span>
                   )}
@@ -1212,7 +1661,7 @@ export default function FamiliesPage() {
                     }}
                     className="text-[#92400E] hover:underline font-semibold text-[11px] ml-1"
                   >
-                    Clear All
+                    {t('common.clearAll', 'Clear All')}
                   </button>
                 </div>
               )}
@@ -1282,15 +1731,15 @@ export default function FamiliesPage() {
                           </div>
                           <div>
                             <h4 className="text-[16px] font-bold text-slate-800 tracking-tight">
-                              No Devotee Records Found
+                              {t('families.table.noRecordsTitle', 'No Devotee Records Found')}
                             </h4>
                             <p className="text-[12.5px] text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
                               {searchQuery ? (
                                 <>
-                                  No records matching <span className="font-semibold text-sky-900 bg-sky-100/70 px-2 py-0.5 rounded border border-sky-200">"{searchQuery}"</span> were found in this parish ward.
+                                  {t('families.table.noRecordsSearch', { query: searchQuery, defaultValue: `No records matching "${searchQuery}" were found in this parish ward.` })}
                                 </>
                               ) : (
-                                "No devotee households match your current ward or status filter criteria."
+                                t('families.table.noRecordsFilter', 'No devotee households match your current ward or status filter criteria.')
                               )}
                             </p>
                           </div>
@@ -1305,14 +1754,14 @@ export default function FamiliesPage() {
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-semibold bg-white border border-sky-200 text-[#0284C7] hover:bg-sky-50 transition-all shadow-2xs cursor-pointer"
                             >
                               <span className="material-symbols-outlined text-[16px]">restart_alt</span>
-                              <span>Clear Filters</span>
+                              <span>{t('common.clearFilters', 'Clear Filters')}</span>
                             </button>
                             <Link
                               to="/families/add"
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-bold bg-[#0284C7] hover:bg-[#0369A1] text-white transition-all shadow-sm shadow-sky-600/25 cursor-pointer"
                             >
                               <span className="material-symbols-outlined text-[16px]">person_add</span>
-                              <span>+ Register New Family</span>
+                              <span>+ {t('families.addFamily', 'Register New Family')}</span>
                             </Link>
                           </div>
                         </div>
@@ -1331,11 +1780,11 @@ export default function FamiliesPage() {
                                 type="button"
                                 onClick={() => handleOpenDetails(fam)}
                                 className={`text-left text-[14px] font-bold hover:underline transition-colors ${isDeactivated ? 'line-through text-slate-400' : 'text-[#0F172A] hover:text-[#0284C7]'}`}
-                                title="Click to view all details"
+                                title={t('families.table.clickToViewTitle', 'Click to view all details')}
                               >
                                 {fam.name || `${fam.firstName || ''} ${fam.lastName || ''}`}
                               </button>
-                              <span className="text-[11.5px] text-slate-500 mt-0.5">{fam.alias || 'Devotee Family'}</span>
+                              <span className="text-[11.5px] text-slate-500 mt-0.5">{fam.alias || t('families.table.devoteeFamily', 'Devotee Family')}</span>
                             </div>
                           </td>
 
@@ -1360,7 +1809,7 @@ export default function FamiliesPage() {
                             <div className="flex flex-col text-[12.5px]">
                               <span className="text-[#0F172A] font-semibold">{fam.address}</span>
                               <span className="text-[11.5px] text-slate-500 mt-0.5">
-                                {fam.village || 'Walasmulla'} • {fam.district || 'Hambantota'} ({fam.postalCode || '82200'})
+                                {fam.village || '-'} • {fam.district || '-'} ({fam.postalCode || '-'})
                               </span>
                             </div>
                           </td>
@@ -1390,17 +1839,17 @@ export default function FamiliesPage() {
                             {fam.status === 'Active' ? (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                Active
+                                {t('common.active', 'Active')}
                               </span>
                             ) : fam.status === 'Transferred' ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                 <span className="material-symbols-outlined text-[13px] text-amber-600">swap_horiz</span>
-                                Transferred
+                                {t('common.transferred', 'Transferred')}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                Deactivated
+                                {t('common.deactivated', 'Deactivated')}
                               </span>
                             )}
                           </td>
@@ -1413,7 +1862,7 @@ export default function FamiliesPage() {
                                 type="button"
                                 onClick={() => handleOpenDetails(fam)}
                                 className="p-1.5 rounded-lg transition-colors hover:bg-sky-100 text-[#0284C7] bg-sky-50 border border-sky-200 shadow-2xs cursor-pointer"
-                                title="View All Details"
+                                title={t('families.table.viewAllDetailsTitle', 'View All Details')}
                               >
                                 <span className="material-symbols-outlined text-[18px]">visibility</span>
                               </button>
@@ -1423,7 +1872,7 @@ export default function FamiliesPage() {
                                 type="button"
                                 onClick={() => handleOpenEdit(fam)}
                                 className="p-1.5 rounded-lg transition-colors hover:bg-slate-100 text-slate-700 bg-white border border-slate-200 shadow-2xs cursor-pointer"
-                                title="Edit Family Record"
+                                title={t('families.table.editTitle', 'Edit Family Record')}
                               >
                                 <span className="material-symbols-outlined text-[18px]">edit</span>
                               </button>
@@ -1434,19 +1883,19 @@ export default function FamiliesPage() {
                                   type="button"
                                   onClick={() => handleOpenClearanceCert(fam, fam.transferData)}
                                   className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors bg-sky-50 hover:bg-sky-100 text-[#0284C7] border border-sky-200 flex items-center gap-1 cursor-pointer shadow-2xs"
-                                  title="Print Parish Clearance Certificate"
+                                  title={t('families.table.clearanceTitle', 'Print Parish Clearance Certificate')}
                                 >
                                   <span className="material-symbols-outlined text-[15px]">description</span>
-                                  <span>Clearance</span>
+                                  <span>{t('families.table.clearance', 'Clearance')}</span>
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenTransfer(fam)}
                                   className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors hover:bg-slate-100 bg-white border border-slate-200 text-slate-700 shadow-2xs cursor-pointer"
-                                  title="Transfer to Another Temple"
+                                  title={t('families.table.transferTitle', 'Transfer to Another Temple')}
                                 >
-                                  Transfer
+                                  {t('families.table.transfer', 'Transfer')}
                                 </button>
                               )}
 
@@ -1456,18 +1905,18 @@ export default function FamiliesPage() {
                                   type="button"
                                   onClick={() => handleOpenDeactivate(fam)}
                                   className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 shadow-2xs cursor-pointer"
-                                  title="Deactivate"
+                                  title={t('families.table.deactivateTitle', 'Deactivate')}
                                 >
-                                  Deactivate
+                                  {t('common.deactivate', 'Deactivate')}
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleReactivateFamily(fam)}
                                   className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors bg-sky-50 text-[#0284C7] hover:bg-sky-100 border border-sky-200"
-                                  title="Reactivate Account"
+                                  title={t('families.table.reactivateTitle', 'Reactivate Account')}
                                 >
-                                  Reactivate
+                                  {t('families.table.reactivate', 'Reactivate')}
                                 </button>
                               )}
 
@@ -1476,7 +1925,7 @@ export default function FamiliesPage() {
                                 type="button"
                                 onClick={() => handleOpenDelete(fam)}
                                 className="p-1.5 rounded-lg transition-colors hover:bg-red-100 text-[#B91C1C] bg-[#FEE2E2] border border-red-200/60"
-                                title="Delete Family Record"
+                                title={t('families.table.deleteTitle', 'Delete Family Record')}
                               >
                                 <span className="material-symbols-outlined text-[18px]">delete</span>
                               </button>
@@ -1520,9 +1969,11 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[32px]">person_search</span>
                   </div>
                   <div>
-                    <h4 className="text-[15px] font-bold text-slate-800">No Devotee Households Found</h4>
+                    <h4 className="text-[15px] font-bold text-slate-800">{t('families.table.noHouseholdsTitle', 'No Devotee Households Found')}</h4>
                     <p className="text-[12px] text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
-                      {searchQuery ? `No records matching "${searchQuery}".` : 'No records match your active search filters.'}
+                      {searchQuery
+                        ? t('families.table.noRecordsSearch', { query: searchQuery, defaultValue: `No records matching "${searchQuery}".` })
+                        : t('families.table.noRecordsFilter', 'No records match your active search filters.')}
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 pt-1 max-w-xs mx-auto">
@@ -1535,13 +1986,13 @@ export default function FamiliesPage() {
                       }}
                       className="w-full py-2 px-4 rounded-xl text-xs font-semibold bg-white border border-sky-200 text-[#0284C7] hover:bg-sky-50 transition-all cursor-pointer"
                     >
-                      Reset All Filters
+                      {t('common.resetAllFilters', 'Reset All Filters')}
                     </button>
                     <Link
                       to="/families/add"
                       className="w-full py-2 px-4 rounded-xl text-xs font-bold bg-[#0284C7] hover:bg-[#0369A1] text-white transition-all shadow-sm cursor-pointer"
                     >
-                      + Register Family
+                      + {t('families.addFamily', 'Register Family')}
                     </Link>
                   </div>
                 </div>
@@ -1574,7 +2025,7 @@ export default function FamiliesPage() {
                                 {fam.id}
                               </span>
                               <span className="text-[11.5px] text-slate-500 truncate">
-                                {fam.village || 'Walasmulla'}
+                                {fam.village || currentTempleVillage}
                               </span>
                             </div>
                           </div>
@@ -1585,17 +2036,17 @@ export default function FamiliesPage() {
                           {fam.status === 'Active' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                              Active
+                              {t('common.active', 'Active')}
                             </span>
                           ) : fam.status === 'Transferred' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
                               <span className="material-symbols-outlined text-[11px] text-amber-600">swap_horiz</span>
-                              Transferred
+                              {t('common.transferred', 'Transferred')}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                              Deactivated
+                              {t('common.deactivated', 'Deactivated')}
                             </span>
                           )}
                         </div>
@@ -1620,7 +2071,7 @@ export default function FamiliesPage() {
                         <div className="flex items-center gap-1.5">
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
                             <span className="material-symbols-outlined text-[11px] text-gray-500">group</span>
-                            <span>{fam.members?.length || 1} Members</span>
+                            <span>{t('families.table.membersCount', { count: fam.members?.length || 1, defaultValue: `${fam.members?.length || 1} Members` })}</span>
                           </span>
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200">
                             <span>{fam.enrollmentMode}</span>
@@ -1629,7 +2080,7 @@ export default function FamiliesPage() {
 
                         {fam.transferData && (
                           <span className="text-[9.5px] font-medium text-amber-800 truncate max-w-[120px]">
-                            → {(fam.transferData.destinationTemple || fam.transferData.destinationTempleName || fam.enrollmentMode || 'Affiliated Temple').split('-')[0].trim()}
+                            → {(fam.transferData.destinationTemple || fam.transferData.destinationTempleName || fam.enrollmentMode || t('families.details.affiliatedTemple', 'Affiliated Temple')).split('-')[0].trim()}
                           </span>
                         )}
                       </div>
@@ -1644,17 +2095,17 @@ export default function FamiliesPage() {
                             className="flex-1 py-1.5 px-3 rounded-lg text-[11.5px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shadow-sky-600/30"
                           >
                             <span className="material-symbols-outlined text-[15px] text-white">visibility</span>
-                            <span>View Details</span>
+                            <span>{t('common.viewDetails', 'View Details')}</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(fam)}
                             className="py-1.5 px-3 rounded-lg text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-[#92400E] border border-amber-200/80 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                            title="Edit Record"
+                            title={t('families.table.editTitle', 'Edit Record')}
                           >
                             <span className="material-symbols-outlined text-[14px]">edit</span>
-                            <span>Edit</span>
+                            <span>{t('common.edit', 'Edit')}</span>
                           </button>
                         </div>
 
@@ -1666,20 +2117,20 @@ export default function FamiliesPage() {
                               type="button"
                               onClick={() => handleOpenClearanceCert(fam, fam.transferData)}
                               className="flex-1 py-1 px-2 rounded-lg text-[10.5px] font-semibold bg-amber-100 hover:bg-amber-200 text-[#92400E] border border-amber-300 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-                              title="Print Clearance Certificate"
+                              title={t('families.table.clearanceTitle', 'Print Clearance Certificate')}
                             >
                               <span className="material-symbols-outlined text-[13px]">description</span>
-                              <span>Clearance Cert</span>
+                              <span>{t('families.table.clearanceCert', 'Clearance Cert')}</span>
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleOpenTransfer(fam)}
                               className="flex-1 py-1 px-2 rounded-lg text-[10.5px] font-semibold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                              title="Transfer Family"
+                              title={t('families.table.transferTitle', 'Transfer Family')}
                             >
                               <span className="material-symbols-outlined text-[13px]">swap_horiz</span>
-                              <span>Transfer</span>
+                              <span>{t('families.table.transfer', 'Transfer')}</span>
                             </button>
                           )}
 
@@ -1689,20 +2140,20 @@ export default function FamiliesPage() {
                               type="button"
                               onClick={() => handleOpenDeactivate(fam)}
                               className="py-1 px-2.5 rounded-lg text-[10.5px] font-medium text-red-600 hover:bg-red-50 border border-red-200 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                              title="Deactivate Family"
+                              title={t('families.table.deactivateFamilyTitle', 'Deactivate Family')}
                             >
                               <span className="material-symbols-outlined text-[14px]">person_off</span>
-                              <span>Deactivate</span>
+                              <span>{t('common.deactivate', 'Deactivate')}</span>
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleReactivateFamily(fam)}
                               className="py-1 px-2.5 rounded-lg text-[10.5px] font-medium text-[#0284C7] hover:bg-sky-50 border border-sky-200 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                              title="Reactivate Family"
+                              title={t('families.table.reactivateFamilyTitle', 'Reactivate Family')}
                             >
                               <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                              <span>Reactivate</span>
+                              <span>{t('families.table.reactivate', 'Reactivate')}</span>
                             </button>
                           )}
 
@@ -1711,7 +2162,7 @@ export default function FamiliesPage() {
                             type="button"
                             onClick={() => handleOpenDelete(fam)}
                             className="p-1 px-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 border border-gray-200 hover:border-red-200 transition-colors cursor-pointer"
-                            title="Delete Record"
+                            title={t('families.table.deleteTitle', 'Delete Record')}
                           >
                             <span className="material-symbols-outlined text-[14px]">delete</span>
                           </button>
@@ -1725,7 +2176,7 @@ export default function FamiliesPage() {
 
             {/* Pagination */}
             <div className="p-4 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 border-t bg-[#F0F9FF] border-sky-100">
-              <span className="text-[12px] text-sky-800">Showing <strong>{filteredFamilies.length}</strong> of {families.length} families</span>
+              <span className="text-[12px] text-sky-800">{t('families.pagination.showing', { shown: filteredFamilies.length, total: families.length, defaultValue: `Showing ${filteredFamilies.length} of ${families.length} families` })}</span>
               <div className="flex items-center gap-1.5">
                 <button type="button" className="p-1.5 rounded-lg opacity-40 cursor-not-allowed bg-white border border-sky-200 text-sky-400" disabled>
                   <span className="material-symbols-outlined text-[20px]">chevron_left</span>
@@ -1744,32 +2195,36 @@ export default function FamiliesPage() {
             <div className="text-center pb-4 border-b-2 border-slate-800 mb-6">
               <div className="flex items-center justify-center gap-2 mb-1">
                 <span className="text-[11px] font-bold uppercase tracking-widest text-slate-700">
-                  Democratic Socialist Republic of Sri Lanka • Department of Buddhist Affairs
+                  {t('common.sriLankaGov', 'Democratic Socialist Republic of Sri Lanka')} • {t('common.deptBuddhistAffairs', 'Department of Buddhist Affairs')}
                 </span>
               </div>
               <h1 className="text-2xl font-bold font-serif text-slate-900 leading-tight">
                 {currentTempleName}
               </h1>
               <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-600 mt-1">
-                Official Dayaka Household Registry (2026 / 2569 B.E.)
+                {t('families.printReport.heading', {
+                  year: currentSealYear,
+                  beYear: currentBeYear,
+                  defaultValue: `Official Dayaka Household Registry (${currentSealYear} / ${currentBeYear} B.E.)`,
+                })}
               </h2>
               <div className="flex justify-between items-center text-xs text-slate-500 font-mono mt-3 pt-2 border-t border-slate-200">
-                <span>Registration ID: <strong>{currentTempleCode}</strong></span>
-                <span>Generated: <strong>{new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></span>
-                <span>Total Parish Households: <strong>{filteredFamilies.length}</strong></span>
+                <span>{t('families.printReport.regId', 'Registration ID:')} <strong>{currentTempleCode}</strong></span>
+                <span>{t('families.printReport.generated', 'Generated:')} <strong>{new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></span>
+                <span>{t('families.printReport.totalHouseholds', 'Total Parish Households:')} <strong>{filteredFamilies.length}</strong></span>
               </div>
             </div>
 
             <table className="w-full text-left text-xs border-collapse border border-slate-300">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 uppercase font-bold text-[10px] tracking-wider">
-                  <th className="p-2 border border-slate-300">ID</th>
-                  <th className="p-2 border border-slate-300">Household Head</th>
-                  <th className="p-2 border border-slate-300">Address / Village</th>
-                  <th className="p-2 border border-slate-300">Ward</th>
-                  <th className="p-2 border border-slate-300">Phone</th>
-                  <th className="p-2 border border-slate-300 text-center">Members</th>
-                  <th className="p-2 border border-slate-300">Status</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colId', 'ID')}</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colHead', 'Household Head')}</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colAddress', 'Address / Village')}</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colWard', 'Ward')}</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colPhone', 'Phone')}</th>
+                  <th className="p-2 border border-slate-300 text-center">{t('families.printReport.colMembers', 'Members')}</th>
+                  <th className="p-2 border border-slate-300">{t('families.printReport.colStatus', 'Status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1778,10 +2233,10 @@ export default function FamiliesPage() {
                     <td className="p-2 border border-slate-300 font-mono font-bold">{f.id}</td>
                     <td className="p-2 border border-slate-300 font-semibold">{f.name || `${f.firstName || ''} ${f.lastName || ''}`}</td>
                     <td className="p-2 border border-slate-300">{f.address}, {f.village}</td>
-                    <td className="p-2 border border-slate-300 capitalize">{f.ward?.replace('-', ' ')}</td>
+                    <td className="p-2 border border-slate-300 capitalize">{getWardLabel(f.ward)}</td>
                     <td className="p-2 border border-slate-300 font-mono">{f.phone}</td>
                     <td className="p-2 border border-slate-300 text-center">{f.members?.length || 1}</td>
-                    <td className="p-2 border border-slate-300 font-bold">{f.status || 'Active'}</td>
+                    <td className="p-2 border border-slate-300 font-bold">{getStatusLabel(f.status)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1791,13 +2246,13 @@ export default function FamiliesPage() {
             <div className="grid grid-cols-2 gap-8 mt-12 pt-6 border-t border-slate-300 text-xs">
               <div className="text-center">
                 <div className="h-10 border-b border-dashed border-slate-400 w-48 mx-auto mb-1"></div>
-                <p className="font-bold text-slate-800">Ven. Kamburugamuwa Dhammika Thero</p>
-                <p className="text-slate-500 text-[10px]">Chief Incumbent &amp; Patron</p>
+                <p className="font-bold text-slate-800">{currentChiefIncumbent}</p>
+                <p className="text-slate-500 text-[10px]">{t('families.printReport.chiefPatron', 'Chief Incumbent & Patron')}</p>
               </div>
               <div className="text-center">
                 <div className="h-10 border-b border-dashed border-slate-400 w-48 mx-auto mb-1"></div>
-                <p className="font-bold text-slate-800">Parish Governance Secretariat</p>
-                <p className="text-slate-500 text-[10px]">Dayaka Sabhawa General Secretary</p>
+                <p className="font-bold text-slate-800">{t('families.printReport.secretariat', 'Parish Governance Secretariat')}</p>
+                <p className="text-slate-500 text-[10px]">{t('families.printReport.generalSecretary', 'Dayaka Sabhawa General Secretary')}</p>
               </div>
             </div>
           </div>
@@ -1826,7 +2281,7 @@ export default function FamiliesPage() {
                   <div className="flex flex-wrap items-center gap-2 mb-1.5">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold tracking-wide bg-white/20 border border-white/30 text-white">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                      {selectedFamily.status || 'Active Parishioner'}
+                      {selectedFamily.status ? getStatusLabel(selectedFamily.status) : t('families.details.activeParishioner', 'Active Parishioner')}
                     </span>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-sky-950/40 text-sky-200 border border-sky-300/40 tracking-wider">
                       <span>{selectedFamily.id}</span>
@@ -1854,7 +2309,7 @@ export default function FamiliesPage() {
                       </>
                     )}
                     <span className="text-sky-300/60">•</span>
-                    <span className="text-sky-100/80">{selectedFamily.village || 'Walasmulla'}</span>
+                    <span className="text-sky-100/80">{selectedFamily.village || currentTempleVillage}</span>
                   </div>
                 </div>
               </div>
@@ -1862,7 +2317,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsDetailsOpen(false)}
                 className="relative z-10 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-colors text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -1881,17 +2336,17 @@ export default function FamiliesPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="text-[13.5px] font-bold text-rose-950">
-                          Devotee Household Deactivated
+                          {t('families.details.deactivatedTitle', 'Devotee Household Deactivated')}
                         </h4>
                         <span className="px-2 py-0.5 rounded text-[9.5px] uppercase font-bold tracking-wider bg-rose-200 text-rose-900 border border-rose-300">
-                          Suspended
+                          {t('common.suspended', 'Suspended')}
                         </span>
                       </div>
                       <p className="text-[12px] text-rose-900/90 mt-0.5">
-                        Reason: <strong>{selectedFamily.deactivationReason || 'Parish boundary relocation / administrative directive'}</strong>
+                        {t('families.details.reasonLabel', 'Reason:')} <strong>{getDeactivateReasonLabel(selectedFamily.deactivationReason)}</strong>
                         {selectedFamily.deactivationNotes && (
                           <span className="block text-[11px] text-rose-800 mt-0.5">
-                            Note: {selectedFamily.deactivationNotes}
+                            {t('families.details.noteLabel', 'Note:')} {selectedFamily.deactivationNotes}
                           </span>
                         )}
                       </p>
@@ -1903,7 +2358,7 @@ export default function FamiliesPage() {
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-sm transition-all flex-shrink-0 cursor-pointer self-end sm:self-auto"
                   >
                     <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                    <span>Reactivate Household</span>
+                    <span>{t('families.details.reactivateBtn', 'Reactivate Household')}</span>
                   </button>
                 </div>
               )}
@@ -1918,14 +2373,14 @@ export default function FamiliesPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="text-[13.5px] font-bold text-amber-950">
-                          Parish Clearance Issued
+                          {t('families.details.clearanceIssued', 'Parish Clearance Issued')}
                         </h4>
                         <span className="px-2 py-0.5 rounded text-[9.5px] uppercase font-bold tracking-wider bg-amber-200 text-amber-900 border border-amber-300">
-                          Transferred
+                          {t('common.transferred', 'Transferred')}
                         </span>
                       </div>
                       <p className="text-[12px] text-amber-900 mt-0.5">
-                        Transferred to: <strong>{selectedFamily.transferData?.destinationTemple || selectedFamily.enrollmentMode || 'Affiliated Temple'}</strong>
+                        {t('families.details.transferredTo', 'Transferred to:')} <strong>{selectedFamily.transferData?.destinationTemple || selectedFamily.enrollmentMode || t('families.details.affiliatedTemple', 'Affiliated Temple')}</strong>
                       </p>
                     </div>
                   </div>
@@ -1935,7 +2390,7 @@ export default function FamiliesPage() {
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0C4A6E] hover:bg-[#075985] border border-[#0284C7]/50 shadow-sm transition-all flex-shrink-0 cursor-pointer self-end sm:self-auto"
                   >
                     <span className="material-symbols-outlined text-[16px] text-[#FFE885]">description</span>
-                    <span>View Clearance Cert</span>
+                    <span>{t('families.details.viewClearanceCert', 'View Clearance Cert')}</span>
                   </button>
                 </div>
               )}
@@ -1947,31 +2402,31 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">temple_buddhist</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Temple Institution
+                    {t('families.details.templeInstitution', 'Temple Institution')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="p-3 rounded-lg bg-gray-50/70 border border-gray-200/60">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Temple Name
+                      {t('families.form.templeName', 'Temple Name')}
                     </span>
                     <span className="text-[13.5px] font-semibold text-gray-900 block">
                       {selectedFamily.templeName || currentTempleName}
                     </span>
                     <span className="text-[11px] text-gray-500 mt-1 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                      Official Registered Viharaya
+                      {t('families.details.officialViharaya', 'Official Registered Viharaya')}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-gray-50/70 border border-gray-200/60">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Temple Registration Code
+                      {t('families.details.templeRegCode', 'Temple Registration Code')}
                     </span>
                     <span className="font-mono text-[13.5px] font-semibold text-[#0369A1] block">
                       {selectedFamily.templeCode || currentTempleCode}
                     </span>
                     <span className="text-[11px] text-gray-500 mt-1 block">
-                      Department of Buddhist Affairs Code
+                      {t('families.details.dbaCode', 'Department of Buddhist Affairs Code')}
                     </span>
                   </div>
                 </div>
@@ -1984,13 +2439,13 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">badge</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Household Identity &amp; Verification
+                    {t('families.details.identitySection', 'Household Identity & Verification')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Household Head Name
+                      {t('families.details.headName', 'Household Head Name')}
                     </span>
                     <span className="text-[13.5px] font-semibold text-gray-900 block">
                       {selectedFamily.name || `${selectedFamily.firstName || ''} ${selectedFamily.lastName || ''}`}
@@ -1998,30 +2453,30 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Honorific Devotee Alias / Title
+                      {t('families.details.honorificAlias', 'Honorific Devotee Alias / Title')}
                     </span>
                     <span className="text-[13px] font-medium text-gray-700 block">
-                      {selectedFamily.alias ? `"${selectedFamily.alias}"` : 'Parish Devotee'}
+                      {selectedFamily.alias ? `"${selectedFamily.alias}"` : t('families.details.parishDevotee', 'Parish Devotee')}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      National Identity Card (NIC) / Household ID
+                      {t('families.details.nicLabel', 'National Identity Card (NIC) / Household ID')}
                     </span>
                     <span className="font-mono text-[13px] font-semibold text-gray-900 flex items-center gap-1.5 mt-0.5">
                       <span className="material-symbols-outlined text-[16px] text-emerald-600">verified_user</span>
                       <span className="font-bold text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        {selectedFamily.nic || 'Verified NIC (SL)'}
+                        {selectedFamily.nic || t('families.details.verifiedNic', 'Verified NIC (SL)')}
                       </span>
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Parish Enrolment Mode
+                      {t('families.details.enrolmentMode', 'Parish Enrolment Mode')}
                     </span>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 mt-0.5">
                       <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                      {selectedFamily.enrollmentMode || 'Manual Clergy Entry'}
+                      {selectedFamily.enrollmentMode || t('families.details.manualEntry', 'Manual Clergy Entry')}
                     </span>
                   </div>
                 </div>
@@ -2034,13 +2489,13 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">location_on</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Residential Location &amp; Parish Ward
+                    {t('families.details.residentialSection', 'Residential Location & Parish Ward')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
                   <div className="sm:col-span-2">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Permanent Street Address
+                      {t('families.details.permanentAddress', 'Permanent Street Address')}
                     </span>
                     <span className="text-[13px] font-medium text-gray-900 block">
                       {selectedFamily.address || 'Temple Road'}
@@ -2048,18 +2503,18 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Village / Settlement
+                      {t('families.details.villageSettlement', 'Village / Settlement')}
                     </span>
                     <span className="text-[13px] font-semibold text-gray-900 block">
-                      {selectedFamily.village || 'Walasmulla Central'}
+                      {selectedFamily.village || '-'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      District &amp; Postal Code
+                      {t('families.details.districtPostal', 'District & Postal Code')}
                     </span>
                     <span className="text-[13px] font-medium text-gray-700 block">
-                      {selectedFamily.district || 'Hambantota'} ({selectedFamily.postalCode || '82200'})
+                      {selectedFamily.district || '-'} ({selectedFamily.postalCode || '-'})
                     </span>
                   </div>
                 </div>
@@ -2072,7 +2527,7 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">contact_phone</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Direct Contact Coordinates
+                    {t('families.details.contactSection', 'Direct Contact Coordinates')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2082,12 +2537,12 @@ export default function FamiliesPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                        Primary Email Address
+                        {t('families.details.primaryEmail', 'Primary Email Address')}
                       </span>
                       <span className="font-mono text-[12.5px] font-semibold text-gray-900 block break-all whitespace-normal mt-0.5 select-all">
                         {selectedFamily.email || '-'}
                       </span>
-                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">Official Digital Notification Mail</span>
+                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">{t('families.details.officialMail', 'Official Digital Notification Mail')}</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-3 p-3 rounded-lg bg-gray-50/70 border border-gray-200/60 hover:border-gray-300 transition-colors">
@@ -2096,12 +2551,12 @@ export default function FamiliesPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                        Primary Contact Number
+                        {t('families.details.primaryPhone', 'Primary Contact Number')}
                       </span>
                       <span className="font-mono text-[12.5px] font-semibold text-gray-900 block truncate mt-0.5 select-all">
                         {selectedFamily.phone}
                       </span>
-                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">Direct Mobile / Voice Line</span>
+                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">{t('families.details.directVoice', 'Direct Mobile / Voice Line')}</span>
                     </div>
                   </div>
                 </div>
@@ -2115,11 +2570,11 @@ export default function FamiliesPage() {
                       <span className="material-symbols-outlined text-[15px]">family_restroom</span>
                     </div>
                     <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                      Registered Household Members
+                      {t('families.details.membersSection', 'Registered Household Members')}
                     </h4>
                   </div>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    {selectedFamily.members?.length || 1} Members
+                    {t('families.table.membersCount', { count: selectedFamily.members?.length || 1, defaultValue: `${selectedFamily.members?.length || 1} Members` })}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2138,7 +2593,7 @@ export default function FamiliesPage() {
                         </div>
                         <div className="flex flex-col items-end flex-shrink-0">
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
-                            {m.age} yrs
+                            {t('families.details.ageYears', { age: m.age, defaultValue: `${m.age} yrs` })}
                           </span>
                         </div>
                       </div>
@@ -2158,10 +2613,10 @@ export default function FamiliesPage() {
                   handleOpenDelete(selectedFamily);
                 }}
                 className="inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg text-[11.5px] sm:text-[12px] font-medium text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-100 sm:border-transparent hover:border-red-200 transition-colors order-3 sm:order-1 cursor-pointer"
-                title="Permanently Delete Family Record"
+                title={t('families.details.deleteRecordTitle', 'Permanently Delete Family Record')}
               >
                 <span className="material-symbols-outlined text-[15px] sm:text-[16px]">delete</span>
-                <span>Delete Record</span>
+                <span>{t('families.details.deleteRecord', 'Delete Record')}</span>
               </button>
 
               {/* Right Actions: Close, Edit, Print */}
@@ -2171,7 +2626,7 @@ export default function FamiliesPage() {
                   onClick={() => setIsDetailsOpen(false)}
                   className="flex-1 sm:flex-initial px-3.5 sm:px-4 py-2 rounded-xl sm:rounded-lg text-[11.5px] sm:text-[12px] font-semibold text-sky-800 hover:text-sky-950 bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors text-center cursor-pointer whitespace-nowrap"
                 >
-                  Close
+                  {t('common.close', 'Close')}
                 </button>
                 <button
                   type="button"
@@ -2179,10 +2634,10 @@ export default function FamiliesPage() {
                     handleOpenEdit(selectedFamily);
                   }}
                   className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl sm:rounded-lg text-[11.5px] sm:text-[12px] font-semibold text-sky-900 hover:text-sky-950 bg-white hover:bg-sky-50 border border-sky-200 hover:border-sky-400 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-                  title="Edit Family Record"
+                  title={t('families.table.editTitle', 'Edit Family Record')}
                 >
                   <span className="material-symbols-outlined text-[15px] sm:text-[16px] text-[#0284C7]">edit</span>
-                  <span>Edit Details</span>
+                  <span>{t('families.details.editDetails', 'Edit Details')}</span>
                 </button>
                 <button
                   type="button"
@@ -2190,7 +2645,7 @@ export default function FamiliesPage() {
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl sm:rounded-lg text-[11.5px] sm:text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-md shadow-sky-600/20 transition-all cursor-pointer whitespace-nowrap flex-shrink-0"
                 >
                   <span className="material-symbols-outlined text-[15px] sm:text-[16px] text-white">badge</span>
-                  <span>Print Family Card</span>
+                  <span>{t('families.details.printCard', 'Print Family Card')}</span>
                 </button>
               </div>
             </div>
@@ -2216,13 +2671,13 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-[19px] font-bold text-white tracking-tight leading-snug">Edit Family Ledger Details</h3>
+                    <h3 className="text-[19px] font-bold text-white tracking-tight leading-snug">{t('families.editModal.title', 'Edit Family Ledger Details')}</h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-medium bg-[#0284C7]/20 text-[#FFE885] border border-[#0284C7]/40">
                       {editingFamily.id}
                     </span>
                   </div>
                   <p className="text-[12px] text-sky-100/90 mt-0.5">
-                    Parish Household Ledger Record
+                    {t('families.editModal.subtitle', 'Parish Household Ledger Record')}
                   </p>
                 </div>
               </div>
@@ -2230,7 +2685,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsEditOpen(false)}
                 className="relative z-10 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2246,13 +2701,13 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">person</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Household Head Information
+                    {t('families.editModal.headInfo', 'Household Head Information')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Full Devotee Name <span className="text-red-500">*</span>
+                      {t('families.editModal.fullDevoteeName', 'Full Devotee Name')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -2264,19 +2719,19 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Devotee Alias / Title
+                      {t('families.editModal.aliasTitle', 'Devotee Alias / Title')}
                     </label>
                     <input
                       type="text"
                       value={editingFamily.alias || ''}
                       onChange={(e) => setEditingFamily({ ...editingFamily, alias: e.target.value })}
-                      placeholder='e.g. "Jaya Mama"'
+                      placeholder={t('families.editModal.aliasPlaceholder', 'e.g. "Jaya Mama"')}
                       className="w-full px-3.5 py-2.5 rounded-lg text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] focus:ring-2 focus:ring-[#0C4A6E]/10 bg-white text-gray-900 shadow-2xs transition-all"
                     />
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Primary Phone Number <span className="text-red-500">*</span>
+                      {t('families.editModal.primaryPhone', 'Primary Phone Number')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="tel"
@@ -2288,19 +2743,19 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      National ID (NIC)
+                      {t('families.form.nic', 'National ID (NIC)')}
                     </label>
                     <input
                       type="text"
                       value={editingFamily.nic || ''}
                       onChange={(e) => setEditingFamily({ ...editingFamily, nic: e.target.value })}
-                      placeholder="e.g. 198512345678"
+                      placeholder={t('families.editModal.nicPlaceholder', 'e.g. 198512345678')}
                       className="w-full px-3.5 py-2.5 rounded-lg text-[13px] font-mono border border-gray-300 focus:outline-none focus:border-[#0C4A6E] focus:ring-2 focus:ring-[#0C4A6E]/10 bg-white text-gray-900 shadow-2xs transition-all"
                     />
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Email Address
+                      {t('families.form.email', 'Email Address')}
                     </label>
                     <input
                       type="email"
@@ -2319,13 +2774,13 @@ export default function FamiliesPage() {
                     <span className="material-symbols-outlined text-[15px]">home_pin</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Residential Address &amp; Parish Ward
+                    {t('families.editModal.residentialWard', 'Residential Address & Parish Ward')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="sm:col-span-2">
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Address <span className="text-red-500">*</span>
+                      {t('families.editModal.address', 'Address')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -2337,7 +2792,7 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Village / Ward
+                      {t('families.form.village', 'Village / Ward')}
                     </label>
                     <input
                       type="text"
@@ -2348,10 +2803,10 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      District
+                      {t('families.form.district', 'District')}
                     </label>
                     <select
-                      value={editingFamily.district || 'Hambantota'}
+                      value={editingFamily.district || currentTempleDistrict}
                       onChange={(e) => setEditingFamily({ ...editingFamily, district: e.target.value })}
                       className="w-full px-3 py-2.5 rounded-lg text-[12.5px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs transition-all cursor-pointer"
                     >
@@ -2362,7 +2817,7 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Postal Code
+                      {t('families.form.postalCode', 'Postal Code')}
                     </label>
                     <input
                       type="text"
@@ -2373,16 +2828,16 @@ export default function FamiliesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Parish Ledger Status
+                      {t('families.editModal.ledgerStatus', 'Parish Ledger Status')}
                     </label>
                     <select
                       value={editingFamily.status || 'Active'}
                       onChange={(e) => setEditingFamily({ ...editingFamily, status: e.target.value })}
                       className="w-full px-3 py-2.5 rounded-lg text-[12.5px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs transition-all cursor-pointer"
                     >
-                      <option value="Active">Active</option>
-                      <option value="Transferred">Transferred</option>
-                      <option value="Deactivated">Deactivated</option>
+                      <option value="Active">{t('common.active', 'Active')}</option>
+                      <option value="Transferred">{t('common.transferred', 'Transferred')}</option>
+                      <option value="Deactivated">{t('common.deactivated', 'Deactivated')}</option>
                     </select>
                   </div>
                 </div>
@@ -2396,7 +2851,7 @@ export default function FamiliesPage() {
                       <span className="material-symbols-outlined text-[15px]">family_restroom</span>
                     </div>
                     <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                      Family Members <span className="text-gray-400 font-normal lowercase tracking-normal font-sans ml-1">({editingFamily.members?.length || 0} Members)</span>
+                      {t('families.editModal.familyMembers', 'Family Members')} <span className="text-gray-400 font-normal lowercase tracking-normal font-sans ml-1">({t('families.table.membersCount', { count: editingFamily.members?.length || 0, defaultValue: `${editingFamily.members?.length || 0} Members` })})</span>
                     </h4>
                   </div>
                   <button
@@ -2405,7 +2860,7 @@ export default function FamiliesPage() {
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-50 text-[#0284C7] hover:bg-sky-100 border border-sky-200 transition-colors"
                   >
                     <span className="material-symbols-outlined text-[15px]">add</span>
-                    <span>Add Member</span>
+                    <span>{t('families.editModal.addMember', 'Add Member')}</span>
                   </button>
                 </div>
 
@@ -2413,28 +2868,28 @@ export default function FamiliesPage() {
                   {editingFamily.members?.map((m, idx) => (
                     <div key={idx} className="p-3 rounded-lg border bg-gray-50/70 border-gray-200/60 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
                       <div className="sm:col-span-4">
-                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">Name</label>
+                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">{t('families.editModal.memberName', 'Name')}</label>
                         <input
                           type="text"
                           required
                           value={m.name}
                           onChange={(e) => handleMemberChangeInEdit(idx, 'name', e.target.value)}
-                          placeholder="Member Name"
+                          placeholder={t('families.editModal.memberNamePlaceholder', 'Member Name')}
                           className="w-full px-3 py-1.5 rounded-md text-[12.5px] border border-gray-300 bg-white text-gray-900 focus:outline-none focus:border-[#0C4A6E]"
                         />
                       </div>
                       <div className="sm:col-span-3">
-                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">Role / Relation</label>
+                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">{t('families.editModal.roleRelation', 'Role / Relation')}</label>
                         <input
                           type="text"
                           value={m.role}
                           onChange={(e) => handleMemberChangeInEdit(idx, 'role', e.target.value)}
-                          placeholder="Spouse, Son, etc."
+                          placeholder={t('families.editModal.rolePlaceholder', 'Spouse, Son, etc.')}
                           className="w-full px-3 py-1.5 rounded-md text-[12.5px] border border-gray-300 bg-white text-gray-900 focus:outline-none focus:border-[#0C4A6E]"
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">Age</label>
+                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">{t('families.form.age', 'Age')}</label>
                         <input
                           type="number"
                           value={m.age}
@@ -2443,14 +2898,14 @@ export default function FamiliesPage() {
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">Gender</label>
+                        <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-0.5">{t('families.form.gender', 'Gender')}</label>
                         <select
                           value={m.gender}
                           onChange={(e) => handleMemberChangeInEdit(idx, 'gender', e.target.value)}
                           className="w-full px-2.5 py-1.5 rounded-md text-[12.5px] border border-gray-300 bg-white text-gray-900 cursor-pointer focus:outline-none focus:border-[#0C4A6E]"
                         >
-                          <option value="Male">Male</option>
-                          <option value="Female">Female</option>
+                          <option value="Male">{t('common.male', 'Male')}</option>
+                          <option value="Female">{t('common.female', 'Female')}</option>
                         </select>
                       </div>
                       <div className="sm:col-span-1 flex justify-end">
@@ -2458,7 +2913,7 @@ export default function FamiliesPage() {
                           type="button"
                           onClick={() => handleRemoveMemberFromEdit(idx)}
                           className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors"
-                          title="Remove Member"
+                          title={t('families.editModal.removeMemberTitle', 'Remove Member')}
                         >
                           <span className="material-symbols-outlined text-[18px]">delete</span>
                         </button>
@@ -2466,7 +2921,7 @@ export default function FamiliesPage() {
                     </div>
                   ))}
                   {(!editingFamily.members || editingFamily.members.length === 0) && (
-                    <p className="text-[12px] text-gray-400 text-center py-2">No additional family members registered.</p>
+                    <p className="text-[12px] text-gray-400 text-center py-2">{t('families.editModal.noMembers', 'No additional family members registered.')}</p>
                   )}
                 </div>
               </div>
@@ -2478,14 +2933,14 @@ export default function FamiliesPage() {
                   onClick={() => setIsEditOpen(false)}
                   className="px-4 py-2 rounded-lg text-[12px] font-medium text-gray-600 hover:text-gray-900 bg-white hover:bg-gray-100 border border-gray-300 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-[12px] font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-xs transition-colors"
                 >
                   <span className="material-symbols-outlined text-[16px] text-[#FFE885]">save</span>
-                  <span>Save Family Changes</span>
+                  <span>{t('families.editModal.saveChanges', 'Save Family Changes')}</span>
                 </button>
               </div>
             </form>
@@ -2507,8 +2962,8 @@ export default function FamiliesPage() {
                   <span className="material-symbols-outlined text-[24px]">delete_forever</span>
                 </div>
                 <div>
-                  <h3 className="text-[17px] font-bold text-white">Delete Family Record</h3>
-                  <p className="text-[11px] text-red-100">Permanently Remove Devotee Household</p>
+                  <h3 className="text-[17px] font-bold text-white">{t('families.deleteModal.title', 'Delete Family Record')}</h3>
+                  <p className="text-[11px] text-red-100">{t('families.deleteModal.subtitle', 'Permanently Remove Devotee Household')}</p>
                 </div>
               </div>
               <button
@@ -2540,11 +2995,11 @@ export default function FamiliesPage() {
               </div>
 
               <p className="text-[13px] text-gray-600 leading-relaxed">
-                Are you sure you want to permanently delete this family ledger record? All registered family member data, contact history, and dana associations will be permanently removed.
+                {t('families.deleteModal.confirmText', 'Are you sure you want to permanently delete this family ledger record? All registered family member data, contact history, and dana associations will be permanently removed.')}
               </p>
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[18px] text-amber-600 flex-shrink-0">warning</span>
-                <span>This action is permanent and cannot be undone.</span>
+                <span>{t('families.deleteModal.warning', 'This action is permanent and cannot be undone.')}</span>
               </div>
             </div>
 
@@ -2555,7 +3010,7 @@ export default function FamiliesPage() {
                 onClick={() => setIsDeleteOpen(false)}
                 className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-gray-200 bg-white text-gray-700 border border-gray-300"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -2563,7 +3018,7 @@ export default function FamiliesPage() {
                 className="px-5 py-2.5 rounded-xl text-[12px] font-semibold text-white bg-red-600 hover:bg-red-700 transition-all flex items-center gap-1.5 shadow-sm shadow-red-900/20"
               >
                 <span className="material-symbols-outlined text-[17px]">delete</span>
-                <span>Yes, Permanently Delete</span>
+                <span>{t('families.deleteModal.confirmBtn', 'Yes, Permanently Delete')}</span>
               </button>
             </div>
           </div>
@@ -2588,13 +3043,13 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">Deactivate Dayaka Record</h3>
+                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">{t('families.deactivateModal.title', 'Deactivate Dayaka Record')}</h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-200 border border-rose-500/30">
-                      Restricted
+                      {t('families.deactivateModal.badge', 'Restricted')}
                     </span>
                   </div>
                   <p className="text-[12px] text-sky-100/80 mt-0.5">
-                    Parish Ledger Suspension Protocol
+                    {t('families.deactivateModal.subtitle', 'Parish Ledger Suspension Protocol')}
                   </p>
                 </div>
               </div>
@@ -2602,7 +3057,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsDeactivateOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2631,10 +3086,10 @@ export default function FamiliesPage() {
                 </div>
                 <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100 flex-shrink-0">
                   <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    Currently Active
+                    {t('families.deactivateModal.currentlyActive', 'Currently Active')}
                   </span>
                   <span className="text-[11px] text-slate-500 mt-1">
-                    {selectedFamily.members?.length || 1} Household Members
+                    {t('families.deactivateModal.householdMembersCount', { count: selectedFamily.members?.length || 1, defaultValue: `${selectedFamily.members?.length || 1} Household Members` })}
                   </span>
                 </div>
               </div>
@@ -2643,20 +3098,20 @@ export default function FamiliesPage() {
               <div className="rounded-xl p-4 bg-amber-50/80 border border-amber-200 space-y-2.5">
                 <div className="flex items-center gap-2 text-amber-900 font-bold text-[13px]">
                   <span className="material-symbols-outlined text-[18px] text-amber-600">warning</span>
-                  Administrative &amp; Ecclesiastical Consequences
+                  {t('families.deactivateModal.consequencesTitle', 'Administrative & Ecclesiastical Consequences')}
                 </div>
                 <ul className="text-[12px] text-amber-950/85 space-y-1.5 pl-1">
                   <li className="flex items-start gap-2">
                     <span className="material-symbols-outlined text-[16px] text-rose-600 mt-0.5 flex-shrink-0">cancel</span>
-                    <span><strong>Dana &amp; Alms Roster:</strong> Household will be immediately unassigned from morning/noon Dana shifts and alms queues.</span>
+                    <span><strong>{t('families.deactivateModal.consequence1Title', 'Dana & Alms Roster:')}</strong> {t('families.deactivateModal.consequence1Desc', 'Household will be immediately unassigned from morning/noon Dana shifts and alms queues.')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="material-symbols-outlined text-[16px] text-rose-600 mt-0.5 flex-shrink-0">cancel</span>
-                    <span><strong>Self-Service Portal Access:</strong> Devotee family credentials, QR pass access, and circular notifications will be suspended.</span>
+                    <span><strong>{t('families.deactivateModal.consequence2Title', 'Self-Service Portal Access:')}</strong> {t('families.deactivateModal.consequence2Desc', 'Devotee family credentials, QR pass access, and circular notifications will be suspended.')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="material-symbols-outlined text-[16px] text-[#0284C7] mt-0.5 flex-shrink-0">info</span>
-                    <span><strong>Audit Archive Preserved:</strong> Historical donation ledger entries, past alms certificates, and records remain permanently archived.</span>
+                    <span><strong>{t('families.deactivateModal.consequence3Title', 'Audit Archive Preserved:')}</strong> {t('families.deactivateModal.consequence3Desc', 'Historical donation ledger entries, past alms certificates, and records remain permanently archived.')}</span>
                   </li>
                 </ul>
               </div>
@@ -2665,7 +3120,7 @@ export default function FamiliesPage() {
               <div className="space-y-3.5 pt-1">
                 <div className={`p-4 rounded-xl border transition-colors ${deactivateErrors.reason ? 'border-rose-300 ring-2 ring-rose-100 bg-rose-50/10' : 'border-slate-200 bg-white'}`}>
                   <label className="text-[12px] font-bold text-[#0F172A] block mb-1.5">
-                    Primary Reason for Deactivation <span className="text-red-500">*</span>
+                    {t('families.deactivateModal.reasonLabel', 'Primary Reason for Deactivation')} <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={deactivateReason}
@@ -2675,27 +3130,26 @@ export default function FamiliesPage() {
                         setDeactivateErrors((prev) => ({ ...prev, reason: undefined }));
                       }
                     }}
-                    className={`w-full px-3.5 py-2.5 rounded-xl text-[13px] border focus:outline-none transition-all cursor-pointer ${
-                      deactivateErrors.reason
-                        ? 'border-rose-500 bg-rose-50/20 text-rose-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-200'
-                        : 'border-slate-300 bg-white text-[#0F172A] focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100'
-                    }`}
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-[13px] border focus:outline-none transition-all cursor-pointer ${deactivateErrors.reason
+                      ? 'border-rose-500 bg-rose-50/20 text-rose-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-200'
+                      : 'border-slate-300 bg-white text-[#0F172A] focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100'
+                      }`}
                   >
-                    <option value="">-- Select Deactivation Reason (Required) --</option>
+                    <option value="">{t('families.deactivateModal.reasonPlaceholder', '-- Select Deactivation Reason (Required) --')}</option>
                     <option value="Relocated outside parish boundary">
-                      Relocated outside parish boundary
+                      {t('families.deactivateModal.reasonRelocated', 'Relocated outside parish boundary')}
                     </option>
                     <option value="Devotee voluntary withdrawal / Household request">
-                      Devotee voluntary withdrawal / Household request
+                      {t('families.deactivateModal.reasonWithdrawal', 'Devotee voluntary withdrawal / Household request')}
                     </option>
                     <option value="Deceased without living successors in household">
-                      Deceased without living successors in household
+                      {t('families.deactivateModal.reasonDeceased', 'Deceased without living successors in household')}
                     </option>
                     <option value="Duplicate or erroneous ledger entry">
-                      Duplicate or erroneous ledger entry
+                      {t('families.deactivateModal.reasonDuplicate', 'Duplicate or erroneous ledger entry')}
                     </option>
                     <option value="Extended non-attendance / Clergy directive">
-                      Extended non-attendance / Clergy directive
+                      {t('families.deactivateModal.reasonNonAttendance', 'Extended non-attendance / Clergy directive')}
                     </option>
                   </select>
                   {deactivateErrors.reason && (
@@ -2708,7 +3162,7 @@ export default function FamiliesPage() {
 
                 <div className={`p-4 rounded-xl border transition-colors ${deactivateErrors.notes ? 'border-rose-300 ring-2 ring-rose-100 bg-rose-50/10' : 'border-slate-200 bg-white'}`}>
                   <label className="text-[12px] font-bold text-[#0F172A] block mb-1.5">
-                    Administrative Notes / Clergy Reference <span className="text-red-500">*</span>
+                    {t('families.deactivateModal.notesLabel', 'Administrative Notes / Clergy Reference')} <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     value={deactivateNotes}
@@ -2718,13 +3172,12 @@ export default function FamiliesPage() {
                         setDeactivateErrors((prev) => ({ ...prev, notes: undefined }));
                       }
                     }}
-                    className={`w-full px-3.5 py-2.5 rounded-xl text-[12.5px] border focus:outline-none transition-all resize-none placeholder:text-slate-400 ${
-                      deactivateErrors.notes
-                        ? 'border-rose-500 bg-rose-50/20 text-rose-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-200'
-                        : 'border-slate-300 bg-white text-[#0F172A] focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100'
-                    }`}
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-[12.5px] border focus:outline-none transition-all resize-none placeholder:text-slate-400 ${deactivateErrors.notes
+                      ? 'border-rose-500 bg-rose-50/20 text-rose-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-200'
+                      : 'border-slate-300 bg-white text-[#0F172A] focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100'
+                      }`}
                     rows={2}
-                    placeholder="Enter Dayaka Sabhawa minute reference, clergy authorization note, or context..."
+                    placeholder={t('families.deactivateModal.notesPlaceholder', 'Enter Dayaka Sabhawa minute reference, clergy authorization note, or context...')}
                   />
                   {deactivateErrors.notes && (
                     <p className="text-[11.5px] text-rose-600 font-semibold mt-1.5 flex items-center gap-1">
@@ -2749,7 +3202,7 @@ export default function FamiliesPage() {
                       className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                     />
                     <span className="text-[12px] text-slate-700 leading-snug">
-                      I confirm this deactivation has been authorized by the Chief Incumbent (Nayaka Thero) or Parish Secretary in accordance with Dayaka Sabhawa regulations. <span className="text-red-500">*</span>
+                      {t('families.deactivateModal.ackText', 'I confirm this deactivation has been authorized by the Chief Incumbent (Nayaka Thero) or Parish Secretary in accordance with Dayaka Sabhawa regulations.')} <span className="text-red-500">*</span>
                     </span>
                   </label>
                   {deactivateErrors.ack && (
@@ -2770,7 +3223,7 @@ export default function FamiliesPage() {
                 onClick={() => setIsDeactivateOpen(false)}
                 className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-slate-200 bg-slate-100 text-slate-700 cursor-pointer"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -2778,7 +3231,7 @@ export default function FamiliesPage() {
                 className="px-5 py-2.5 rounded-xl text-[12px] font-bold text-white bg-[#EF4444] hover:bg-[#DC2626] shadow-sm shadow-red-500/20 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">person_off</span>
-                <span>Confirm Deactivation</span>
+                <span>{t('families.deactivateModal.confirmBtn', 'Confirm Deactivation')}</span>
               </button>
             </div>
 
@@ -2801,13 +3254,13 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">Inter-Temple Devotee Transfer Protocol</h3>
+                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">{t('families.transferModal.title', 'Inter-Temple Devotee Transfer Protocol')}</h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white border border-white/30">
-                      Parish Clearance
+                      {t('families.transferModal.badge', 'Parish Clearance')}
                     </span>
                   </div>
                   <p className="text-[12px] text-sky-100/90 mt-0.5">
-                    Inter-Temple Devotee Transfer Certificate &amp; Ledger Exchange
+                    {t('families.transferModal.subtitle', 'Inter-Temple Devotee Transfer Certificate & Ledger Exchange')}
                   </p>
                 </div>
               </div>
@@ -2815,7 +3268,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsTransferOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2829,14 +3282,14 @@ export default function FamiliesPage() {
                 <div className="p-4 rounded-xl border bg-gradient-to-r from-sky-50/70 via-white to-sky-50/70 border-sky-200/80 shadow-2xs">
                   <div className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mb-2 flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px] text-[#0284C7]">route</span>
-                    <span>Parish Transfer Route</span>
+                    <span>{t('families.transferModal.routeTitle', 'Parish Transfer Route')}</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-11 items-center gap-3">
 
                     {/* Origin Temple */}
                     <div className="md:col-span-5 p-3.5 rounded-xl bg-white border border-sky-100 shadow-xs">
                       <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7] bg-sky-50 border border-sky-100 px-2 py-0.5 rounded-md block w-fit mb-1.5">
-                        Current Parish
+                        {t('families.transferModal.currentParish', 'Current Parish')}
                       </span>
                       <div className="text-[13.5px] font-bold text-[#0F172A] truncate">
                         {selectedFamily.templeName || currentTempleName}
@@ -2858,17 +3311,17 @@ export default function FamiliesPage() {
                     {/* Receiving Destination Temple */}
                     <div className="md:col-span-5 p-3.5 rounded-xl bg-white border border-emerald-100 shadow-xs">
                       <span className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md block w-fit mb-1.5">
-                        Receiving Parish
+                        {t('families.transferModal.receivingParish', 'Receiving Parish')}
                       </span>
                       <div className="text-[13.5px] font-bold text-[#0F172A] truncate">
                         {transferData.destinationTemple === 'Other'
-                          ? (transferData.destinationTempleCustom || 'New Affiliated Temple')
+                          ? (transferData.destinationTempleCustom || t('families.transferModal.newAffiliatedTemple', 'New Affiliated Temple'))
                           : transferData.destinationTemple}
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-1">
                         <span className="font-mono text-[#0284C7] font-bold">{transferData.destinationTempleCode || 'TPL-PENDING'}</span>
                         <span>•</span>
-                        <span>{transferData.destinationDistrict} District</span>
+                        <span>{t('families.transferModal.districtLabel', { district: transferData.destinationDistrict, defaultValue: `${transferData.destinationDistrict} District` })}</span>
                       </div>
                     </div>
 
@@ -2879,17 +3332,17 @@ export default function FamiliesPage() {
                 <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">temple_buddhist</span>
-                    1. Destination Temple Details
+                    {t('families.transferModal.sec1Title', '1. Destination Temple Details')}
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Destination District <span className="text-red-500">*</span>
+                        {t('families.transferModal.destDistrict', 'Destination District')} <span className="text-red-500">*</span>
                       </label>
                       <select
                         value={transferData.destinationDistrict}
-                        onChange={(e) => setTransferData({ ...transferData, destinationDistrict: e.target.value })}
+                        onChange={(e) => handleDestinationDistrictChange(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100"
                         required
                       >
@@ -2901,7 +3354,7 @@ export default function FamiliesPage() {
 
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Receiving Temple Name <span className="text-red-500">*</span>
+                        {t('families.transferModal.receivingTempleName', 'Receiving Temple Name')} <span className="text-red-500">*</span>
                       </label>
                       <select
                         value={transferData.destinationTemple}
@@ -2909,11 +3362,25 @@ export default function FamiliesPage() {
                         className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100"
                         required
                       >
-                        {AFFILIATED_TEMPLES.map((t) => (
-                          <option key={t.code} value={t.name}>{t.name}</option>
+                        {templesForSelectedDistrict.map((tItem) => (
+                          <option key={`${tItem.code}-${tItem.name}`} value={tItem.name}>
+                            {tItem.name}
+                          </option>
                         ))}
-                        <option value="Other">Other / Custom Temple</option>
+                        <option value="Other">{t('families.transferModal.otherTemple', 'Other / Custom Temple')}</option>
                       </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {isTemplesLoading
+                          ? t('families.transferModal.loadingTemples')
+                          : templesForSelectedDistrict.length > 0
+                            ? t('families.transferModal.templesInDistrict', {
+                              count: templesForSelectedDistrict.length,
+                              district: transferData.destinationDistrict,
+                            })
+                            : t('families.transferModal.noTemplesInDistrict', {
+                              district: transferData.destinationDistrict,
+                            })}
+                      </p>
                     </div>
                   </div>
 
@@ -2921,27 +3388,27 @@ export default function FamiliesPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-sky-50/50 border border-sky-100 animate-fade-up">
                       <div>
                         <label className="text-[11px] font-bold text-[#0F172A] block mb-1">
-                          Custom Temple Name <span className="text-red-500">*</span>
+                          {t('families.transferModal.customTempleName', 'Custom Temple Name')} <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="text"
                           value={transferData.destinationTempleCustom}
                           onChange={(e) => setTransferData({ ...transferData, destinationTempleCustom: e.target.value })}
                           className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:border-[#0284C7]"
-                          placeholder="e.g. Paramitha Bodhi Viharaya"
+                          placeholder={t('families.transferModal.customTemplePlaceholder', 'e.g. Paramitha Bodhi Viharaya')}
                           required
                         />
                       </div>
                       <div>
                         <label className="text-[11px] font-bold text-[#0F172A] block mb-1">
-                          Temple Registration / Sasanarakshaka Code
+                          {t('families.transferModal.regCodeLabel', 'Temple Registration / Sasanarakshaka Code')}
                         </label>
                         <input
                           type="text"
                           value={transferData.destinationTempleCode}
                           onChange={(e) => setTransferData({ ...transferData, destinationTempleCode: e.target.value })}
                           className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] font-mono focus:border-[#0284C7]"
-                          placeholder="e.g. TPL-2026-9999"
+                          placeholder={t('families.transferModal.regCodePlaceholder', 'e.g. TPL-2026-9999')}
                         />
                       </div>
                     </div>
@@ -2952,13 +3419,13 @@ export default function FamiliesPage() {
                 <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">description</span>
-                    2. Transfer Terms &amp; Authorization
+                    {t('families.transferModal.sec2Title', '2. Transfer Terms & Authorization')}
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Reason for Transfer <span className="text-red-500">*</span>
+                        {t('families.transferModal.reasonLabel', 'Reason for Transfer')} <span className="text-red-500">*</span>
                       </label>
                       <select
                         value={transferData.transferReason}
@@ -2967,23 +3434,23 @@ export default function FamiliesPage() {
                         required
                       >
                         <option value="Permanent Residence Relocation">
-                          Permanent Residence Relocation
+                          {t('families.transferModal.reasonRelocation', 'Permanent Residence Relocation')}
                         </option>
                         <option value="Marriage / Household Reorganization">
-                          Marriage / Household Reorganization
+                          {t('families.transferModal.reasonMarriage', 'Marriage / Household Reorganization')}
                         </option>
                         <option value="Devotee Request to Ancestral Viharaya">
-                          Devotee Request to Ancestral Viharaya
+                          {t('families.transferModal.reasonAncestral', 'Devotee Request to Ancestral Viharaya')}
                         </option>
                         <option value="Administrative Division Realignment">
-                          Administrative Division Realignment
+                          {t('families.transferModal.reasonDivision', 'Administrative Division Realignment')}
                         </option>
                       </select>
                     </div>
 
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Effective Transfer Date <span className="text-red-500">*</span>
+                        {t('families.transferModal.effectiveDate', 'Effective Transfer Date')} <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="date"
@@ -2997,16 +3464,16 @@ export default function FamiliesPage() {
 
                   <div>
                     <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                      Authorizing Clergy Officer <span className="text-red-500">*</span>
+                      {t('families.transferModal.authorizingClergy', 'Authorizing Clergy Officer')} <span className="text-red-500">*</span>
                     </label>
                     <select
                       value={transferData.authorizedBy}
                       onChange={(e) => setTransferData({ ...transferData, authorizedBy: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:border-[#0284C7]"
                     >
-                      <option>Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)</option>
-                      <option>Ven. Narada Thero (Parish Clergy Secretary)</option>
-                      <option>Dayaka Sabhawa Executive Committee</option>
+                      {authorizingOfficerOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -3015,7 +3482,7 @@ export default function FamiliesPage() {
                 <div className="space-y-2 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">inventory_2</span>
-                    3. Clearance Package &amp; Records Handover
+                    {t('families.transferModal.sec3Title', '3. Clearance Package & Records Handover')}
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -3027,8 +3494,8 @@ export default function FamiliesPage() {
                         className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                       />
                       <div>
-                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">Clearance Certificate</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Digital PDF clearance certificate issue</div>
+                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">{t('families.transferModal.pkgCertTitle', 'Clearance Certificate')}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{t('families.transferModal.pkgCertDesc', 'Digital PDF clearance certificate issue')}</div>
                       </div>
                     </label>
 
@@ -3040,8 +3507,8 @@ export default function FamiliesPage() {
                         className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                       />
                       <div>
-                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">Dana History Export</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Transfer alms seniority &amp; merit records</div>
+                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">{t('families.transferModal.pkgDanaTitle', 'Dana History Export')}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{t('families.transferModal.pkgDanaDesc', 'Transfer alms seniority & merit records')}</div>
                       </div>
                     </label>
 
@@ -3053,8 +3520,8 @@ export default function FamiliesPage() {
                         className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                       />
                       <div>
-                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">SMS &amp; Email Dispatch</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Notify family &amp; destination chief monk</div>
+                        <div className="text-[12px] font-bold text-[#0F172A] leading-tight">{t('families.transferModal.pkgSmsTitle', 'SMS & Email Dispatch')}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{t('families.transferModal.pkgSmsDesc', 'Notify family & destination chief monk')}</div>
                       </div>
                     </label>
                   </div>
@@ -3063,14 +3530,14 @@ export default function FamiliesPage() {
                 {/* Section 4: Remarks */}
                 <div className="bg-white p-4 rounded-xl border border-slate-200">
                   <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                    Clergy Remarks &amp; Instructions for Receiving Viharaya
+                    {t('families.transferModal.remarksLabel', 'Clergy Remarks & Instructions for Receiving Viharaya')}
                   </label>
                   <textarea
                     value={transferData.clergyRemarks}
                     onChange={(e) => setTransferData({ ...transferData, clergyRemarks: e.target.value })}
                     className="w-full px-3.5 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100"
                     rows={2}
-                    placeholder="e.g. Household head served as Vice-President; pending morning Dana allocation for Vesak Poya..."
+                    placeholder={t('families.transferModal.remarksPlaceholder', 'e.g. Household head served as Vice-President; pending morning Dana allocation for Vesak Poya...')}
                   ></textarea>
                 </div>
 
@@ -3084,7 +3551,7 @@ export default function FamiliesPage() {
                   className="px-4 py-2.5 rounded-xl text-[12px] font-bold transition-all hover:bg-sky-50 bg-white border border-sky-300 text-[#0284C7] flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95"
                 >
                   <span className="material-symbols-outlined text-[16px] text-[#0284C7]">print</span>
-                  <span>Print Clearance Draft</span>
+                  <span>{t('families.transferModal.printDraft', 'Print Clearance Draft')}</span>
                 </button>
 
                 <div className="flex items-center gap-2.5">
@@ -3093,14 +3560,14 @@ export default function FamiliesPage() {
                     onClick={() => setIsTransferOpen(false)}
                     className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-slate-200 bg-slate-100 text-slate-700 cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     className="px-5 py-2.5 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] shadow-md shadow-sky-600/25 flex items-center gap-2 transition-all cursor-pointer active:scale-95"
                   >
                     <span className="material-symbols-outlined text-[18px]">verified</span>
-                    <span>Authorize &amp; Dispatch Transfer</span>
+                    <span>{t('families.transferModal.submitBtn', 'Authorize & Dispatch Transfer')}</span>
                   </button>
                 </div>
               </div>
@@ -3126,13 +3593,13 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">Incoming Parish Transfers</h3>
+                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">{t('families.incomingModal.title', 'Incoming Parish Transfers')}</h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white border border-white/30">
-                      {incomingTransfers.length} Pending Acceptance
+                      {t('families.incomingModal.pendingCount', { count: incomingTransfers.length, defaultValue: `${incomingTransfers.length} Pending Acceptance` })}
                     </span>
                   </div>
                   <p className="text-[12px] text-sky-100/90 mt-0.5">
-                    Review and accept clearance certificates from other temples
+                    {t('families.incomingModal.subtitle', 'Review and accept clearance certificates from other temples')}
                   </p>
                 </div>
               </div>
@@ -3140,7 +3607,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsIncomingModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -3153,9 +3620,9 @@ export default function FamiliesPage() {
                   <div className="w-16 h-16 rounded-full bg-sky-50 text-[#0284C7] flex items-center justify-center mb-3 shadow-xs">
                     <span className="material-symbols-outlined text-[32px]">task_alt</span>
                   </div>
-                  <h4 className="font-serif text-[16px] font-bold text-[#0F172A]">All Transfers Processed</h4>
+                  <h4 className="font-serif text-[16px] font-bold text-[#0F172A]">{t('families.incomingModal.emptyTitle', 'All Transfers Processed')}</h4>
                   <p className="text-[12px] text-slate-500 max-w-sm mt-1">
-                    There are no pending inbound devotee transfer requests from other temples at this time.
+                    {t('families.incomingModal.emptyDesc', 'There are no pending inbound devotee transfer requests from other temples at this time.')}
                   </p>
                 </div>
               ) : (
@@ -3169,45 +3636,45 @@ export default function FamiliesPage() {
                       <div>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md inline-flex items-center gap-1 mb-1">
                           <span className="material-symbols-outlined text-[13px]">verified</span>
-                          Dispatched from: {item.originTempleName}
+                          {t('families.incomingModal.dispatchedFrom', { temple: item.originTempleName, defaultValue: `Dispatched from: ${item.originTempleName}` })}
                         </span>
                         <div className="text-[11px] text-slate-500 flex items-center gap-2">
                           <span className="font-mono">{item.originTempleCode}</span>
                           <span>•</span>
-                          <span>Dispatched: {item.dispatchedDate}</span>
+                          <span>{t('families.incomingModal.dispatchedDate', { date: item.dispatchedDate, defaultValue: `Dispatched: ${item.dispatchedDate}` })}</span>
                           <span>•</span>
-                          <span>By: {item.dispatchedBy}</span>
+                          <span>{t('families.incomingModal.dispatchedBy', { by: item.dispatchedBy, defaultValue: `By: ${item.dispatchedBy}` })}</span>
                         </div>
                       </div>
                       <span className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-lg bg-sky-50 text-[#0284C7] border border-sky-200 self-start sm:self-auto">
-                        Cert #{item.certificateNumber}
+                        {t('families.incomingModal.certNo', { num: item.certificateNumber, defaultValue: `Cert #${item.certificateNumber}` })}
                       </span>
                     </div>
 
                     {/* Devotee Info Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Family Head Name</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">{t('families.incomingModal.familyHeadName', 'Family Head Name')}</span>
                         <span className="text-[14px] font-bold text-[#0F172A] block">{item.name}</span>
                         <span className="text-[12px] font-mono text-slate-600">{item.phone}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">New Parish Residence</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">{t('families.incomingModal.newResidence', 'New Parish Residence')}</span>
                         <span className="text-[13px] font-semibold text-[#0F172A] block">{item.newAddress}</span>
                         <span className="text-[12px] text-slate-500">{item.newVillage} ({item.district})</span>
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Dana Seniority &amp; Merit</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">{t('families.incomingModal.danaSeniority', 'Dana Seniority & Merit')}</span>
                         <span className="text-[12px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded inline-block mt-0.5">
                           {item.danaSeniority}
                         </span>
-                        <div className="text-[11px] text-slate-500 mt-1">{item.members?.length || 1} Household Members</div>
+                        <div className="text-[11px] text-slate-500 mt-1">{t('families.deactivateModal.householdMembersCount', { count: item.members?.length || 1, defaultValue: `${item.members?.length || 1} Household Members` })}</div>
                       </div>
                     </div>
 
                     {/* Household Members Preview */}
                     <div className="pt-1">
-                      <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1.5">Transferred Household Members:</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1.5">{t('families.incomingModal.transferredMembers', 'Transferred Household Members:')}</span>
                       <div className="flex flex-wrap gap-2">
                         {item.members?.map((m, idx) => (
                           <span
@@ -3215,7 +3682,7 @@ export default function FamiliesPage() {
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-50 border border-slate-200 text-[#0F172A]"
                           >
                             <span className="font-bold">{m.name}</span>
-                            <span className="text-slate-500">({m.role}, {m.age}y)</span>
+                            <span className="text-slate-500">({m.role}, {t('families.incomingModal.memberAge', { age: m.age, defaultValue: `${m.age}y` })})</span>
                           </span>
                         ))}
                       </div>
@@ -3228,7 +3695,7 @@ export default function FamiliesPage() {
                         onClick={() => handleRejectIncoming(item.id, item.name)}
                         className="px-3.5 py-2 rounded-xl text-[12px] font-bold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                       >
-                        Decline / Return
+                        {t('families.incomingModal.declineBtn', 'Decline / Return')}
                       </button>
                       <button
                         type="button"
@@ -3236,7 +3703,7 @@ export default function FamiliesPage() {
                         className="px-5 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] shadow-sm shadow-sky-600/20 flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[18px]">how_to_reg</span>
-                        <span>Review &amp; Accept Transfer</span>
+                        <span>{t('families.incomingModal.acceptBtn', 'Review & Accept Transfer')}</span>
                       </button>
                     </div>
                   </div>
@@ -3247,14 +3714,14 @@ export default function FamiliesPage() {
             {/* Modal Footer */}
             <div className="p-4 px-6 border-t flex items-center justify-between bg-white border-slate-200">
               <span className="text-[12px] text-slate-500">
-                Accepted families are instantly enrolled into the Dayaka Ledger and allocated Dana queues.
+                {t('families.incomingModal.footerNote', 'Accepted families are instantly enrolled into the Dayaka Ledger and allocated Dana queues.')}
               </span>
               <button
                 type="button"
                 onClick={() => setIsIncomingModalOpen(false)}
                 className="px-4 py-2 rounded-xl text-[12px] font-semibold transition-colors hover:bg-slate-200 bg-slate-100 text-slate-700 cursor-pointer"
               >
-                Close
+                {t('common.close', 'Close')}
               </button>
             </div>
 
@@ -3277,13 +3744,13 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">Accept &amp; Enroll Transferred Family</h3>
+                    <h3 className="font-serif font-bold text-[18px] text-white tracking-tight">{t('families.acceptModal.title', 'Accept & Enroll Transferred Family')}</h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white border border-white/30">
-                      Clearance Valid
+                      {t('families.acceptModal.badge', 'Clearance Valid')}
                     </span>
                   </div>
                   <p className="text-[12px] text-sky-100/90 mt-0.5">
-                    Officially accept devotee family into parish ledger directory
+                    {t('families.acceptModal.subtitle', 'Officially accept devotee family into parish ledger directory')}
                   </p>
                 </div>
               </div>
@@ -3291,7 +3758,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsAcceptModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -3306,19 +3773,19 @@ export default function FamiliesPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded block w-fit mb-1">
-                        Clearance Certificate #{selectedIncoming.certificateNumber}
+                        {t('families.acceptModal.certBadge', { num: selectedIncoming.certificateNumber, defaultValue: `Clearance Certificate #${selectedIncoming.certificateNumber}` })}
                       </span>
                       <h4 className="font-serif text-[15.5px] font-bold text-[#0F172A]">{selectedIncoming.name}</h4>
                     </div>
                     <span className="text-[11px] font-mono px-2 py-1 rounded-md bg-sky-50 text-[#0284C7] border border-sky-200 font-bold">
-                      {selectedIncoming.members?.length || 1} Members
+                      {t('families.table.membersCount', { count: selectedIncoming.members?.length || 1, defaultValue: `${selectedIncoming.members?.length || 1} Members` })}
                     </span>
                   </div>
                   <div className="text-[12px] text-slate-600">
-                    Transferred from: <strong className="text-[#0F172A]">{selectedIncoming.originTempleName}</strong> ({selectedIncoming.originTempleCode})
+                    {t('families.acceptModal.transferredFrom', 'Transferred from:')} <strong className="text-[#0F172A]">{selectedIncoming.originTempleName}</strong> ({selectedIncoming.originTempleCode})
                   </div>
                   <div className="text-[12px] text-slate-600">
-                    New Residence: <strong className="text-[#0F172A]">{selectedIncoming.newAddress}, {selectedIncoming.newVillage}</strong>
+                    {t('families.acceptModal.newResidence', 'New Residence:')} <strong className="text-[#0F172A]">{selectedIncoming.newAddress}, {selectedIncoming.newVillage}</strong>
                   </div>
                 </div>
 
@@ -3326,13 +3793,13 @@ export default function FamiliesPage() {
                 <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">badge</span>
-                    1. Assign Parish Identification &amp; Ward
+                    {t('families.acceptModal.sec1Title', '1. Assign Parish Identification & Ward')}
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Assign New Family ID <span className="text-red-500">*</span>
+                        {t('families.acceptModal.assignId', 'Assign New Family ID')} <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="text"
@@ -3341,12 +3808,12 @@ export default function FamiliesPage() {
                         className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] font-mono font-bold focus:border-[#0284C7]"
                         required
                       />
-                      <span className="text-[10px] text-slate-500 mt-0.5 block">Official Parish ledger reference code</span>
+                      <span className="text-[10px] text-slate-500 mt-0.5 block">{t('families.acceptModal.assignIdHint', 'Official Parish ledger reference code')}</span>
                     </div>
 
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        Assign Village / Ward <span className="text-red-500">*</span>
+                        {t('families.acceptModal.assignWard', 'Assign Village / Ward')} <span className="text-red-500">*</span>
                       </label>
                       <select
                         value={acceptFormData.assignedWard}
@@ -3360,16 +3827,16 @@ export default function FamiliesPage() {
                           setAcceptFormData({
                             ...acceptFormData,
                             assignedWard: e.target.value,
-                            assignedVillage: wardMap[e.target.value] || 'Walasmulla'
+                            assignedVillage: wardMap[e.target.value] || currentTempleVillage
                           });
                         }}
                         className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:border-[#0284C7]"
                         required
                       >
-                        <option value="meda-gama">Meda Gama</option>
-                        <option value="temple-road">Temple Road</option>
-                        <option value="north-ward">North Ward</option>
-                        <option value="pahala-gama">Pahala Gama</option>
+                        <option value="meda-gama">{t('families.ward.medaGama', 'Meda Gama')}</option>
+                        <option value="temple-road">{t('families.ward.templeRoad', 'Temple Road')}</option>
+                        <option value="north-ward">{t('families.ward.northWard', 'North Ward')}</option>
+                        <option value="pahala-gama">{t('families.ward.pahalaGama', 'Pahala Gama')}</option>
                       </select>
                     </div>
                   </div>
@@ -3379,7 +3846,7 @@ export default function FamiliesPage() {
                 <div className="space-y-2 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">volunteer_activism</span>
-                    2. Ecclesiastical Onboarding Options
+                    {t('families.acceptModal.sec2Title', '2. Ecclesiastical Onboarding Options')}
                   </h4>
 
                   <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-[#F8FAFC] cursor-pointer hover:border-sky-300 transition-colors">
@@ -3390,8 +3857,8 @@ export default function FamiliesPage() {
                       className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                     />
                     <div>
-                      <div className="text-[12px] font-bold text-[#0F172A]">Allocate to Monthly Dana Roster</div>
-                      <div className="text-[11px] text-slate-500">Assign next available morning/noon alms turn in the Viharaya rotation calendar</div>
+                      <div className="text-[12px] font-bold text-[#0F172A]">{t('families.acceptModal.optDanaTitle', 'Allocate to Monthly Dana Roster')}</div>
+                      <div className="text-[11px] text-slate-500">{t('families.acceptModal.optDanaDesc', 'Assign next available morning/noon alms turn in the Viharaya rotation calendar')}</div>
                     </div>
                   </label>
 
@@ -3403,8 +3870,8 @@ export default function FamiliesPage() {
                       className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                     />
                     <div>
-                      <div className="text-[12px] font-bold text-[#0F172A]">Import Prior Dana &amp; Merit Seniority</div>
-                      <div className="text-[11px] text-slate-500">Preserve historical seniority ({selectedIncoming.danaSeniority}) in ledger</div>
+                      <div className="text-[12px] font-bold text-[#0F172A]">{t('families.acceptModal.optMeritsTitle', 'Import Prior Dana & Merit Seniority')}</div>
+                      <div className="text-[11px] text-slate-500">{t('families.acceptModal.optMeritsDesc', { seniority: selectedIncoming.danaSeniority, defaultValue: `Preserve historical seniority (${selectedIncoming.danaSeniority}) in ledger` })}</div>
                     </div>
                   </label>
 
@@ -3416,8 +3883,8 @@ export default function FamiliesPage() {
                       className="mt-0.5 w-4 h-4 rounded text-[#0284C7] focus:ring-sky-500 cursor-pointer"
                     />
                     <div>
-                      <div className="text-[12px] font-bold text-[#0F172A]">Dispatch Welcome SMS &amp; Digital QR Pass</div>
-                      <div className="text-[11px] text-slate-500">Send confirmation with new Family ID ({acceptFormData.assignedFamilyId}) to {selectedIncoming.phone}</div>
+                      <div className="text-[12px] font-bold text-[#0F172A]">{t('families.acceptModal.optSmsTitle', 'Dispatch Welcome SMS & Digital QR Pass')}</div>
+                      <div className="text-[11px] text-slate-500">{t('families.acceptModal.optSmsDesc', { id: acceptFormData.assignedFamilyId, phone: selectedIncoming.phone, defaultValue: `Send confirmation with new Family ID (${acceptFormData.assignedFamilyId}) to ${selectedIncoming.phone}` })}</div>
                     </div>
                   </label>
                 </div>
@@ -3425,16 +3892,16 @@ export default function FamiliesPage() {
                 {/* Section 3: Clergy Authorization */}
                 <div className="bg-white p-4 rounded-xl border border-slate-200">
                   <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                    Authorizing Clergy Officer <span className="text-red-500">*</span>
+                    {t('families.transferModal.authorizingClergy', 'Authorizing Clergy Officer')} <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={acceptFormData.clergyEndorsement}
                     onChange={(e) => setAcceptFormData({ ...acceptFormData, clergyEndorsement: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:border-[#0284C7]"
                   >
-                    <option>Ven. Dhammarakkhitha Nayaka Thero (Chief Incumbent)</option>
-                    <option>Ven. Narada Thero (Parish Clergy Secretary)</option>
-                    <option>Dayaka Sabhawa Executive Committee</option>
+                    {authorizingOfficerOptions.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -3447,14 +3914,14 @@ export default function FamiliesPage() {
                   onClick={() => setIsAcceptModalOpen(false)}
                   className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-slate-200 bg-slate-100 text-slate-700 cursor-pointer"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] shadow-md shadow-sky-600/25 flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">verified</span>
-                  <span>Accept &amp; Enroll into Parish</span>
+                  <span>{t('families.acceptModal.submitBtn', 'Accept & Enroll into Parish')}</span>
                 </button>
               </div>
 
@@ -3478,15 +3945,15 @@ export default function FamiliesPage() {
                   <span className="material-symbols-outlined text-[19px]">badge</span>
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-bold text-white tracking-tight">Official Family Sacred Card</h3>
-                  <p className="text-[11px] text-sky-200/80">Official Devotee Family Card • Printable Digital View</p>
+                  <h3 className="text-[15px] font-bold text-white tracking-tight">{t('families.cardModal.title', 'Official Family Sacred Card')}</h3>
+                  <p className="text-[11px] text-sky-200/80">{t('families.cardModal.subtitle', 'Official Devotee Family Card • Printable Digital View')}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsFamilyCardModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -3508,7 +3975,7 @@ export default function FamiliesPage() {
                   <div className="flex items-center justify-center gap-2 mb-1">
                     <GoldenLotusIcon className="w-6 h-5 text-[#0369A1]" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#0C4A6E]">
-                      Democratic Socialist Republic of Sri Lanka
+                      {t('common.sriLankaGov', 'Democratic Socialist Republic of Sri Lanka')}
                     </span>
                     <GoldenLotusIcon className="w-6 h-5 text-[#0369A1]" />
                   </div>
@@ -3516,7 +3983,7 @@ export default function FamiliesPage() {
                     {selectedFamilyForCard.templeName || currentTempleName}
                   </h4>
                   <p className="text-[10px] text-gray-600 font-mono mt-0.5">
-                    Registration No: <span className="font-bold text-[#0369A1]">{selectedFamilyForCard.templeCode || currentTempleCode}</span> • Department of Buddhist Affairs
+                    {t('families.cardModal.regNo', 'Registration No:')} <span className="font-bold text-[#0369A1]">{selectedFamilyForCard.templeCode || currentTempleCode}</span> • {t('common.deptBuddhistAffairs', 'Department of Buddhist Affairs')}
                   </p>
                 </div>
 
@@ -3534,14 +4001,14 @@ export default function FamiliesPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        {selectedFamilyForCard.alias || 'Parish Devotee'}
+                        {selectedFamilyForCard.alias || t('families.details.parishDevotee', 'Parish Devotee')}
                       </span>
                       {selectedFamilyForCard.status === 'Deactivated' ? (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800">Deactivated</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800">{t('common.deactivated', 'Deactivated')}</span>
                       ) : selectedFamilyForCard.status === 'Transferred' ? (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800">Transferred</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800">{t('common.transferred', 'Transferred')}</span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#DCFCE7] text-[#166534]">Active</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#DCFCE7] text-[#166534]">{t('common.active', 'Active')}</span>
                       )}
                     </div>
 
@@ -3550,10 +4017,10 @@ export default function FamiliesPage() {
                     </h3>
 
                     <div className="text-[11px] text-gray-700 mt-1 space-y-0.5 font-sans">
-                      <div className="truncate"><span className="text-gray-500 font-medium">Address:</span> {selectedFamilyForCard.address}</div>
-                      <div><span className="text-gray-500 font-medium">Ward:</span> <strong>{selectedFamilyForCard.village || 'Walasmulla'}</strong> ({selectedFamilyForCard.ward || 'Parish Area'})</div>
-                      <div><span className="text-gray-500 font-medium">Contact:</span> <span className="font-mono">{selectedFamilyForCard.phone}</span></div>
-                      <div><span className="text-gray-500 font-medium">Household:</span> <strong>{selectedFamilyForCard.members?.length || 1} Registered Members</strong></div>
+                      <div className="truncate"><span className="text-gray-500 font-medium">{t('families.cardModal.address', 'Address:')}</span> {selectedFamilyForCard.address}</div>
+                      <div><span className="text-gray-500 font-medium">{t('families.cardModal.ward', 'Ward:')}</span> <strong>{selectedFamilyForCard.village || currentTempleVillage}</strong> ({selectedFamilyForCard.ward ? getWardLabel(selectedFamilyForCard.ward) : t('families.cardModal.parishArea', 'Parish Area')})</div>
+                      <div><span className="text-gray-500 font-medium">{t('families.cardModal.contact', 'Contact:')}</span> <span className="font-mono">{selectedFamilyForCard.phone}</span></div>
+                      <div><span className="text-gray-500 font-medium">{t('families.cardModal.household', 'Household:')}</span> <strong>{t('families.cardModal.registeredMembersCount', { count: selectedFamilyForCard.members?.length || 1, defaultValue: `${selectedFamilyForCard.members?.length || 1} Registered Members` })}</strong></div>
                     </div>
                   </div>
                 </div>
@@ -3562,22 +4029,22 @@ export default function FamiliesPage() {
                 <div className="pt-3 border-t-2 border-[#0284C7]/40 flex items-end justify-between relative z-10">
                   <div className="flex items-center gap-2">
                     <div className="w-11 h-11 rounded-full border-2 border-red-700/80 bg-red-50 text-red-800 flex flex-col items-center justify-center text-[7.5px] font-bold uppercase leading-none shadow-xs">
-                      <span>SEAL</span>
-                      <span className="text-[9px] font-mono">2026</span>
-                      <span>VIHARA</span>
+                      <span>{t('common.seal', 'SEAL')}</span>
+                      <span className="text-[9px] font-mono">{currentSealYear}</span>
+                      <span>{t('common.vihara', 'VIHARA')}</span>
                     </div>
                     <div className="text-[9px] text-gray-500 leading-tight">
-                      <div>Issued: 28 Oct 2026</div>
-                      <div>Valid: Indefinite</div>
+                      <div>{t('common.issued', 'Issued')}: {currentIssueDateLabel}</div>
+                      <div>{t('common.validIndefinite', 'Valid: Indefinite')}</div>
                     </div>
                   </div>
 
                   <div className="text-center">
                     <div className="text-[12px] font-serif text-[#0C4A6E] italic leading-tight underline decoration-[#0284C7]">
-                      Ven. Dhammarakkhitha Thero
+                      {currentChiefIncumbent}
                     </div>
                     <div className="text-[8.5px] font-bold uppercase tracking-wider text-gray-500 mt-0.5">
-                      Chief Incumbent
+                      {t('common.chiefIncumbent', 'Chief Incumbent')}
                     </div>
                   </div>
                 </div>
@@ -3589,7 +4056,7 @@ export default function FamiliesPage() {
             <div className="p-4 px-6 border-t border-sky-100 bg-white flex items-center justify-between">
               <span className="text-[11px] text-sky-800 flex items-center gap-1 font-medium">
                 <span className="material-symbols-outlined text-[15px] text-[#0284C7]">verified</span>
-                Certified Household Sacred ID Card
+                {t('families.cardModal.footerNote', 'Certified Household Sacred ID Card')}
               </span>
               <div className="flex items-center gap-2.5">
                 <button
@@ -3597,7 +4064,7 @@ export default function FamiliesPage() {
                   onClick={() => setIsFamilyCardModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-900 border border-sky-200 cursor-pointer"
                 >
-                  Close
+                  {t('common.close', 'Close')}
                 </button>
                 <button
                   type="button"
@@ -3605,7 +4072,7 @@ export default function FamiliesPage() {
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-md shadow-sky-600/20 transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[17px] text-white">print</span>
-                  <span>Print Family Card</span>
+                  <span>{t('families.details.printCard', 'Print Family Card')}</span>
                 </button>
               </div>
             </div>
@@ -3628,15 +4095,15 @@ export default function FamiliesPage() {
                   <span className="material-symbols-outlined text-[19px]">description</span>
                 </div>
                 <div>
-                  <h3 className="font-serif text-[16px] font-bold text-white tracking-tight">Parish Transfer Clearance Certificate</h3>
-                  <p className="text-[11px] text-sky-100/90">Official Parish Clearance Certificate • Printable Document</p>
+                  <h3 className="font-serif text-[16px] font-bold text-white tracking-tight">{t('families.certModal.title', 'Parish Transfer Clearance Certificate')}</h3>
+                  <p className="text-[11px] text-sky-100/90">{t('families.certModal.subtitle', 'Official Parish Clearance Certificate • Printable Document')}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsClearanceCertModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -3662,7 +4129,7 @@ export default function FamiliesPage() {
                   <div className="flex items-center justify-center gap-2 mb-1.5">
                     <GoldenLotusIcon className="w-7 h-6 text-[#0369A1]" />
                     <span className="text-[11px] font-bold uppercase tracking-widest text-[#0C4A6E]">
-                      Democratic Socialist Republic of Sri Lanka • Department of Buddhist Affairs
+                      {t('common.sriLankaGov', 'Democratic Socialist Republic of Sri Lanka')} • {t('common.deptBuddhistAffairs', 'Department of Buddhist Affairs')}
                     </span>
                     <GoldenLotusIcon className="w-7 h-6 text-[#0369A1]" />
                   </div>
@@ -3673,41 +4140,54 @@ export default function FamiliesPage() {
                     {selectedTransferCert.family.templeName || currentTempleName}
                   </h3>
                   <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-gray-600 font-mono mt-1">
-                    <span>Sasanarakshaka Code: <strong>{selectedTransferCert.family.templeCode || currentTempleCode}</strong></span>
+                    <span>{t('families.certModal.sasanarakshakaCode', 'Sasanarakshaka Code:')} <strong>{selectedTransferCert.family.templeCode || currentTempleCode}</strong></span>
                     <span>•</span>
-                    <span>Ref No: <strong>{selectedTransferCert.transferInfo?.certificateNumber || 'CERT-TR-2026-0482'}</strong></span>
+                    <span>{t('families.certModal.refNo', 'Ref No:')} <strong>{selectedTransferCert.transferInfo?.certificateNumber || `CERT-TR-${currentSealYear}-0482`}</strong></span>
                     <span>•</span>
-                    <span>Date: <strong>{selectedTransferCert.transferInfo?.effectiveDate || new Date().toISOString().split('T')[0]}</strong></span>
+                    <span>{t('families.certModal.date', 'Date:')} <strong>{selectedTransferCert.transferInfo?.effectiveDate || new Date().toISOString().split('T')[0]}</strong></span>
                   </div>
                 </div>
 
                 {/* Certificate Title */}
                 <div className="py-4 text-center relative z-10">
                   <span className="inline-block px-4 py-1 rounded-full text-[12px] font-bold uppercase tracking-wider bg-[#0C4A6E] text-[#FFE885] border border-[#0284C7] shadow-xs">
-                    Official Parish Clearance Certificate
+                    {t('families.certModal.badge', 'Official Parish Clearance Certificate')}
                   </span>
                   <div className="text-[11px] font-serif text-[#0C4A6E] mt-1 font-semibold uppercase tracking-wider">
-                    Official Parish Clearance &amp; Inter-Temple Transfer Certificate
+                    {t('families.certModal.subBadge', 'Official Parish Clearance & Inter-Temple Transfer Certificate')}
                   </div>
                 </div>
 
                 {/* Devotee Transfer Narrative */}
                 <div className="text-[12.5px] leading-relaxed text-gray-800 space-y-3 relative z-10 bg-white/60 p-4 rounded-xl border border-[#0284C7]/30">
                   <p>
-                    This is to formally certify that devotee household head <strong>{selectedTransferCert.family.name || `${selectedTransferCert.family.firstName || ''} ${selectedTransferCert.family.lastName || ''}`}</strong>, bearing Parish Identity Code <strong>{selectedTransferCert.family.id}</strong> and residing at <em>{selectedTransferCert.family.address}, {selectedTransferCert.family.village}</em>, has held active and honorable fellowship in the Dayaka congregation of this Viharaya.
+                    {t('families.certModal.body1', {
+                      name: selectedTransferCert.family.name || `${selectedTransferCert.family.firstName || ''} ${selectedTransferCert.family.lastName || ''}`,
+                      id: selectedTransferCert.family.id,
+                      address: selectedTransferCert.family.address,
+                      village: selectedTransferCert.family.village,
+                      defaultValue: `This is to formally certify that devotee household head ${selectedTransferCert.family.name || `${selectedTransferCert.family.firstName || ''} ${selectedTransferCert.family.lastName || ''}`}, bearing Parish Identity Code ${selectedTransferCert.family.id} and residing at ${selectedTransferCert.family.address}, ${selectedTransferCert.family.village}, has held active and honorable fellowship in the Dayaka congregation of this Viharaya.`,
+                    })}
                   </p>
                   <p>
-                    Pursuant to their relocation under reason: <span className="underline decoration-[#0284C7] font-semibold">{selectedTransferCert.transferInfo?.transferReason || 'Permanent Residence Relocation'}</span>, all parish dues, Dana alms contributions, and ecclesiastical commitments have been satisfactorily reconciled.
+                    {t('families.certModal.body2', {
+                      reason: getTransferReasonLabel(selectedTransferCert.transferInfo?.transferReason),
+                      defaultValue: `Pursuant to their relocation under reason: ${selectedTransferCert.transferInfo?.transferReason || 'Permanent Residence Relocation'}, all parish dues, Dana alms contributions, and ecclesiastical commitments have been satisfactorily reconciled.`,
+                    })}
                   </p>
 
                   {/* Receiving Temple Info */}
                   <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11.5px] text-emerald-950">
                     <div className="font-bold text-[#0C4A6E] uppercase tracking-wide text-[10px] mb-0.5">
-                      Designated Receiving Parish:
+                      {t('families.certModal.receivingParish', 'Designated Receiving Parish:')}
                     </div>
-                    <div><strong>{selectedTransferCert.transferInfo?.destinationTemple || 'Bodhirukkaramaya - Walasmulla'}</strong></div>
+                    <div><strong>{selectedTransferCert.transferInfo?.destinationTemple || t('families.details.affiliatedTemple', 'Affiliated Temple')}</strong></div>
                     <div className="text-gray-600 mt-0.5 font-mono">
-                      District: {selectedTransferCert.transferInfo?.destinationDistrict || 'Hambantota'} • Temple Code: {selectedTransferCert.transferInfo?.destinationTempleCode || 'TPL-2024-0198'}
+                      {t('families.certModal.districtCode', {
+                        district: selectedTransferCert.transferInfo?.destinationDistrict || '-',
+                        code: selectedTransferCert.transferInfo?.destinationTempleCode || '-',
+                        defaultValue: `District: ${selectedTransferCert.transferInfo?.destinationDistrict || '-'} • Temple Code: ${selectedTransferCert.transferInfo?.destinationTempleCode || '-'}`,
+                      })}
                     </div>
                   </div>
 
@@ -3715,7 +4195,7 @@ export default function FamiliesPage() {
                   <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-center italic font-serif text-[#0C4A6E] text-[12px]">
                     "Bhavatu Sabba Mangalam Rakkhantu Sabba Devatha - Sabba Buddhanubhavena Sada Sotthi Bhavantu Te"<br />
                     <span className="text-[10.5px] not-italic text-sky-700 font-sans mt-0.5 block">
-                      May all triple gem blessings be upon this devotee household in their continued service to the Buddha Sasana.
+                      {t('families.certModal.blessingSub', 'May all triple gem blessings be upon this devotee household in their continued service to the Buddha Sasana.')}
                     </span>
                   </div>
                 </div>
@@ -3724,28 +4204,28 @@ export default function FamiliesPage() {
                 <div className="pt-6 mt-4 border-t-2 border-[#0284C7]/50 grid grid-cols-3 items-end gap-3 relative z-10 text-center">
                   <div>
                     <div className="text-[12px] font-serif text-[#0C4A6E] italic underline decoration-[#0284C7]">
-                      {selectedTransferCert.transferInfo?.authorizedBy || 'Ven. Dhammarakkhitha Thero'}
+                      {selectedTransferCert.transferInfo?.authorizedBy || currentChiefIncumbent}
                     </div>
                     <div className="text-[9px] font-bold uppercase tracking-wider text-gray-600 mt-1">
-                      Chief Incumbent
+                      {t('common.chiefIncumbent', 'Chief Incumbent')}
                     </div>
                   </div>
 
                   <div className="flex flex-col items-center justify-center">
                     <div className="w-14 h-14 rounded-full border-2 border-red-700/80 bg-red-50 text-red-800 flex flex-col items-center justify-center text-[8px] font-bold uppercase leading-none shadow-xs">
-                      <span>OFFICIAL</span>
-                      <span className="text-[10px] font-mono">SEAL</span>
-                      <span>2026</span>
+                      <span>{t('common.official', 'OFFICIAL')}</span>
+                      <span className="text-[10px] font-mono">{t('common.seal', 'SEAL')}</span>
+                      <span>{currentSealYear}</span>
                     </div>
-                    <span className="text-[8.5px] text-gray-400 mt-1 font-mono">Ecclesiastical Stamp</span>
+                    <span className="text-[8.5px] text-gray-400 mt-1 font-mono">{t('families.certModal.ecclesiasticalStamp', 'Ecclesiastical Stamp')}</span>
                   </div>
 
                   <div>
                     <div className="text-[12px] font-serif text-[#0C4A6E] italic underline decoration-[#0284C7]">
-                      K. M. Wijesinghe
+                      {currentSecretaryName}
                     </div>
                     <div className="text-[9px] font-bold uppercase tracking-wider text-gray-600 mt-1">
-                      Secretary, Dayaka Sabhawa
+                      {t('families.certModal.secretaryTitle', 'Secretary, Dayaka Sabhawa')}
                     </div>
                   </div>
                 </div>
@@ -3757,7 +4237,7 @@ export default function FamiliesPage() {
             <div className="p-4 px-6 border-t border-sky-100 bg-white flex items-center justify-between">
               <span className="text-[11px] text-sky-800 flex items-center gap-1 font-medium">
                 <span className="material-symbols-outlined text-[15px] text-[#0284C7]">verified</span>
-                Ecclesiastical Clearance Certificate Verified
+                {t('families.certModal.footerVerified', 'Ecclesiastical Clearance Certificate Verified')}
               </span>
               <div className="flex items-center gap-2.5">
                 <button
@@ -3765,7 +4245,7 @@ export default function FamiliesPage() {
                   onClick={() => setIsClearanceCertModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-900 border border-sky-200 cursor-pointer"
                 >
-                  Close
+                  {t('common.close', 'Close')}
                 </button>
                 <button
                   type="button"
@@ -3773,7 +4253,7 @@ export default function FamiliesPage() {
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-md shadow-sky-600/20 transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[17px] text-white">print</span>
-                  <span>Print Certificate</span>
+                  <span>{t('families.certModal.printBtn', 'Print Certificate')}</span>
                 </button>
               </div>
             </div>
@@ -3797,10 +4277,10 @@ export default function FamiliesPage() {
                 </div>
                 <div>
                   <h3 className="font-serif text-[16px] font-bold text-white tracking-tight">
-                    {isSi ? 'නිල දායක ලියාපදිංචි QR පත්‍රිකාව' : 'Official Dayaka Registration QR Flyer'}
+                    {t('families.flyer.title', 'Official Dayaka Registration QR Flyer')}
                   </h3>
                   <p className="text-[11px] text-sky-100/90">
-                    {isSi ? 'පොදු දායක නිවේදනය • මුද්‍රණය කළ හැකි ආකෘතිය' : 'Public Devotee Notice • High-Resolution Printable Format'}
+                    {t('families.flyer.subtitle', 'Public Devotee Notice • High-Resolution Printable Format')}
                   </p>
                 </div>
               </div>
@@ -3808,7 +4288,7 @@ export default function FamiliesPage() {
                 type="button"
                 onClick={() => setIsFlyerModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title={isSi ? 'වසන්න' : 'Close'}
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -3842,22 +4322,20 @@ export default function FamiliesPage() {
                     {currentTempleName}
                   </h2>
                   <p className="text-[10px] text-sky-700 font-mono mt-1">
-                    {isSi ? 'බෞද්ධ කටයුතු දෙපාර්තමේන්තු කේතය:' : 'Department of Buddhist Affairs Code:'} <strong className="font-bold text-[#0C4A6E]">{currentTempleCode}</strong>
+                    {t('families.flyer.dbaCode', 'Department of Buddhist Affairs Code:')} <strong className="font-bold text-[#0C4A6E]">{currentTempleCode}</strong>
                   </p>
                 </div>
 
                 {/* Main Flyer Title */}
                 <div className="py-4 text-center relative z-10">
                   <span className="inline-block px-4 py-1 rounded-full text-[12px] font-bold uppercase tracking-wider bg-[#0C4A6E] text-white border border-[#0284C7] shadow-xs">
-                    {isSi ? 'නිල දායක ලියාපදිංචි නිවේදනය' : 'Official Dayaka Registration Notice'}
+                    {t('families.flyer.noticeBadge', 'Official Dayaka Registration Notice')}
                   </span>
                   <h3 className="text-[15px] sm:text-[17px] font-bold text-[#0C4A6E] font-serif mt-2 leading-snug">
-                    {isSi ? 'පින්වත් දායක පවුල් ලියාපදිංචි කිරීමේ නිවේදනය' : 'Devotee Household Registration Notice'}
+                    {t('families.flyer.noticeHeading', 'Devotee Household Registration Notice')}
                   </h3>
                   <p className="text-[11.5px] text-sky-800 mt-1 max-w-sm mx-auto leading-relaxed">
-                    {isSi
-                      ? 'විහාරස්ථානයේ දායක සභාවේ නිල ලේඛනයට ඔබගේ පවුලේ තොරතුරු පහසුවෙන් ඇතුළත් කිරීමට පහත QR කේතය Scan කරන්න.'
-                      : 'Scan the QR code below with your mobile phone camera to register your household in the official Dayaka registry.'}
+                    {t('families.flyer.noticeDesc', 'Scan the QR code below with your mobile phone camera to register your household in the official Dayaka registry.')}
                   </p>
                 </div>
 
@@ -3873,12 +4351,12 @@ export default function FamiliesPage() {
                         />
                       ) : (
                         <div className="animate-pulse bg-sky-100 w-full h-full rounded flex items-center justify-center text-sky-600 text-xs">
-                          Generating QR...
+                          {t('families.flyer.generatingQr', 'Generating QR...')}
                         </div>
                       )}
                     </div>
                     <span className="mt-2 text-[11px] font-mono font-bold text-[#0C4A6E] tracking-wider">
-                      {isSi ? 'ජංගම දුරකථනයෙන් SCAN කරන්න' : 'SCAN ME WITH PHONE CAMERA'}
+                      {t('families.flyer.scanMe', 'SCAN ME WITH PHONE CAMERA')}
                     </span>
                     <span className="text-[9.5px] text-sky-700 font-semibold font-mono max-w-xs truncate mt-0.5">
                       {secureQrUrl.replace(/^https?:\/\//, '').split('?')[0]}
@@ -3890,18 +4368,18 @@ export default function FamiliesPage() {
                 <div className="grid grid-cols-3 gap-2 my-3 relative z-10 text-center">
                   <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-100">
                     <div className="w-6 h-6 mx-auto rounded-full bg-[#0284C7] text-white font-bold text-[11px] flex items-center justify-center mb-1">1</div>
-                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{isSi ? 'QR එක Scan කරන්න' : 'Scan QR'}</div>
-                    <div className="text-[9px] text-gray-600">{isSi ? 'දුරකථන කැමරාවෙන්' : 'Use any phone camera'}</div>
+                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{t('families.flyer.step1Title', 'Scan QR')}</div>
+                    <div className="text-[9px] text-gray-600">{t('families.flyer.step1Desc', 'Use any phone camera')}</div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-100">
                     <div className="w-6 h-6 mx-auto rounded-full bg-[#0284C7] text-white font-bold text-[11px] flex items-center justify-center mb-1">2</div>
-                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{isSi ? 'තොරතුරු පුරවන්න' : 'Fill Details'}</div>
-                    <div className="text-[9px] text-gray-600">{isSi ? 'සාමාජික නම් සහ විස්තර' : 'Enter family members'}</div>
+                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{t('families.flyer.step2Title', 'Fill Details')}</div>
+                    <div className="text-[9px] text-gray-600">{t('families.flyer.step2Desc', 'Enter family members')}</div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-100">
                     <div className="w-6 h-6 mx-auto rounded-full bg-[#0284C7] text-white font-bold text-[11px] flex items-center justify-center mb-1">3</div>
-                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{isSi ? 'පවුල් අංකය ගන්න' : 'Get Family ID'}</div>
-                    <div className="text-[9px] text-gray-600">{isSi ? 'ක්ෂණික ලියාපදිංචිය' : 'Instant confirmation'}</div>
+                    <div className="text-[10.5px] font-bold text-[#0C4A6E]">{t('families.flyer.step3Title', 'Get Family ID')}</div>
+                    <div className="text-[9px] text-gray-600">{t('families.flyer.step3Desc', 'Instant confirmation')}</div>
                   </div>
                 </div>
 
@@ -3912,7 +4390,7 @@ export default function FamiliesPage() {
             <div className="p-4 px-6 border-t border-sky-100 bg-white flex items-center justify-between flex-wrap gap-2">
               <span className="text-[11px] text-sky-800 flex items-center gap-1 font-medium">
                 <span className="material-symbols-outlined text-[15px] text-[#0284C7]">verified</span>
-                {isSi ? 'මුද්‍රණය කළ හැකි නිල දැන්වීම් පත්‍රිකාව' : 'High-Resolution Printable Notice'}
+                {t('families.flyer.footerNote', 'High-Resolution Printable Notice')}
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
@@ -3920,7 +4398,7 @@ export default function FamiliesPage() {
                   onClick={() => setIsFlyerModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-900 border border-sky-200 cursor-pointer"
                 >
-                  {isSi ? 'වසන්න' : 'Close'}
+                  {t('common.close', 'Close')}
                 </button>
                 <button
                   type="button"
@@ -3934,10 +4412,10 @@ export default function FamiliesPage() {
                     });
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-bold text-[#0C4A6E] bg-sky-100 hover:bg-sky-200 border border-sky-300 transition-all cursor-pointer shadow-2xs"
-                  title={isSi ? 'සම්පූර්ණ පත්‍රිකාව පින්තූරයක් (PNG) ලෙස බාගත කරන්න' : 'Download Complete Flyer as Image (PNG)'}
+                  title={t('families.flyer.downloadTitle', 'Download Complete Flyer as Image (PNG)')}
                 >
                   <span className="material-symbols-outlined text-[16px] text-[#0284C7]">download</span>
-                  <span>{isSi ? 'පත්‍රිකාව බාගත කරන්න (PNG)' : 'Download Flyer (PNG)'}</span>
+                  <span>{t('families.flyer.downloadPng', 'Download Flyer (PNG)')}</span>
                 </button>
                 <button
                   type="button"
@@ -3945,7 +4423,7 @@ export default function FamiliesPage() {
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-md shadow-sky-600/20 transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[17px] text-white">print</span>
-                  <span>{isSi ? 'පත්‍රිකාව මුද්‍රණය' : 'Print Flyer'}</span>
+                  <span>{t('families.qr.printFlyer', 'Print Flyer')}</span>
                 </button>
               </div>
             </div>
@@ -3980,8 +4458,8 @@ export default function FamiliesPage() {
                   <span className="material-symbols-outlined text-[18px]">tune</span>
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-bold text-white tracking-tight">Filter Devotee Registry</h3>
-                  <p className="text-[11px] text-sky-100/80">Quick Search &amp; Filter Drawer</p>
+                  <h3 className="text-[15px] font-bold text-white tracking-tight">{t('families.mobileFilter.title', 'Filter Devotee Registry')}</h3>
+                  <p className="text-[11px] text-sky-100/80">{t('families.mobileFilter.subtitle', 'Quick Search & Filter Drawer')}</p>
                 </div>
               </div>
 
@@ -3995,13 +4473,13 @@ export default function FamiliesPage() {
                   }}
                   className="text-[11px] font-semibold text-[#FFE885] hover:underline px-2 py-1 rounded bg-white/10"
                 >
-                  Reset
+                  {t('common.reset', 'Reset')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsMobileFilterDrawerOpen(false)}
                   className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
-                  title="Close"
+                  title={t('common.close', 'Close')}
                 >
                   <span className="material-symbols-outlined text-[16px]">close</span>
                 </button>
@@ -4014,7 +4492,7 @@ export default function FamiliesPage() {
               {/* 1. Quick Keyword Search */}
               <div>
                 <label className="text-[10.5px] font-bold uppercase tracking-wider text-gray-600 block mb-1">
-                  Keyword Search
+                  {t('families.mobileFilter.keywordSearch', 'Keyword Search')}
                 </label>
                 <div className="relative">
                   <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[17px] text-gray-400">search</span>
@@ -4022,7 +4500,7 @@ export default function FamiliesPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Devotee name, phone, village, ID..."
+                    placeholder={t('families.mobileFilter.keywordPlaceholder', 'Devotee name, phone, village, ID...')}
                     className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white border border-gray-300 text-gray-900 focus:outline-none focus:border-[#0C4A6E]"
                   />
                   {searchQuery && (
@@ -4040,14 +4518,14 @@ export default function FamiliesPage() {
               {/* 2. Status Filter Chips */}
               <div>
                 <label className="text-[10.5px] font-bold uppercase tracking-wider text-gray-600 block mb-1">
-                  Household Status
+                  {t('families.mobileFilter.householdStatus', 'Household Status')}
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[
-                    { id: 'all', label: 'All Statuses', icon: 'list_alt' },
-                    { id: 'Active', label: 'Active Only', icon: 'check_circle' },
-                    { id: 'Transferred', label: 'Transferred', icon: 'swap_horiz' },
-                    { id: 'Deactivated', label: 'Deactivated', icon: 'person_off' }
+                    { id: 'all', label: t('families.mobileFilter.allStatuses', 'All Statuses'), icon: 'list_alt' },
+                    { id: 'Active', label: t('families.filter.active', 'Active Only'), icon: 'check_circle' },
+                    { id: 'Transferred', label: t('common.transferred', 'Transferred'), icon: 'swap_horiz' },
+                    { id: 'Deactivated', label: t('common.deactivated', 'Deactivated'), icon: 'person_off' }
                   ].map((st) => (
                     <button
                       key={st.id}
@@ -4068,15 +4546,15 @@ export default function FamiliesPage() {
               {/* 3. Parish Ward / Village Filter Chips */}
               <div>
                 <label className="text-[10.5px] font-bold uppercase tracking-wider text-gray-600 block mb-1">
-                  Parish Village / Ward
+                  {t('families.mobileFilter.parishVillage', 'Parish Village / Ward')}
                 </label>
                 <div className="flex flex-col gap-1.5">
                   {[
-                    { id: 'all', label: 'All Wards / Villages' },
-                    { id: 'temple-road', label: 'Temple Road' },
-                    { id: 'north-ward', label: 'North Ward' },
-                    { id: 'pahala-gama', label: 'Pahala Gama' },
-                    { id: 'meda-gama', label: 'Meda Gama' }
+                    { id: 'all', label: t('families.filter.allWardsVillages', 'All Wards / Villages') },
+                    { id: 'temple-road', label: t('families.ward.templeRoad', 'Temple Road') },
+                    { id: 'north-ward', label: t('families.ward.northWard', 'North Ward') },
+                    { id: 'pahala-gama', label: t('families.ward.pahalaGama', 'Pahala Gama') },
+                    { id: 'meda-gama', label: t('families.ward.medaGama', 'Meda Gama') }
                   ].map((w) => (
                     <button
                       key={w.id}
@@ -4100,7 +4578,7 @@ export default function FamiliesPage() {
               <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] text-[#92400E] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[15px]">visibility</span>
-                  <span>Matching households:</span>
+                  <span>{t('families.mobileFilter.matching', 'Matching households:')}</span>
                 </span>
                 <strong className="text-[12.5px] font-mono">{filteredFamilies.length}</strong>
               </div>
@@ -4114,7 +4592,7 @@ export default function FamiliesPage() {
                 onClick={() => setIsMobileFilterDrawerOpen(false)}
                 className="px-3.5 py-2 rounded-xl text-[11.5px] font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 cursor-pointer"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -4122,7 +4600,7 @@ export default function FamiliesPage() {
                 className="flex-1 py-2 px-3.5 rounded-xl text-[11.5px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[15px] text-[#FFE885]">check</span>
-                <span>Apply &amp; View ({filteredFamilies.length})</span>
+                <span>{t('families.mobileFilter.applyView', { count: filteredFamilies.length, defaultValue: `Apply & View (${filteredFamilies.length})` })}</span>
               </button>
             </div>
 
@@ -4135,7 +4613,7 @@ export default function FamiliesPage() {
         type="button"
         onClick={() => setIsMobileFilterDrawerOpen(true)}
         className="md:hidden fixed bottom-5 right-5 z-40 w-11 h-11 rounded-full bg-[#0C4A6E] text-white shadow-lg border-2 border-[#0284C7] flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
-        title="Open Quick Search &amp; Filters"
+        title={t('families.mobileFilter.fabTitle', 'Open Quick Search & Filters')}
       >
         <span className="material-symbols-outlined text-[20px] text-[#FFE885]">tune</span>
         {(wardFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (

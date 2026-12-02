@@ -88,6 +88,31 @@ export interface DuplicateCheckResult {
     message?: string;
 }
 
+export interface ApiIncomingTransferRecord {
+  id: string;
+  familyId?: string;
+  name: string;
+  firstName: string;
+  lastName: string;
+  nic: string;
+  email: string;
+  phone: string;
+  originTempleName: string;
+  originTempleCode: string;
+  dispatchedBy: string;
+  dispatchedDate: string;
+  certificateNumber: string;
+  transferReason: string;
+  clergyRemarks?: string;
+  newAddress: string;
+  newVillage: string;
+  district: string;
+  postalCode: string;
+  ward: string;
+  danaSeniority: string;
+  members: Array<{ id?: string; name: string; role: string; age: number; gender: 'Male' | 'Female' }>;
+}
+
 // Generic Fetch Wrapper
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
@@ -183,6 +208,36 @@ export const familiesApi = {
         );
     },
 
+    getIncomingTransfers: (params?: { templeCode?: string; templeName?: string; templeId?: string }) => {
+        const searchParams = new URLSearchParams();
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        return request<{ success: boolean; count: number; data: ApiIncomingTransferRecord[] }>(
+            `/families/incoming-transfers?${searchParams.toString()}`
+        );
+    },
+
+    acceptIncomingTransfer: (transferId: string, data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiFamilyRecord }>(
+            `/families/incoming-transfers/${encodeURIComponent(transferId)}/accept`,
+            {
+                method: 'POST',
+                body: JSON.stringify(data),
+            }
+        );
+    },
+
+    rejectIncomingTransfer: (transferId: string, data: Record<string, unknown> = {}) => {
+        return request<{ success: boolean; message: string }>(
+            `/families/incoming-transfers/${encodeURIComponent(transferId)}/reject`,
+            {
+                method: 'POST',
+                body: JSON.stringify(data),
+            }
+        );
+    },
+
     delete: (id: string) => {
         return request<{ success: boolean; message: string }>(`/families/${encodeURIComponent(id)}`, {
             method: 'DELETE',
@@ -270,3 +325,204 @@ export const auditApi = {
         }>(`/audit-logs?${searchParams.toString()}`);
     },
 };
+
+// ==========================================
+// REGISTERED TEMPLES API (Transfer Destination Lookup)
+// ==========================================
+export interface ApiTempleSummary {
+    id: string;
+    registrationId?: string | null;
+    name: string;
+    type?: string | null;
+    status: string;
+    village?: string | null;
+    district?: string | null;
+}
+
+export interface ApiTempleDetail extends ApiTempleSummary {
+    address?: string | null;
+    chiefIncumbent?: string | null;
+    postalCode?: string | null;
+    committee?: Array<{ role: string; name: string; phone?: string | null }>;
+}
+
+interface TempleRecordsListResponse {
+    success: boolean;
+    count: number;
+    total: number;
+    page: number;
+    limit: number;
+    pages: number;
+    temples: ApiTempleSummary[];
+}
+
+export const templesApi = {
+    /** Fetches all Active registered temples from /api/temple-records (handling backend pagination). */
+    getActiveList: async (): Promise<ApiTempleSummary[]> => {
+        const firstPage = await request<TempleRecordsListResponse>('/temple-records?status=Active&limit=50&page=1');
+        const allTemples = [...(firstPage.temples || [])];
+        const totalPages = Math.max(firstPage.pages || 1, 1);
+
+        if (totalPages > 1) {
+            const restPromises: Promise<TempleRecordsListResponse>[] = [];
+            for (let page = 2; page <= totalPages; page++) {
+                restPromises.push(request<TempleRecordsListResponse>(`/temple-records?status=Active&limit=50&page=${page}`));
+            }
+            const restPages = await Promise.all(restPromises);
+            for (const res of restPages) {
+                if (res.temples?.length) {
+                    allTemples.push(...res.temples);
+                }
+            }
+        }
+
+        return allTemples;
+    },
+
+    /** Fetches a single temple record with chiefIncumbent and committee details. */
+    getById: (id: string) => {
+        return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`);
+    },
+
+    /** Fetches temples owned by the currently authenticated temple-admin user. */
+    getMyTemples: async (): Promise<ApiTempleSummary[]> => {
+        if (!authToken()) return [];
+        const firstPage = await request<TempleRecordsListResponse>('/temple-records/mine?limit=50&page=1');
+        return firstPage.temples || [];
+    },
+};
+
+export interface ScopedTempleInfo {
+    id: string;
+    registrationId?: string | null;
+    name: string;
+    status?: string;
+    address?: string | null;
+    village?: string | null;
+    district?: string | null;
+    postalCode?: string | null;
+    chiefIncumbent?: string | null;
+    committee?: Array<{ role: string; name: string; phone?: string | null }>;
+}
+
+/**
+ * Checks whether the frontend seed-based `useActiveTemple()` hook fell back to an unrelated
+ * seeded temple because the signed-in user's DB temple is missing from the local seed array.
+ */
+export function isHookTempleMismatched(
+    authUser: { role?: string; templeName?: string | null } | null | undefined,
+    hookTemple: { name?: string | null } | null | undefined
+): boolean {
+    if (!authUser || authUser.role === 'superAdmin') return false;
+    const expectedName = (authUser.templeName || '').trim().toLowerCase();
+    if (!expectedName || expectedName === 'temple not set') return false;
+    const hookName = (hookTemple?.name || '').trim().toLowerCase();
+    return Boolean(hookName && hookName !== expectedName);
+}
+
+/**
+ * Resolves the authoritative temple for the signed-in user from the PostgreSQL backend API
+ * (`/api/temple-records/mine` or `/api/temple-records`), preventing fallback to unrelated
+ * hardcoded demo temples while still respecting multi-temple switching when owned.
+ */
+export async function resolveScopedTempleForUser(
+    authUser: { role?: string; templeName?: string | null } | null | undefined,
+    hookTemple: ScopedTempleInfo | null | undefined,
+    explicitTempleCode?: string | null
+): Promise<ScopedTempleInfo | null> {
+    const cleanExplicitCode = (explicitTempleCode || '').trim();
+
+    const loadDetail = async (summary: ApiTempleSummary): Promise<ScopedTempleInfo> => {
+        try {
+            const detailRes = await templesApi.getById(summary.id);
+            if (detailRes.temple) return detailRes.temple;
+        } catch {
+            // Fall back to summary row
+        }
+        return summary;
+    };
+
+    if (cleanExplicitCode) {
+        try {
+            const activeTemples = await templesApi.getActiveList();
+            const codeMatch = activeTemples.find(
+                (item) =>
+                    (item.registrationId || '').trim().toLowerCase() === cleanExplicitCode.toLowerCase() ||
+                    (item.id || '').trim().toLowerCase() === cleanExplicitCode.toLowerCase()
+            );
+            if (codeMatch) return await loadDetail(codeMatch);
+        } catch {
+            // Fall back to public QR endpoint
+        }
+        try {
+            const qrInfo = await familiesApi.getTempleQr(cleanExplicitCode);
+            if (qrInfo?.templeName) {
+                return {
+                    id: '',
+                    registrationId: qrInfo.templeCode || cleanExplicitCode,
+                    name: qrInfo.templeName,
+                };
+            }
+        } catch {
+            // Preserve explicit code fallback below
+        }
+        return {
+            id: '',
+            registrationId: cleanExplicitCode,
+            name: cleanExplicitCode,
+        };
+    }
+
+    if (!authUser || authUser.role === 'superAdmin') {
+        return hookTemple ?? null;
+    }
+
+    const matchesTemple = (
+        candidate: { id?: string | null; registrationId?: string | null; name?: string | null },
+        target: { id?: string | null; registrationId?: string | null; name?: string | null } | null | undefined
+    ) => {
+        if (!target) return false;
+        const cId = (candidate.id || '').trim().toLowerCase();
+        const tId = (target.id || '').trim().toLowerCase();
+        const cCode = (candidate.registrationId || '').trim().toLowerCase();
+        const tCode = (target.registrationId || '').trim().toLowerCase();
+        const cName = (candidate.name || '').trim().toLowerCase();
+        const tName = (target.name || '').trim().toLowerCase();
+        return Boolean((cId && tId && cId === tId) || (cCode && tCode && cCode === tCode) || (cName && tName && cName === tName));
+    };
+
+    try {
+        const myTemples = await templesApi.getMyTemples();
+        if (myTemples.length > 0) {
+            const chosen =
+                myTemples.find((item) => matchesTemple(item, hookTemple)) ||
+                myTemples.find((item) => item.status === 'Active') ||
+                myTemples[0];
+            return await loadDetail(chosen);
+        }
+
+        const expectedName = (authUser.templeName || '').trim().toLowerCase();
+        if (expectedName && expectedName !== 'temple not set') {
+            const activeTemples = await templesApi.getActiveList();
+            const matched = activeTemples.find((item) => (item.name || '').trim().toLowerCase() === expectedName);
+            if (matched) return await loadDetail(matched);
+            return {
+                id: '',
+                registrationId: '',
+                name: authUser.templeName!.trim(),
+            };
+        }
+    } catch {
+        // Offline / API error fallback below
+    }
+
+    if (isHookTempleMismatched(authUser, hookTemple) && authUser.templeName) {
+        return {
+            id: '',
+            registrationId: '',
+            name: authUser.templeName.trim(),
+        };
+    }
+
+    return hookTemple ?? null;
+}
