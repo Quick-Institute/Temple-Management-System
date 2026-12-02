@@ -8,6 +8,9 @@ import {
   updateFamily,
   updateFamilyStatus,
   transferFamily,
+  getIncomingTransfers,
+  acceptIncomingTransfer,
+  rejectIncomingTransfer,
   deleteFamily,
   getTempleQr,
 } from "../controllers/family.controller.js";
@@ -32,6 +35,11 @@ router.get("/check-duplicate", checkDuplicate);
 
 // QR Onboarding flyer data (FR-33)
 router.get("/temple-qr/:code", getTempleQr);
+
+// Incoming inter-temple transfer queue (must be before /:id)
+router.get("/incoming-transfers", getIncomingTransfers);
+router.post("/incoming-transfers/:transferId/accept", acceptIncomingTransfer);
+router.post("/incoming-transfers/:transferId/reject", rejectIncomingTransfer);
 
 // Family CRUD & Operations
 router.get("/", getFamilies);

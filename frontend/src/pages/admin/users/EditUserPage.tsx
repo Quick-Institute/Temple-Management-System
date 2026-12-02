@@ -5,7 +5,13 @@ import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
 import TempleFooterWave from '../../../components/TempleFooterWave.tsx';
 import { INITIAL_ROSTER } from '../../../data/seed';
-import { usersApi } from '../../../services/api.ts';
+import {
+  usersApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import { recordAuditAction as recordAuditActionService, type AuditTrailRecord } from '../../../services/auditLogger';
 import {
@@ -82,14 +88,35 @@ function recordAuditAction(targetName: string, idVal: string, action: AuditTrail
 export default function EditUserPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { temple } = useActiveTemple();
+  const { user } = useAuth();
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () =>
+      scopedTemple ??
+      (mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple),
+    [scopedTemple, mismatchedHook, user, hookTemple]
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple).then((resolved) => {
+      if (isMounted && resolved) setScopedTemple(resolved);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple]);
   const { id: routeId } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
   const targetId = routeId || searchParams.get('id') || '2';
 
   const initialRecord = useMemo(() => loadUserRecord(targetId), [targetId]);
-  const loading = false;
-  const userNotFound = !initialRecord;
+  const [loading, setLoading] = useState(() => !initialRecord);
+  const [userNotFound, setUserNotFound] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notificationMsg, setNotificationMsg] = useState<{ type: 'success' | 'warning' | 'error'; title: string; desc: string } | null>(null);
@@ -146,46 +173,46 @@ export default function EditUserPage() {
     const errs: Record<string, string> = {};
 
     if (!formData.firstName?.trim()) {
-      errs.firstName = 'First Name is required';
+      errs.firstName = t('form.err.firstNameReq');
     }
     if (!formData.lastName?.trim()) {
-      errs.lastName = 'Last Name / Family Name is required';
+      errs.lastName = t('form.err.lastNameFamilyReq');
     }
     if (!formData.email?.trim()) {
-      errs.email = 'Official Email Address is required';
+      errs.email = t('form.err.officialEmailReq');
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-      errs.email = 'Please enter a valid email address (e.g. official@temple.lk)';
+      errs.email = t('form.err.emailInvalid');
     }
     if (formData.phone?.trim()) {
       if (!isValidSriLankanPhone(formData.phone)) {
-        errs.phone = 'Please enter a valid 10-digit Sri Lankan phone number (e.g. 071-2345678)';
+        errs.phone = t('form.err.phoneInvalid');
       }
     }
     if (formData.nic?.trim()) {
       const nicCheck = getNicValidation(formData.nic);
       if (!nicCheck.isValid) {
-        errs.nic = nicCheck.message || 'Invalid Sri Lankan National ID (NIC)';
+        errs.nic = nicCheck.message || t('form.err.nicInvalid');
       }
     }
     if (formData.resetPassword) {
       if (!formData.newPassword) {
-        errs.newPassword = 'New password is required';
+        errs.newPassword = t('form.err.newPasswordReq');
       } else if (formData.newPassword.length < 6) {
-        errs.newPassword = 'Password must be at least 6 characters';
+        errs.newPassword = t('form.err.passwordMin');
       }
       if (!formData.confirmPassword) {
-        errs.confirmPassword = 'Confirm Password is required';
+        errs.confirmPassword = t('form.err.confirmPasswordReq');
       } else if (formData.newPassword !== formData.confirmPassword) {
-        errs.confirmPassword = 'Passwords do not match';
+        errs.confirmPassword = t('form.err.passwordMismatch');
       }
     }
 
     if (formData.status === 'deactivated') {
       if (!formData.deactivateReason?.trim()) {
-        errs.deactivateReason = 'Deactivation reason is required';
+        errs.deactivateReason = t('form.err.deactivateReasonReq');
       }
       if (!formData.deactivateNotes?.trim() || formData.deactivateNotes.trim().length < 5) {
-        errs.deactivateNotes = 'Administrative notes / reference is required (minimum 5 characters)';
+        errs.deactivateNotes = t('form.err.deactivateNotesReq');
       }
     }
 
@@ -198,20 +225,23 @@ export default function EditUserPage() {
     return () => window.removeEventListener('toggle-temple-sidebar', handleToggle);
   }, []);
 
+  const [initialData, setInitialData] = useState(() => initialRecord);
+
   // Fetch updated official user record from PostgreSQL backend API
   useEffect(() => {
     if (!targetId) return;
+    let isMounted = true;
     usersApi.getById(targetId)
       .then((res) => {
+        if (!isMounted) return;
         if (res.data) {
           const u = res.data;
           const first = u.firstName || u.name?.split(' ')[0] || '';
           const last = u.lastName || u.name?.split(' ').slice(1).join(' ') || '';
-          setFormData((prev) => ({
-            ...prev,
-            id: Number(u.id) || prev.id,
-            templeName: u.templeName || prev.templeName,
-            templeCode: u.templeCode || prev.templeCode,
+          const mapped = {
+            id: Number(u.id) || Number(targetId),
+            templeName: u.templeName || temple?.name || '',
+            templeCode: u.templeCode || temple?.registrationId || temple?.id || '',
             firstName: first,
             lastName: last,
             name: u.name || `${first} ${last}`.trim(),
@@ -220,14 +250,16 @@ export default function EditUserPage() {
             phone: u.phone || '',
             nic: u.nic || 'Verified NIC (SL)',
             committeeName: u.committeeName || 'Dayaka Sabhawa',
+            customCommitteeName: u.customCommitteeName || '',
             designation: u.designation || 'Committee Member',
+            customDesignation: u.customDesignation || '',
             role: u.role || 'official',
             status: (u.status || 'active') as 'active' | 'deactivated' | 'permanent',
             isPermanent: Boolean(u.isPermanent),
-            avatar: u.avatar || 'U',
+            avatar: u.avatar || `${first?.[0] || ''}${last?.[0] || ''}`.toUpperCase() || 'U',
             avatarBg: u.avatarBg || 'bg-emerald-100',
             avatarColor: u.avatarColor || 'text-emerald-800',
-            deactivateReason: u.deactivateReason || prev.deactivateReason,
+            deactivateReason: u.deactivateReason || 'Term Completed / Routine Committee Rotation',
             deactivateNotes: u.deactivateNotes || '',
             deactivateNotifyEmail: true,
             deactivatedAt: u.deactivatedAt,
@@ -235,15 +267,30 @@ export default function EditUserPage() {
             permDana: u.permDana !== false,
             permNotices: u.permNotices !== false,
             permFinance: Boolean(u.permFinance),
-          }));
+            resetPassword: false,
+            newPassword: '',
+            confirmPassword: '',
+          };
+          setFormData(mapped);
+          setInitialData((prev) => prev || mapped);
+          setUserNotFound(false);
+        } else if (!initialRecord) {
+          setUserNotFound(true);
         }
       })
       .catch((err) => {
         console.warn('Backend user fetch fallback to local:', err);
+        if (isMounted && !initialRecord) {
+          setUserNotFound(true);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
-  }, [targetId]);
-
-  const [initialData] = useState(() => initialRecord);
+    return () => {
+      isMounted = false;
+    };
+  }, [targetId, initialRecord, temple?.name, temple?.registrationId, temple?.id]);
 
   // Form submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -252,8 +299,8 @@ export default function EditUserPage() {
     if (isCrossTempleRestricted) {
       setNotificationMsg({
         type: 'error',
-        title: 'Access Denied',
-        desc: 'You do not have administrative permission to modify official user accounts of another temple.'
+        title: t('form.err.accessDeniedTitle'),
+        desc: t('users.editPage.accessDeniedDesc')
       });
       return;
     }
@@ -263,8 +310,8 @@ export default function EditUserPage() {
       setFieldErrors(errs);
       setNotificationMsg({
         type: 'error',
-        title: 'Validation Error',
-        desc: `Please resolve the ${Object.keys(errs).length} highlighted error(s) in red before saving.`
+        title: t('form.err.validationTitle'),
+        desc: t('form.err.resolveCount', { count: Object.keys(errs).length })
       });
       const firstField = Object.keys(errs)[0];
       const el = document.getElementById(firstField);
@@ -307,8 +354,8 @@ export default function EditUserPage() {
         newPassword: formData.resetPassword ? formData.newPassword : undefined,
       });
 
-      // Update status if changed
-      if (initialData && initialData.status !== formData.status) {
+      // Update status if changed or update deactivation reason/notes
+      if ((initialData && initialData.status !== formData.status) || formData.status === 'deactivated') {
         await usersApi.updateStatus(formData.id, {
           status: formData.status,
           deactivateReason: formData.deactivateReason,
@@ -332,8 +379,8 @@ export default function EditUserPage() {
 
       setNotificationMsg({
         type: 'success',
-        title: 'Profile Updated Successfully',
-        desc: `Official record for ${updatedUser.name} has been updated in the ecclesiastical registry.`
+        title: t('users.editPage.updatedTitle'),
+        desc: t('users.editPage.updatedDesc', { name: updatedUser.name })
       });
 
       setTimeout(() => {
@@ -342,10 +389,10 @@ export default function EditUserPage() {
     } catch (err: unknown) {
       console.error(err);
       setIsSaving(false);
-      const msg = err instanceof Error ? err.message : 'An error occurred while saving profile changes. Please retry.';
+      const msg = err instanceof Error ? err.message : t('users.editPage.saveError');
       setNotificationMsg({
         type: 'error',
-        title: 'Save Failed',
+        title: t('form.err.saveFailedTitle'),
         desc: msg
       });
     }
@@ -397,11 +444,11 @@ export default function EditUserPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold text-sky-900 bg-white hover:bg-sky-50 border border-sky-200 shadow-2xs transition-colors"
             >
               <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-              <span>Back to Users &amp; Roles</span>
+              <span>{t('users.addPage.back')}</span>
             </Link>
             <div className="hidden sm:flex items-center gap-2 text-[12px] text-sky-600">
               <span>/</span>
-              <span className="font-medium text-sky-800">Official Profile</span>
+              <span className="font-medium text-sky-800">{t('users.editPage.breadcrumb')}</span>
               <span>/</span>
               <span className="font-mono text-[#0284C7] font-bold">USR-{formData.id || targetId}</span>
             </div>
@@ -412,23 +459,23 @@ export default function EditUserPage() {
         {loading ? (
           <div className="p-12 text-center flex flex-col items-center justify-center">
             <div className="w-10 h-10 border-3 border-[#0284C7] border-t-transparent rounded-full animate-spin mb-3"></div>
-            <p className="text-[13px] text-sky-800 font-medium">Loading official devotee profile from registry...</p>
+            <p className="text-[13px] text-sky-800 font-medium">{t('users.editPage.loading')}</p>
           </div>
         ) : userNotFound ? (
           <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-2xl border border-red-200 text-center shadow-lg">
             <div className="w-14 h-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3">
               <span className="material-symbols-outlined text-[28px]">person_off</span>
             </div>
-            <h3 className="text-[18px] font-bold text-gray-900">Official Devotee Record Not Found</h3>
+            <h3 className="text-[18px] font-bold text-gray-900">{t('users.editPage.notFoundTitle')}</h3>
             <p className="text-[12.5px] text-gray-600 mt-1 mb-5">
-              We couldn't locate a registered user record matching ID <span className="font-mono font-bold">USR-{targetId}</span> in the temple database.
+              {t('users.editPage.notFoundDesc')} <span className="font-mono font-bold">USR-{targetId}</span>
             </p>
             <Link
               to="/users-roles"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[12.5px] font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] shadow-sm transition-colors"
             >
               <span className="material-symbols-outlined text-[17px]">arrow_back</span>
-              <span>Return to Users &amp; Roles Directory</span>
+              <span>{t('users.editPage.returnBtn')}</span>
             </Link>
           </div>
         ) : (
@@ -454,17 +501,17 @@ export default function EditUserPage() {
                       {formData.status === 'permanent' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-sky-400/20 border border-sky-300/50 text-[#BAE6FD]">
                           <span className="material-symbols-outlined text-[13px]">verified</span>
-                          Permanent Monastic Head
+                          {t('users.editPage.statusPermanent')}
                         </span>
                       ) : formData.status === 'deactivated' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/25 border border-rose-400/40 text-rose-200">
                           <span className="material-symbols-outlined text-[13px]">person_off</span>
-                          Account Deactivated
+                          {t('users.editPage.statusDeactivated')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/25 border border-emerald-400/40 text-emerald-200">
                           <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                          Active Official Credential
+                          {t('users.editPage.statusActive')}
                         </span>
                       )}
                     </div>
@@ -486,7 +533,7 @@ export default function EditUserPage() {
                     to="/users-roles"
                     className="px-4 py-2 rounded-xl text-[12px] font-medium bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </Link>
                   <button
                     type="button"
@@ -495,7 +542,7 @@ export default function EditUserPage() {
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-[#0C4A6E] bg-gradient-to-r from-[#FFE885] to-[#0284C7] hover:brightness-105 shadow-md transition-all cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[17px]">save</span>
-                    <span>{isSaving ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                    <span>{isSaving ? t('common.saving') : t('users.editModal.saveBtn')}</span>
                   </button>
                 </div>
               </div>
@@ -524,9 +571,13 @@ export default function EditUserPage() {
               <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex items-start gap-3 shadow-xs">
                 <span className="material-symbols-outlined text-amber-600 text-[24px] shrink-0 mt-0.5">lock</span>
                 <div>
-                  <h4 className="font-bold text-[14px]">Restricted Cross-Temple Access</h4>
+                  <h4 className="font-bold text-[14px]">{t('families.editPage.restrictedTitle')}</h4>
                   <p className="text-[12.5px] text-amber-800 mt-0.5 leading-relaxed">
-                    This official user account belongs to <strong>{formData.templeName}</strong> ({formData.templeCode}). You are currently logged in under <strong>{temple?.name}</strong>. Only administrators belonging to that temple are authorized to modify this official profile.
+                    {t('users.editPage.restrictedDesc', {
+                      templeName: formData.templeName,
+                      templeCode: formData.templeCode,
+                      currentTemple: temple?.name || '',
+                    })}
                   </p>
                 </div>
               </div>
@@ -544,13 +595,13 @@ export default function EditUserPage() {
                     </div>
                     <div>
                       <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
-                        1. Temple Institution &amp; Parish Registry
+                        {t('users.editPage.sec1Title')}
                       </h3>
-                      <p className="text-[11px] text-gray-500">Parish institution credentials and registration code</p>
+                      <p className="text-[11px] text-gray-500">{t('users.editPage.sec1Desc')}</p>
                     </div>
                   </div>
                   <span className="text-[10.5px] font-semibold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full border border-emerald-200">
-                    Verified Temple Institution
+                    {t('users.editPage.verifiedInst')}
                   </span>
                 </div>
 
@@ -590,7 +641,7 @@ export default function EditUserPage() {
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                       {t('users.sec.personal', '2. Devotee & Clergy Official Identity')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">Official member identity and contact coordinates</p>
+                    <p className="text-[11px] text-gray-500">{t('users.editPage.sec2Desc')}</p>
                   </div>
                 </div>
 
@@ -643,14 +694,14 @@ export default function EditUserPage() {
 
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1" htmlFor="alias">
-                      Honorific Alias / Title
+                      {t('users.editPage.aliasLabel')}
                     </label>
                     <input
                       id="alias"
                       type="text"
                       value={formData.alias}
                       onChange={(e) => setFormData({ ...formData, alias: e.target.value })}
-                      placeholder='e.g. "Sunil Aiya" or "Chief Dayaka"'
+                      placeholder={t('users.editPage.aliasPlaceholder')}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] focus:ring-2 focus:ring-[#0C4A6E]/10 bg-white text-gray-900 shadow-2xs"
                     />
                   </div>
@@ -678,10 +729,10 @@ export default function EditUserPage() {
                     ) : formData.nic && getNicValidation(formData.nic).isValid ? (
                       <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-1">
                         <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                        <span>{getNicValidation(formData.nic).type} Verified</span>
+                        <span>{t('form.hint.verifiedSuffix', { type: getNicValidation(formData.nic).type })}</span>
                       </p>
                     ) : (
-                      <p className="text-[11px] text-gray-500 mt-1">9 digits + V/X or 12 digits</p>
+                      <p className="text-[11px] text-gray-500 mt-1">{t('form.hint.nicFormat')}</p>
                     )}
                   </div>
 
@@ -731,10 +782,10 @@ export default function EditUserPage() {
                     ) : formData.phone && isValidSriLankanPhone(formData.phone) ? (
                       <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-1">
                         <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                        <span>Valid Sri Lankan Phone ({formData.phone})</span>
+                        <span>{t('form.hint.validSlPhone', { phone: formData.phone })}</span>
                       </p>
                     ) : (
-                      <p className="text-[11px] text-gray-500 mt-1">Auto-formats to 07X-XXXXXXX</p>
+                      <p className="text-[11px] text-gray-500 mt-1">{t('form.hint.phoneFormat')}</p>
                     )}
                   </div>
                 </div>
@@ -750,7 +801,7 @@ export default function EditUserPage() {
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                       {t('users.sec.committee', '3. Governance, Committee & Official Designation')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">Committee assignment, official designation and account status</p>
+                    <p className="text-[11px] text-gray-500">{t('users.editPage.sec3Desc')}</p>
                   </div>
                 </div>
 
@@ -764,10 +815,10 @@ export default function EditUserPage() {
                       onChange={(e) => setFormData({ ...formData, committeeName: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer"
                     >
-                      <option value="Dayaka Sabhawa">Dayaka Sabhawa</option>
-                      <option value="Event or Programme Committee">Event or Programme Committee</option>
-                      <option value="Education & Youth Committee">Education &amp; Youth Committee</option>
-                      <option value="Finance & Development Board">Finance &amp; Development Board</option>
+                      <option value="Dayaka Sabhawa">{t('users.committee.dayaka')}</option>
+                      <option value="Event or Programme Committee">{t('users.committee.event')}</option>
+                      <option value="Education & Youth Committee">{t('users.committee.education')}</option>
+                      <option value="Finance & Development Board">{t('users.committee.finance')}</option>
                     </select>
                   </div>
 
@@ -780,18 +831,18 @@ export default function EditUserPage() {
                       onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer"
                     >
-                      <option value="President">President</option>
-                      <option value="Vice-President">Vice-President</option>
-                      <option value="Secretary">Secretary</option>
-                      <option value="Assistant Secretary">Assistant Secretary</option>
-                      <option value="Treasurer">Treasurer</option>
-                      <option value="Committee Member">Committee Member</option>
+                      <option value="President">{t('users.designation.president')}</option>
+                      <option value="Vice-President">{t('users.designation.vicePresident')}</option>
+                      <option value="Secretary">{t('users.designation.secretary')}</option>
+                      <option value="Assistant Secretary">{t('users.designation.assistantSecretary')}</option>
+                      <option value="Treasurer">{t('users.designation.treasurer')}</option>
+                      <option value="Committee Member">{t('users.designation.member')}</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      Account Status
+                      {t('users.editPage.accountStatus')}
                     </label>
                     <select
                       value={formData.status}
@@ -799,9 +850,9 @@ export default function EditUserPage() {
                       onChange={(e) => setFormData({ ...formData, status: e.target.value as 'active' | 'deactivated' | 'permanent' })}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer disabled:bg-gray-100 disabled:cursor-not-allowed"
                     >
-                      <option value="active">Active</option>
-                      <option value="deactivated">Deactivated</option>
-                      {formData.isPermanent && <option value="permanent">Permanent Monastic Head</option>}
+                      <option value="active">{t('common.active')}</option>
+                      <option value="deactivated">{t('common.deactivated')}</option>
+                      {formData.isPermanent && <option value="permanent">{t('users.editPage.statusPermanent')}</option>}
                     </select>
                   </div>
                 </div>
@@ -811,13 +862,13 @@ export default function EditUserPage() {
                   <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200/90 space-y-3 mt-2">
                     <div className="flex items-center gap-2 text-amber-950 font-bold text-[12px]">
                       <span className="material-symbols-outlined text-[18px] text-amber-700">warning</span>
-                      <span>Deactivation Reason &amp; Clergy Minutes</span>
+                      <span>{t('users.editPage.deactivateBoxTitle')}</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-950 mb-1.5">
-                          Primary Reason <span className="text-red-500">*</span>
+                          {t('users.editModal.primaryReason')} <span className="text-red-500">*</span>
                         </label>
                         <select
                           id="deactivateReason"
@@ -831,24 +882,24 @@ export default function EditUserPage() {
                               : 'border-amber-300 focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs'
                             }`}
                         >
-                          <option value="">-- Select Deactivation Reason (Required) --</option>
+                          <option value="">{t('families.editPage.deactivateSelect')}</option>
                           <option value="Term Completed / Routine Committee Rotation">
-                            Term Completed / Routine Committee Rotation
+                            {t('users.deactivateModal.reasonTerm')}
                           </option>
                           <option value="Voluntary Resignation Requested">
-                            Voluntary Resignation Requested
+                            {t('users.deactivateModal.reasonResign')}
                           </option>
                           <option value="Relocation / Transferred from Parish">
-                            Relocation / Transferred from Parish
+                            {t('users.deactivateModal.reasonRelocation')}
                           </option>
                           <option value="Temporary Leave of Absence">
-                            Temporary Leave of Absence
+                            {t('users.deactivateModal.reasonLeave')}
                           </option>
                           <option value="Disciplinary / Governance Review">
-                            Disciplinary / Governance Review
+                            {t('users.deactivateModal.reasonDisciplinary')}
                           </option>
                           <option value="Other Administrative Decision">
-                            Other Administrative Decision
+                            {t('users.deactivateModal.reasonOther')}
                           </option>
                         </select>
                         {fieldErrors.deactivateReason && (
@@ -861,7 +912,7 @@ export default function EditUserPage() {
 
                       <div>
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-950 mb-1.5">
-                          Reference Minute / Clergy Notes <span className="text-red-500">*</span>
+                          {t('users.deactivateModal.notesLabel')} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="deactivateNotes"
@@ -871,7 +922,7 @@ export default function EditUserPage() {
                             setFormData({ ...formData, deactivateNotes: e.target.value });
                             if (fieldErrors.deactivateNotes) setFieldErrors({ ...fieldErrors, deactivateNotes: '' });
                           }}
-                          placeholder="e.g. Dayaka Sabhawa Meeting Minute #14/2026"
+                          placeholder={t('users.editPage.deactivateNotesPlaceholder')}
                           className={`w-full px-3.5 py-2.5 rounded-xl text-[12.5px] border focus:outline-none transition-all ${fieldErrors.deactivateNotes
                               ? 'border-red-500 bg-red-50/20 text-red-950 focus:border-red-500'
                               : 'border-amber-300 focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs'
@@ -897,9 +948,9 @@ export default function EditUserPage() {
                   </div>
                   <div>
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
-                      4. System Privileges &amp; Role-Based Access
+                      {t('users.editPage.sec4Title')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">System module authorizations and access levels</p>
+                    <p className="text-[11px] text-gray-500">{t('users.editPage.sec4Desc')}</p>
                   </div>
                 </div>
 
@@ -912,9 +963,9 @@ export default function EditUserPage() {
                       className="mt-1 w-4 h-4 rounded text-[#0C4A6E] border-gray-300 focus:ring-[#0C4A6E]"
                     />
                     <div>
-                      <div className="text-[12.5px] font-bold text-gray-900">Family Ledger Management</div>
+                      <div className="text-[12.5px] font-bold text-gray-900">{t('users.editPage.privFamilyTitle')}</div>
                       <div className="text-[11px] text-gray-500 mt-0.5">
-                        View, register, and update devotee family ledgers
+                        {t('users.editPage.privFamilyDesc')}
                       </div>
                     </div>
                   </label>
@@ -927,9 +978,9 @@ export default function EditUserPage() {
                       className="mt-1 w-4 h-4 rounded text-[#0C4A6E] border-gray-300 focus:ring-[#0C4A6E]"
                     />
                     <div>
-                      <div className="text-[12.5px] font-bold text-gray-900">Dana &amp; Alms Roster Administration</div>
+                      <div className="text-[12.5px] font-bold text-gray-900">{t('users.editPage.privDanaTitle')}</div>
                       <div className="text-[11px] text-gray-500 mt-0.5">
-                        Manage Dana roster bookings, calendar, and clergy approvals
+                        {t('users.editPage.privDanaDesc')}
                       </div>
                     </div>
                   </label>
@@ -942,9 +993,9 @@ export default function EditUserPage() {
                       className="mt-1 w-4 h-4 rounded text-[#0C4A6E] border-gray-300 focus:ring-[#0C4A6E]"
                     />
                     <div>
-                      <div className="text-[12.5px] font-bold text-gray-900">Announcements &amp; Communication</div>
+                      <div className="text-[12.5px] font-bold text-gray-900">{t('users.editPage.privNoticesTitle')}</div>
                       <div className="text-[11px] text-gray-500 mt-0.5">
-                        Draft parish announcements, send notices, and publish bulletin updates
+                        {t('users.editPage.privNoticesDesc')}
                       </div>
                     </div>
                   </label>
@@ -957,9 +1008,9 @@ export default function EditUserPage() {
                       className="mt-1 w-4 h-4 rounded text-[#0C4A6E] border-gray-300 focus:ring-[#0C4A6E]"
                     />
                     <div>
-                      <div className="text-[12.5px] font-bold text-gray-900">Financial &amp; Merit Ledger Records</div>
+                      <div className="text-[12.5px] font-bold text-gray-900">{t('users.editPage.privFinanceTitle')}</div>
                       <div className="text-[11px] text-gray-500 mt-0.5">
-                        Track parish donations, temple funds, and merit ledger records
+                        {t('users.editPage.privFinanceDesc')}
                       </div>
                     </div>
                   </label>
@@ -975,9 +1026,9 @@ export default function EditUserPage() {
                     </div>
                     <div>
                       <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
-                        5. Security Credentials &amp; Password Reset
+                        {t('users.editPage.sec5Title')}
                       </h3>
-                      <p className="text-[11px] text-gray-500">Update account password (optional)</p>
+                      <p className="text-[11px] text-gray-500">{t('users.editPage.sec5Desc')}</p>
                     </div>
                   </div>
 
@@ -987,7 +1038,7 @@ export default function EditUserPage() {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-semibold text-[#0284C7] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors"
                   >
                     <span className="material-symbols-outlined text-[15px]">auto_fix</span>
-                    <span>Generate Strong Password</span>
+                    <span>{t('users.editPage.genStrongPwd')}</span>
                   </button>
                 </div>
 
@@ -1000,7 +1051,7 @@ export default function EditUserPage() {
                       className="w-4 h-4 rounded text-[#0C4A6E] border-gray-300 focus:ring-[#0C4A6E]"
                     />
                     <span className="text-[12.5px] font-medium text-gray-800">
-                      Reset account access password for this user
+                      {t('users.editPage.resetPwdLabel')}
                     </span>
                   </label>
 
@@ -1008,7 +1059,7 @@ export default function EditUserPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                       <div>
                         <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1" htmlFor="newPassword">
-                          New Password <span className="text-red-500">*</span>
+                          {t('users.editPage.newPwd')} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="newPassword"
@@ -1018,7 +1069,7 @@ export default function EditUserPage() {
                             setFormData({ ...formData, newPassword: e.target.value });
                             if (fieldErrors.newPassword) setFieldErrors({ ...fieldErrors, newPassword: '' });
                           }}
-                          placeholder="Enter new secure password"
+                          placeholder={t('users.editPage.newPwdPlaceholder')}
                           className={`w-full px-3.5 py-2.5 rounded-xl text-[13px] font-mono border focus:outline-none bg-white text-gray-900 shadow-2xs transition-colors ${fieldErrors.newPassword ? 'border-red-500 ring-2 ring-red-200' : 'border-gray-300 focus:border-[#0C4A6E]'}`}
                         />
                         {fieldErrors.newPassword && (
@@ -1030,7 +1081,7 @@ export default function EditUserPage() {
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1" htmlFor="confirmPassword">
-                          Confirm Password <span className="text-red-500">*</span>
+                          {t('users.form.confirmPassword')} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="confirmPassword"
@@ -1040,7 +1091,7 @@ export default function EditUserPage() {
                             setFormData({ ...formData, confirmPassword: e.target.value });
                             if (fieldErrors.confirmPassword) setFieldErrors({ ...fieldErrors, confirmPassword: '' });
                           }}
-                          placeholder="Re-enter password to match"
+                          placeholder={t('users.editPage.confirmPwdPlaceholder')}
                           className={`w-full px-3.5 py-2.5 rounded-xl text-[13px] font-mono border focus:outline-none bg-white text-gray-900 shadow-2xs transition-colors ${fieldErrors.confirmPassword ? 'border-red-500 ring-2 ring-red-200' : 'border-gray-300 focus:border-[#0C4A6E]'}`}
                         />
                         {fieldErrors.confirmPassword && (
@@ -1069,7 +1120,7 @@ export default function EditUserPage() {
                     onClick={handleReset}
                     className="hidden sm:inline-flex px-3.5 py-2.5 rounded-xl text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 transition-colors cursor-pointer justify-center"
                   >
-                    Reset Form
+                    {t('families.editPage.resetForm')}
                   </button>
                 </div>
 
