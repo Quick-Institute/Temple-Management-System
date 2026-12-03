@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
-import TempleFooterWave, { GoldenLotusIcon } from '../../../components/TempleFooterWave.tsx';
+import TempleFooterWave from '../../../components/TempleFooterWave.tsx';
 import {
   usersApi,
   resolveScopedTempleForUser,
@@ -402,14 +402,6 @@ export default function AddUserPage() {
               />
             </div>
 
-            {/* Subtle Sacred Bodhi Leaf Watermark in background */}
-            <div className="absolute left-[36%] sm:left-[39%] top-1/2 -translate-y-1/2 pointer-events-none select-none opacity-20 text-sky-500">
-              <svg className="w-40 sm:w-56 h-40 sm:h-56" viewBox="0 0 100 100" fill="currentColor">
-                <path d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z" opacity="0.6" />
-                <path d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-              </svg>
-            </div>
-
             {/* Left Content Column */}
             <div className="relative z-10 flex flex-col max-w-xl">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -446,13 +438,22 @@ export default function AddUserPage() {
             </div>
 
             {/* Center Sacred Verse */}
-            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[280px] mx-auto flex-shrink-0 select-text">
-              <div className="mb-1 text-[#0284C7]">
-                <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
-              </div>
-              <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
+            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+              <img
+                src="/banner_lotus.svg"
+                alt=""
+                aria-hidden="true"
+                className="mb-2 h-7 w-14 object-contain"
+              />
+              <p className="font-serif italic font-normal text-[14px] text-[#2e434d] leading-normal">
                 “{t('common.heroBlessingLine1')}<br />{t('common.heroBlessingLine2')}”
               </p>
+              <img
+                src="/banner_lotus_divider.svg"
+                alt=""
+                aria-hidden="true"
+                className="mt-1 h-7 w-20 object-contain"
+              />
             </div>
 
             {/* Right Spacer to preserve the visual space for the White Stupa */}

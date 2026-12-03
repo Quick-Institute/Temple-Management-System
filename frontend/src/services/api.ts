@@ -313,16 +313,29 @@ export const usersApi = {
 // AUDIT LOGS API (FR-14)
 // ==========================================
 export const auditApi = {
-    getAll: (params?: { targetType?: string; action?: string; limit?: number }) => {
+    getAll: (params?: {
+        targetType?: string;
+        action?: string;
+        templeId?: string;
+        templeCode?: string;
+        templeName?: string;
+        q?: string;
+        limit?: number;
+    }) => {
         const searchParams = new URLSearchParams();
         if (params?.targetType) searchParams.append('targetType', params.targetType);
         if (params?.action) searchParams.append('action', params.action);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.q) searchParams.append('q', params.q);
         if (params?.limit) searchParams.append('limit', String(params.limit));
+        const qs = searchParams.toString();
         return request<{
             success: boolean;
             count: number;
             data: Record<string, unknown>[]
-        }>(`/audit-logs?${searchParams.toString()}`);
+        }>(`/audit-logs${qs ? `?${qs}` : ''}`);
     },
 };
 

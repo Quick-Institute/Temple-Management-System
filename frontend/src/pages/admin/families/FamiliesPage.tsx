@@ -190,7 +190,7 @@ export default function FamiliesPage() {
       case 'meda-gama':
         return t('families.ward.medaGama', 'Meda Gama');
       default:
-        return ward?.replace('-', ' ') || '';
+        return ward?.replace(/-/g, ' ') || '';
     }
   };
   const currentSealYear = new Date().getFullYear();
@@ -299,6 +299,8 @@ export default function FamiliesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [wardFilter, setWardFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 8;
   const [isMobileFilterDrawerOpen, setIsMobileFilterDrawerOpen] = useState(false);
 
   // Modals state
@@ -434,7 +436,7 @@ export default function FamiliesPage() {
   // Acceptance form state
   const [acceptFormData, setAcceptFormData] = useState({
     assignedFamilyId: '',
-    assignedWard: 'temple-road',
+    assignedWard: '',
     assignedVillage: '',
     onboardDana: true,
     importMerits: true,
@@ -463,6 +465,19 @@ export default function FamiliesPage() {
     });
   }, [families, temple]);
 
+  const villageFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    templeFamilies.forEach((f) => {
+      const village = (f.village || '').trim();
+      if (village) {
+        map.set(village.toLowerCase(), village);
+      }
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([, label]) => ({ id: label, label }));
+  }, [templeFamilies]);
+
   // Filtered families
   const filteredFamilies = useMemo(() => {
     return templeFamilies.filter((f) => {
@@ -485,7 +500,8 @@ export default function FamiliesPage() {
       const matchesWard =
         wardFilter === 'all' ||
         f.ward === wardFilter ||
-        (f.village && f.village.toLowerCase().includes(wardFilter.replace('-', ' ')));
+        (f.village && f.village.trim().toLowerCase() === wardFilter.trim().toLowerCase()) ||
+        (f.village && f.village.toLowerCase().includes(wardFilter.replace(/-/g, ' ').toLowerCase()));
 
       const matchesStatus =
         statusFilter === 'all' ||
@@ -494,6 +510,15 @@ export default function FamiliesPage() {
       return matchesSearch && matchesWard && matchesStatus;
     });
   }, [templeFamilies, searchQuery, wardFilter, statusFilter]);
+
+  const totalFamilyPages = Math.max(1, Math.ceil(filteredFamilies.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalFamilyPages);
+  const paginatedFamilies = useMemo(() => {
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredFamilies.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredFamilies, safeCurrentPage]);
+  const pageStartItem = filteredFamilies.length === 0 ? 0 : (safeCurrentPage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEndItem = Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredFamilies.length);
 
   // Handlers
   const handleOpenDetails = (family) => {
@@ -1021,10 +1046,14 @@ export default function FamiliesPage() {
   const handleStartAcceptIncoming = (incoming) => {
     setSelectedIncoming(incoming);
     const nextIdNum = secureRandomInt(820, 990);
+    const initialVillage = incoming.newVillage || temple?.village || '';
+    const initialWard = initialVillage
+      ? initialVillage.trim().toLowerCase().replace(/\s+/g, '-')
+      : (incoming.ward || '');
     setAcceptFormData({
       assignedFamilyId: `FAM-0${nextIdNum}`,
-      assignedWard: incoming.ward || 'temple-road',
-      assignedVillage: incoming.newVillage || temple?.village || 'Temple Road',
+      assignedWard: initialWard,
+      assignedVillage: initialVillage,
       onboardDana: true,
       importMerits: true,
       sendWelcomeSms: true,
@@ -1243,14 +1272,6 @@ export default function FamiliesPage() {
               />
             </div>
 
-            {/* Subtle Sacred Bodhi Leaf Watermark in background */}
-            <div className="absolute left-[36%] sm:left-[39%] top-1/2 -translate-y-1/2 pointer-events-none select-none opacity-20 text-sky-500">
-              <svg className="w-40 sm:w-56 h-40 sm:h-56" viewBox="0 0 100 100" fill="currentColor">
-                <path d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z" opacity="0.6" />
-                <path d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-              </svg>
-            </div>
-
             {/* Left Content Column */}
             <div className="relative z-10 flex flex-col max-w-xl">
               <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
@@ -1274,13 +1295,22 @@ export default function FamiliesPage() {
             </div>
 
             {/* Center Sacred Verse */}
-            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[280px] mx-auto flex-shrink-0 select-text">
-              <div className="mb-1 text-[#0284C7]">
-                <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
-              </div>
-              <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
+            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+              <img
+                src="/banner_lotus.svg"
+                alt=""
+                aria-hidden="true"
+                className="mb-2 h-7 w-14 object-contain"
+              />
+              <p className="font-serif italic font-normal text-[14px] text-[#2e434d] leading-normal">
                 “{t('common.heroBlessingLine1', 'May all beings be happy,')}<br />{t('common.heroBlessingLine2', 'healthy and at peace.')}”
               </p>
+              <img
+                src="/banner_lotus_divider.svg"
+                alt=""
+                aria-hidden="true"
+                className="mt-1 h-7 w-20 object-contain"
+              />
             </div>
 
             {/* Right Spacer to preserve the visual space for the White Stupa */}
@@ -1593,18 +1623,17 @@ export default function FamiliesPage() {
                     )}
                   </button>
 
-                  {/* Desktop Ward Filter */}
+                  {/* Desktop Village Filter */}
                   <div className="hidden md:block relative flex-shrink-0 w-48">
                     <select
                       value={wardFilter}
                       onChange={(e) => setWardFilter(e.target.value)}
                       className="w-full appearance-none pl-3.5 pr-8 py-2.5 rounded-xl text-[13px] focus:outline-none cursor-pointer bg-white border border-[#E5E7EB] text-[#111827]"
                     >
-                      <option value="all">{t('families.filter.allWards', 'All Wards / Villages')}</option>
-                      <option value="temple-road">{t('families.ward.templeRoad', 'Temple Road')}</option>
-                      <option value="north-ward">{t('families.ward.northWard', 'North Ward')}</option>
-                      <option value="pahala-gama">{t('families.ward.pahalaGama', 'Pahala Gama')}</option>
-                      <option value="meda-gama">{t('families.ward.medaGama', 'Meda Gama')}</option>
+                      <option value="all">{t('families.filter.allVillages', 'All Villages / Areas')}</option>
+                      {villageFilterOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>{opt.label}</option>
+                      ))}
                     </select>
                     <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] pointer-events-none text-[#6B7280]">expand_more</span>
                   </div>
@@ -1768,7 +1797,7 @@ export default function FamiliesPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredFamilies.map((fam) => {
+                    paginatedFamilies.map((fam) => {
                       const isDeactivated = fam.status === 'Deactivated';
                       return (
                         <tr key={fam.id} className={`hover:bg-sky-50/40 transition-colors group ${isDeactivated ? 'bg-slate-50/60' : ''}`}>
@@ -1997,7 +2026,7 @@ export default function FamiliesPage() {
                   </div>
                 </div>
               ) : (
-                filteredFamilies.map((fam) => {
+                paginatedFamilies.map((fam) => {
                   const isDeactivated = fam.status === 'Deactivated';
                   return (
                     <div
@@ -2176,14 +2205,56 @@ export default function FamiliesPage() {
 
             {/* Pagination */}
             <div className="p-4 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 border-t bg-[#F0F9FF] border-sky-100">
-              <span className="text-[12px] text-sky-800">{t('families.pagination.showing', { shown: filteredFamilies.length, total: families.length, defaultValue: `Showing ${filteredFamilies.length} of ${families.length} families` })}</span>
+              <span className="text-[12px] text-sky-800">
+                {t('families.pagination.showing', {
+                  start: pageStartItem,
+                  end: pageEndItem,
+                  shown: filteredFamilies.length,
+                  total: templeFamilies.length,
+                  defaultValue: `Showing ${pageStartItem}-${pageEndItem} of ${filteredFamilies.length} families`
+                })}
+              </span>
               <div className="flex items-center gap-1.5">
-                <button type="button" className="p-1.5 rounded-lg opacity-40 cursor-not-allowed bg-white border border-sky-200 text-sky-400" disabled>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safeCurrentPage <= 1}
+                  aria-label={t('common.previous', 'Previous page')}
+                  className={`p-1.5 rounded-lg bg-white border border-sky-200 transition-colors ${
+                    safeCurrentPage <= 1
+                      ? 'opacity-40 cursor-not-allowed text-sky-400'
+                      : 'text-sky-800 hover:bg-sky-50 cursor-pointer'
+                  }`}
+                >
                   <span className="material-symbols-outlined text-[20px]">chevron_left</span>
                 </button>
-                <button type="button" className="px-3 py-1 rounded-lg font-semibold text-white shadow-xs bg-[#0284C7] border border-sky-400/50">1</button>
-                <button type="button" className="px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-800 border border-sky-200 cursor-pointer">2</button>
-                <button type="button" className="px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-800 border border-sky-200 cursor-pointer">3</button>
+                {Array.from({ length: totalFamilyPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer ${
+                      safeCurrentPage === pageNum
+                        ? 'text-white shadow-xs bg-[#0284C7] border border-sky-400/50'
+                        : 'hover:bg-sky-50 bg-white text-sky-800 border border-sky-200'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalFamilyPages, p + 1))}
+                  disabled={safeCurrentPage >= totalFamilyPages}
+                  aria-label={t('common.next', 'Next page')}
+                  className={`p-1.5 rounded-lg bg-white border border-sky-200 transition-colors ${
+                    safeCurrentPage >= totalFamilyPages
+                      ? 'opacity-40 cursor-not-allowed text-sky-400'
+                      : 'text-sky-800 hover:bg-sky-50 cursor-pointer'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+                </button>
               </div>
             </div>
           </div>
@@ -2498,7 +2569,7 @@ export default function FamiliesPage() {
                       {t('families.details.permanentAddress', 'Permanent Street Address')}
                     </span>
                     <span className="text-[13px] font-medium text-gray-900 block">
-                      {selectedFamily.address || 'Temple Road'}
+                      {selectedFamily.address || '-'}
                     </span>
                   </div>
                   <div>
@@ -3793,7 +3864,7 @@ export default function FamiliesPage() {
                 <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
                   <h4 className="text-[12px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 border-b pb-2 border-slate-100">
                     <span className="material-symbols-outlined text-[17px] text-[#0284C7]">badge</span>
-                    {t('families.acceptModal.sec1Title', '1. Assign Parish Identification & Ward')}
+                    {t('families.acceptModal.sec1Title', '1. Assign Parish Identification & Village')}
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3813,31 +3884,26 @@ export default function FamiliesPage() {
 
                     <div>
                       <label className="text-[11.5px] font-bold text-[#0F172A] block mb-1">
-                        {t('families.acceptModal.assignWard', 'Assign Village / Ward')} <span className="text-red-500">*</span>
+                        {t('families.acceptModal.assignVillage', 'Village / Area')} <span className="text-red-500">*</span>
                       </label>
-                      <select
-                        value={acceptFormData.assignedWard}
+                      <input
+                        type="text"
+                        value={acceptFormData.assignedVillage}
                         onChange={(e) => {
-                          const wardMap = {
-                            'temple-road': 'Temple Road',
-                            'north-ward': 'North Ward',
-                            'meda-gama': 'Meda Gama',
-                            'pahala-gama': 'Pahala Gama'
-                          };
+                          const villageVal = e.target.value;
                           setAcceptFormData({
                             ...acceptFormData,
-                            assignedWard: e.target.value,
-                            assignedVillage: wardMap[e.target.value] || currentTempleVillage
+                            assignedVillage: villageVal,
+                            assignedWard: villageVal.trim().toLowerCase().replace(/\s+/g, '-')
                           });
                         }}
+                        placeholder={currentTempleVillage !== '-' ? currentTempleVillage : t('families.acceptModal.villagePlaceholder', 'Enter family village / area')}
                         className="w-full px-3 py-2 rounded-xl text-[13px] bg-white border border-slate-300 text-[#0F172A] focus:border-[#0284C7]"
                         required
-                      >
-                        <option value="meda-gama">{t('families.ward.medaGama', 'Meda Gama')}</option>
-                        <option value="temple-road">{t('families.ward.templeRoad', 'Temple Road')}</option>
-                        <option value="north-ward">{t('families.ward.northWard', 'North Ward')}</option>
-                        <option value="pahala-gama">{t('families.ward.pahalaGama', 'Pahala Gama')}</option>
-                      </select>
+                      />
+                      <span className="text-[10px] text-slate-500 mt-0.5 block">
+                        {t('families.acceptModal.assignVillageHint', 'Pre-filled from family relocation village or temple village')}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -4355,12 +4421,6 @@ export default function FamiliesPage() {
                         </div>
                       )}
                     </div>
-                    <span className="mt-2 text-[11px] font-mono font-bold text-[#0C4A6E] tracking-wider">
-                      {t('families.flyer.scanMe', 'SCAN ME WITH PHONE CAMERA')}
-                    </span>
-                    <span className="text-[9.5px] text-sky-700 font-semibold font-mono max-w-xs truncate mt-0.5">
-                      {secureQrUrl.replace(/^https?:\/\//, '').split('?')[0]}
-                    </span>
                   </div>
                 </div>
 
@@ -4543,18 +4603,15 @@ export default function FamiliesPage() {
                 </div>
               </div>
 
-              {/* 3. Parish Ward / Village Filter Chips */}
+              {/* 3. Parish Village / Area Filter Chips */}
               <div>
                 <label className="text-[10.5px] font-bold uppercase tracking-wider text-gray-600 block mb-1">
-                  {t('families.mobileFilter.parishVillage', 'Parish Village / Ward')}
+                  {t('families.mobileFilter.parishVillage', 'Parish Village / Area')}
                 </label>
                 <div className="flex flex-col gap-1.5">
                   {[
-                    { id: 'all', label: t('families.filter.allWardsVillages', 'All Wards / Villages') },
-                    { id: 'temple-road', label: t('families.ward.templeRoad', 'Temple Road') },
-                    { id: 'north-ward', label: t('families.ward.northWard', 'North Ward') },
-                    { id: 'pahala-gama', label: t('families.ward.pahalaGama', 'Pahala Gama') },
-                    { id: 'meda-gama', label: t('families.ward.medaGama', 'Meda Gama') }
+                    { id: 'all', label: t('families.filter.allVillages', 'All Villages / Areas') },
+                    ...villageFilterOptions
                   ].map((w) => (
                     <button
                       key={w.id}

@@ -47,6 +47,7 @@ import EditFamilyPage from '../pages/admin/families/EditFamilyPage';
 import UsersRolesPage from '../pages/admin/users/UsersRolesPage';
 import AddUserPage from '../pages/admin/users/AddUserPage';
 import EditUserPage from '../pages/admin/users/EditUserPage';
+import AuditLogsPage from '../pages/admin/audit/AuditLogsPage';
 import {verifyQrSecurityToken} from '../utils/qrSecurity';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
@@ -270,8 +271,9 @@ export const AppRoutes = () => (
                element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
                    module="donations"/></RequirePermissionShell>}/>
         <Route path={adminRoutes.reports}
-               element={<RequirePermissionShell permission="viewTempleAudit"><TempleModulePage
-                   module="reports"/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+        <Route path="/audit-logs"
+               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
         <Route path={adminRoutes.settings}
                element={<RequirePermissionShell permission="manageOptionalModules"><TempleModulePage module="settings"/></RequirePermissionShell>}/>
         <Route path="/temple-registration"

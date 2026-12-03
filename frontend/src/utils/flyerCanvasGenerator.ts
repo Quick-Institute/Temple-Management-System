@@ -9,12 +9,12 @@ export interface FlyerOptions {
   templeName: string;
   templeCode: string;
   qrDataUrl: string;
-  directUrl: string;
+  directUrl?: string;
   isSinhala: boolean;
 }
 
 export async function downloadFlyerImage(options: FlyerOptions): Promise<void> {
-  const { templeName, templeCode, qrDataUrl, directUrl, isSinhala } = options;
+  const { templeName, templeCode, qrDataUrl, isSinhala } = options;
 
   // Dimensions scaled proportionally from the official reference flyer design
   const width = 800;
@@ -183,9 +183,9 @@ export async function downloadFlyerImage(options: FlyerOptions): Promise<void> {
 
   // 5. Central QR Card Container
   const qrBoxW = 370;
-  const qrBoxH = 430;
+  const qrBoxH = 370;
   const qrBoxX = width / 2 - qrBoxW / 2;
-  const qrBoxY = 398;
+  const qrBoxY = 420;
 
   // Outer Light Cyan Card
   ctx.fillStyle = '#F0F9FF';
@@ -194,10 +194,10 @@ export async function downloadFlyerImage(options: FlyerOptions): Promise<void> {
   roundRect(qrBoxX, qrBoxY, qrBoxW, qrBoxH, 22, true, true);
 
   // White inner box for QR
-  const qrInnerW = 290;
-  const qrInnerH = 290;
+  const qrInnerW = 310;
+  const qrInnerH = 310;
   const qrInnerX = width / 2 - qrInnerW / 2;
-  const qrInnerY = qrBoxY + 28;
+  const qrInnerY = qrBoxY + 30;
 
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = '#BAE6FD';
@@ -217,19 +217,6 @@ export async function downloadFlyerImage(options: FlyerOptions): Promise<void> {
     });
   }
 
-  // Text below QR inside the card
-  ctx.font = 'bold 13.5px "Nirmala UI", monospace, sans-serif';
-  ctx.fillStyle = '#0C4A6E';
-  ctx.fillText(
-    isSinhala ? 'ජංගම දුරකථනයෙන් SCAN කරන්න' : 'SCAN ME WITH PHONE CAMERA',
-    width / 2,
-    qrBoxY + qrBoxH - 62
-  );
-
-  ctx.font = 'bold 12px monospace, sans-serif';
-  ctx.fillStyle = '#0284C7';
-  ctx.fillText(directUrl || 'localhost:5173/families/add', width / 2, qrBoxY + qrBoxH - 34);
-
   // 6. Bottom 3 Steps Cards
   const stepCardW = 220;
   const stepCardH = 90;
@@ -240,15 +227,15 @@ export async function downloadFlyerImage(options: FlyerOptions): Promise<void> {
 
   const steps = isSinhala
     ? [
-        { num: '1', title: 'QR එක Scan කරන්න', desc: 'දුරකථන කැමරාවෙන්' },
-        { num: '2', title: 'තොරතුරු පුරවන්න', desc: 'සාමාජික නම් සහ විස්තර' },
-        { num: '3', title: 'පවුල් අංකය ගන්න', desc: 'ක්ෂණික ලියාපදිංචිය' },
-      ]
+      { num: '1', title: 'QR එක Scan කරන්න', desc: 'දුරකථන කැමරාවෙන්' },
+      { num: '2', title: 'තොරතුරු පුරවන්න', desc: 'සාමාජික නම් සහ විස්තර' },
+      { num: '3', title: 'පවුල් අංකය ගන්න', desc: 'ක්ෂණික ලියාපදිංචිය' },
+    ]
     : [
-        { num: '1', title: 'Scan QR Code', desc: 'Use phone camera' },
-        { num: '2', title: 'Fill Details', desc: 'Household information' },
-        { num: '3', title: 'Get Family ID', desc: 'Instant registration' },
-      ];
+      { num: '1', title: 'Scan QR Code', desc: 'Use phone camera' },
+      { num: '2', title: 'Fill Details', desc: 'Household information' },
+      { num: '3', title: 'Get Family ID', desc: 'Instant registration' },
+    ];
 
   steps.forEach((step, idx) => {
     const stepX = startX + idx * (stepCardW + stepGap);
