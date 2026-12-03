@@ -42,10 +42,10 @@ function loadFamilyRecord(targetId: string) {
         phone: (found.phone as string) || '',
         email: (found.email as string) || '',
         address: (found.address as string) || '',
-        village: (found.village as string) || 'Temple Road',
+        village: (found.village as string) || '',
         district: (found.district as string) || '',
         postalCode: (found.postalCode as string) || '',
-        ward: (found.ward as string) || 'Temple Road',
+        ward: (found.ward as string) || '',
         status: ((found.status as string) || 'Active') as 'Active' | 'Transferred' | 'Deactivated',
         enrollmentMode: (found.enrollmentMode as string) || 'Manual Clerical Entry',
         enrollmentType: ((found.enrollmentType as string) || 'manual') as 'qr' | 'transfer' | 'manual',
@@ -112,10 +112,10 @@ export default function EditFamilyPage() {
     phone: '',
     email: '',
     address: '',
-    village: temple?.village || 'Temple Road',
+    village: temple?.village || '',
     district: temple?.district || '',
     postalCode: temple?.postalCode || '',
-    ward: 'Temple Road',
+    ward: temple?.village ? temple.village.trim().toLowerCase().replace(/\s+/g, '-') : '',
     status: 'Active' as 'Active' | 'Transferred' | 'Deactivated',
     enrollmentMode: 'Manual Clerical Entry',
     enrollmentType: 'manual' as 'qr' | 'transfer' | 'manual',
@@ -205,10 +205,10 @@ export default function EditFamilyPage() {
             phone: f.phone || '',
             email: f.email || '',
             address: f.address || '',
-            village: f.village || temple?.village || 'Temple Road',
+            village: f.village || temple?.village || '',
             district: f.district || temple?.district || '',
             postalCode: f.postalCode || temple?.postalCode || '',
-            ward: f.ward || 'Temple Road',
+            ward: f.ward || (f.village || temple?.village || '').trim().toLowerCase().replace(/\s+/g, '-'),
             status: ((f.status as string) || 'Active') as 'Active' | 'Transferred' | 'Deactivated',
             enrollmentMode: f.enrollmentMode || 'Manual Clerical Entry',
             enrollmentType: ((f.enrollmentType as string) || 'manual') as 'qr' | 'transfer' | 'manual',
@@ -791,19 +791,24 @@ export default function EditFamilyPage() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      {t('families.form.village', 'Village / Parish Ward')}
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1" htmlFor="village">
+                      {t('families.form.village', 'Village / Area')}
                     </label>
-                    <select
+                    <input
+                      id="village"
+                      type="text"
                       value={formData.village}
-                      onChange={(e) => setFormData({ ...formData, village: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer"
-                    >
-                      <option value="Temple Road">{t('families.ward.templeRoad')}</option>
-                      <option value="Meda Gama">{t('families.ward.medaGama')}</option>
-                      <option value="North Ward">{t('families.ward.northWard')}</option>
-                      <option value="Pahala Gama">{t('families.ward.pahalaGama')}</option>
-                    </select>
+                      onChange={(e) => {
+                        const villageVal = e.target.value;
+                        setFormData({
+                          ...formData,
+                          village: villageVal,
+                          ward: villageVal.trim().toLowerCase().replace(/\s+/g, '-')
+                        });
+                      }}
+                      placeholder={temple?.village || t('families.form.villagePlaceholder', 'Enter village or area')}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs"
+                    />
                   </div>
 
                   <div>

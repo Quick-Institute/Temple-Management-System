@@ -195,6 +195,8 @@ export default function UsersRolesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [committeeFilter, setCommitteeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 8;
 
   // Modals state
   const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
@@ -267,6 +269,16 @@ export default function UsersRolesPage() {
       return matchesSearch && matchesCommittee && matchesStatus;
     });
   }, [users, searchQuery, committeeFilter, statusFilter, isTempleUser]);
+
+  const templeUsersCount = useMemo(() => users.filter(isTempleUser).length, [users, isTempleUser]);
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalUserPages);
+  const paginatedUsers = useMemo(() => {
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredUsers.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredUsers, safeCurrentPage]);
+  const pageStartItem = filteredUsers.length === 0 ? 0 : (safeCurrentPage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEndItem = Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredUsers.length);
 
   // CSV Export Handler
   const exportUsersToCSV = () => {
@@ -698,14 +710,6 @@ export default function UsersRolesPage() {
               />
             </div>
 
-            {/* Subtle Sacred Bodhi Leaf Watermark in background */}
-            <div className="absolute left-[36%] sm:left-[39%] top-1/2 -translate-y-1/2 pointer-events-none select-none opacity-20 text-sky-500">
-              <svg className="w-40 sm:w-56 h-40 sm:h-56" viewBox="0 0 100 100" fill="currentColor">
-                <path d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z" opacity="0.6" />
-                <path d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-              </svg>
-            </div>
-
             {/* Left Content Column */}
             <div className="relative z-10 flex flex-col max-w-xl">
               <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
@@ -729,13 +733,22 @@ export default function UsersRolesPage() {
             </div>
 
             {/* Center Sacred Verse */}
-            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[280px] mx-auto flex-shrink-0 select-text">
-              <div className="mb-1 text-[#0284C7]">
-                <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
-              </div>
-              <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
+            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+              <img
+                src="/banner_lotus.svg"
+                alt=""
+                aria-hidden="true"
+                className="mb-2 h-7 w-14 object-contain"
+              />
+              <p className="font-serif italic font-normal text-[14px] text-[#2e434d] leading-normal">
                 “{t('common.heroBlessingLine1', 'May all beings be happy,')}<br />{t('common.heroBlessingLine2', 'healthy and at peace.')}”
               </p>
+              <img
+                src="/banner_lotus_divider.svg"
+                alt=""
+                aria-hidden="true"
+                className="mt-1 h-7 w-20 object-contain"
+              />
             </div>
 
             {/* Right Spacer to preserve the visual space for the White Stupa */}
@@ -932,7 +945,7 @@ export default function UsersRolesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y text-[14px] border-slate-100">
-                  {filteredUsers.map((u) => {
+                  {paginatedUsers.map((u) => {
                     const isDeactivated = u.status === "deactivated";
                     return (
                       <tr key={u.id} className={`hover:bg-sky-50/40 transition-colors ${isDeactivated ? 'bg-slate-50/60' : ''}`}>
@@ -1123,7 +1136,7 @@ export default function UsersRolesPage() {
                   </div>
                 </div>
               ) : (
-                filteredUsers.map((u) => {
+                paginatedUsers.map((u) => {
                   const isDeactivated = u.status === 'deactivated';
                   return (
                     <div
@@ -1280,12 +1293,54 @@ export default function UsersRolesPage() {
             </div>
 
             <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px] border-t bg-[#F0F9FF] border-sky-100 text-sky-800">
-              <span>{t('users.pagination.displaying', { shown: filteredUsers.length, total: users.length, defaultValue: `Displaying 1 - ${filteredUsers.length} of ${users.length} Committee Officials` })}</span>
+              <span>
+                {t('users.pagination.displaying', {
+                  start: pageStartItem,
+                  end: pageEndItem,
+                  shown: filteredUsers.length,
+                  total: templeUsersCount,
+                  defaultValue: `Displaying ${pageStartItem} - ${pageEndItem} of ${templeUsersCount} Committee Officials`
+                })}
+              </span>
               <div className="flex items-center gap-1">
-                <button className="px-2.5 py-1 rounded opacity-50 cursor-not-allowed bg-white border border-sky-200 text-sky-400">{t('common.previous', 'Previous')}</button>
-                <button className="px-2.5 py-1 rounded font-semibold border bg-[#0284C7] text-white border-sky-400/50 shadow-xs">1</button>
-                <button className="px-2.5 py-1 rounded border bg-white border-sky-200 text-sky-800 hover:bg-sky-50 cursor-pointer">2</button>
-                <button className="px-2.5 py-1 rounded bg-sky-100 text-sky-800 hover:bg-sky-200 cursor-pointer">{t('common.next', 'Next')}</button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safeCurrentPage <= 1}
+                  className={`px-2.5 py-1 rounded border bg-white border-sky-200 transition-colors ${
+                    safeCurrentPage <= 1
+                      ? 'opacity-50 cursor-not-allowed text-sky-400'
+                      : 'text-sky-800 hover:bg-sky-50 cursor-pointer'
+                  }`}
+                >
+                  {t('common.previous', 'Previous')}
+                </button>
+                {Array.from({ length: totalUserPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`px-2.5 py-1 rounded font-semibold border transition-colors cursor-pointer ${
+                      safeCurrentPage === pageNum
+                        ? 'bg-[#0284C7] text-white border-sky-400/50 shadow-xs'
+                        : 'bg-white border-sky-200 text-sky-800 hover:bg-sky-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalUserPages, p + 1))}
+                  disabled={safeCurrentPage >= totalUserPages}
+                  className={`px-2.5 py-1 rounded border transition-colors ${
+                    safeCurrentPage >= totalUserPages
+                      ? 'opacity-50 cursor-not-allowed bg-white border-sky-200 text-sky-400'
+                      : 'bg-sky-100 border-sky-200 text-sky-800 hover:bg-sky-200 cursor-pointer'
+                  }`}
+                >
+                  {t('common.next', 'Next')}
+                </button>
               </div>
             </div>
           </div>

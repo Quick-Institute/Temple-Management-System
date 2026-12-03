@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { randomInt, randomBytes } from "crypto";
 import pool from "../config/database.js";
-import { logAuditTrail } from "../services/audit.service.js";
+import { logAuditTrail, resolveAuditActor } from "../services/audit.service.js";
 import {
   getOrCreateTemple,
   syncRegistrationUser,
@@ -317,8 +317,6 @@ export async function createFamily(req: Request, res: Response) {
       members = [],
       enrollmentType = "manual",
       enrollmentMode = "Admin-Assisted Clergy Registration",
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     if (!firstName || !lastName || !phone || !address || !village || !district) {
@@ -474,11 +472,17 @@ export async function createFamily(req: Request, res: Response) {
 
     createdFamily.members = memberRecords;
 
+    const actor = await resolveAuditActor(
+      req,
+      enrollmentType === "qr" ? "Self-Service QR Devotee" : "Temple Administrator",
+      enrollmentType === "qr" ? "Family Member" : "Temple Admin"
+    );
+
     // Log Audit Trail (FR-14)
     await logAuditTrail({
       templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: headFullName,
       targetId: familyCode,
@@ -526,8 +530,6 @@ export async function updateFamily(req: Request, res: Response) {
       danaTurnNotes,
       clericalNotes,
       members,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     const existingRes = await client.query(
@@ -608,11 +610,13 @@ export async function updateFamily(req: Request, res: Response) {
       status: status ? (status === "Active" ? "active" : "suspended") : undefined,
     });
 
+    const actor = await resolveAuditActor(req);
+
     // Audit log
     await logAuditTrail({
       templeId: current.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: fullName,
       targetId: current.familyCode,
@@ -638,7 +642,7 @@ export async function updateFamily(req: Request, res: Response) {
 export async function updateFamilyStatus(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    const { status, deactivateReason, deactivateNotes, adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body;
+    const { status, deactivateReason, deactivateNotes } = req.body;
 
     if (!["Active", "Deactivated", "Transferred"].includes(status)) {
       return res.status(400).json({ success: false, message: "Status must be Active, Deactivated, or Transferred." });
@@ -676,11 +680,13 @@ export async function updateFamilyStatus(req: Request, res: Response) {
 
     await syncRegistrationUserStatus(family.email, status === "Active");
 
+    const actor = await resolveAuditActor(req);
+
     // Audit log
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: family.name,
       targetId: family.familyCode,
@@ -715,8 +721,6 @@ export async function transferFamily(req: Request, res: Response) {
       transferDanaHistory = true,
       notifyReceivingTemple = true,
       certificateNumber: clientCertificateNumber,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     const checkRes = await pool.query(
@@ -791,11 +795,13 @@ export async function transferFamily(req: Request, res: Response) {
       [certificateNumber, destinationTemple, family.id]
     );
 
+    const actor = await resolveAuditActor(req);
+
     // Audit log (FR-14)
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Transfer",
       targetName: family.name,
       targetId: family.familyCode,
@@ -923,7 +929,7 @@ export async function getIncomingTransfers(req: Request, res: Response) {
       newVillage: row.newVillage,
       district: row.destinationDistrict || "Colombo",
       postalCode: row.postalCode || "",
-      ward: row.ward || "temple-road",
+      ward: row.ward || "",
       danaSeniority: row.danaTurnNotes || "Active Parish Transfer",
       members: row.members || [],
     }));
@@ -946,20 +952,19 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
     const { transferId } = req.params;
     const {
       assignedFamilyId,
-      assignedWard = "meda-gama",
-      assignedVillage = "Meda Gama",
+      assignedWard = "",
+      assignedVillage = "",
       destinationTempleCode,
       destinationTempleName,
       clergyEndorsement,
       acceptanceNotes,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body || {};
 
     await client.query("BEGIN");
 
     const trRes = await client.query(
       `SELECT ft.*, f."id" as "famPk", f."familyCode" as "oldFamilyCode", f."name" as "famName",
+              f."village" as "famVillage", f."ward" as "famWard",
               st."name" as "originTempleName"
        FROM family_transfers ft
        INNER JOIN families f ON f."id" = ft."familyId"
@@ -996,14 +1001,16 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
     const originShort = (tr.originTempleName || "Affiliated Temple").split("-")[0].trim();
     const enrollmentMode = `Transferred from ${originShort}`;
     const noteSuffix = acceptanceNotes ? ` [Accepted at ${destinationTempleName || tr.destinationTemple}: ${acceptanceNotes}]` : "";
+    const finalVillage = (assignedVillage || "").trim() || tr.famVillage || "";
+    const finalWard = (assignedWard || "").trim() || (finalVillage ? finalVillage.toLowerCase().replace(/\s+/g, "-") : tr.famWard || "");
 
     const updatedFamilyRes = await client.query(
       `UPDATE families SET
         "templeId" = $1,
         "familyCode" = $2,
         "status" = 'Active',
-        "ward" = $3,
-        "village" = $4,
+        "ward" = COALESCE(NULLIF($3, ''), "ward"),
+        "village" = COALESCE(NULLIF($4, ''), "village"),
         "district" = COALESCE(NULLIF($5, ''), "district"),
         "enrollmentType" = 'transfer',
         "enrollmentMode" = $6,
@@ -1015,8 +1022,8 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
       [
         destTempleId,
         finalFamilyCode,
-        assignedWard,
-        assignedVillage,
+        finalWard,
+        finalVillage,
         tr.destinationDistrict || "",
         enrollmentMode,
         tr.certificateNumber,
@@ -1041,7 +1048,7 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
       templeId: destTempleId,
       templeName: destinationTempleName || tr.destinationTemple,
       templeCode: destinationTempleCode || tr.destinationTempleCode,
-      village: assignedVillage,
+      village: finalVillage || updatedFamily.village,
       district: tr.destinationDistrict || undefined,
       status: "active",
     });
@@ -1057,15 +1064,17 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
       [destTempleId]
     );
 
+    const actor = await resolveAuditActor(req);
+
     await logAuditTrail({
       templeId: destTempleId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: tr.famName,
       targetId: finalFamilyCode,
       action: "Transferred",
-      reason: `Accepted incoming transfer from ${originShort} (Cert #${tr.certificateNumber || "N/A"}) - Endorsed by ${clergyEndorsement || adminName}`,
+      reason: `Accepted incoming transfer from ${originShort} (Cert #${tr.certificateNumber || "N/A"}) - Endorsed by ${clergyEndorsement || actor.adminName}`,
       statusBadge: "active",
     });
 
@@ -1093,7 +1102,6 @@ export async function rejectIncomingTransfer(req: Request, res: Response) {
   const client = await pool.connect();
   try {
     const { transferId } = req.params;
-    const { adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body || {};
 
     await client.query("BEGIN");
 
@@ -1129,10 +1137,12 @@ export async function rejectIncomingTransfer(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
+    const actor = await resolveAuditActor(req);
+
     await logAuditTrail({
       templeId: tr.sourceTempleId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Transfer",
       targetName: tr.famName,
       targetId: tr.familyCode,
@@ -1158,7 +1168,6 @@ export async function rejectIncomingTransfer(req: Request, res: Response) {
 export async function deleteFamily(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    const { adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body || {};
 
     const checkRes = await pool.query(
       `SELECT * FROM families WHERE "id" = $1 OR "familyCode" = $1 LIMIT 1`,
@@ -1175,11 +1184,13 @@ export async function deleteFamily(req: Request, res: Response) {
     await pool.query(`DELETE FROM families WHERE "id" = $1`, [family.id]);
     await deleteRegistrationUser(family.email);
 
+    const actor = await resolveAuditActor(req);
+
     // Audit log
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: family.name,
       targetId: family.familyCode,
