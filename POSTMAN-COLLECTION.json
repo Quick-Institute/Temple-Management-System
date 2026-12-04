@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b7c1f0a2-3d64-4f9a-9f21-8f2a1c4d5e60",
     "name": "Temple Management System - Registration API",
-    "description": "Registration backend for the 3 frontend forms: /register/admin, /register/committeemember, /register/familyuser.\n\nRun order: 1) Health  2) Temples  3) Registration options  4) Register (pick a role)  5) Verify email  6) Mail status / Me.\n\nMail is SMTP only - set SMTP_HOST / SMTP_USER / SMTP_PASS in backend/.env. Without them the flow still works: the response returns the confirmation token and link.\nSuccessful registration auto-saves `token`, which the Me request uses.\n\nBase URL is set in the `baseUrl` collection variable (default http://localhost:5000).\n\nThe emailed link always points at FRONTEND_URL/auth/verify-email?token=… - a single URL; the API uses no result paths.",
+    "description": "Registration + temple-information backend for the Temple Management System, grouped into five role folders:\n1) Common - every role: health, temple list, reference data, sign-in (0b), email verification, forgot/reset password (7c, 7d, 7e), current user, error cases\n2) Super Administrator - the review queue: every record, one record, send back for changes, approve\n3) Temple Admin - own temples, create, update, Co-Administrators, deletion requests, drop a request, register\n4) Committee Member - register against an existing temple\n5) Family User - register with a NIC\n\nRun order: 0b (fills superToken)  1) Health  2-3c) Temples + reference data  3d-3s) Temple records: read, create, update, Co-Administrators and the approval lifecycle (the pages under frontend/src/pages/temple/ - needs `npm run seed:temples`)  4-6) Register (pick a role - fills token)  7) Verify email  7c-7e) Forgot / reset password  8-9) Mail status, Me.\n\nMail is SMTP only - set SMTP_HOST / SMTP_USER / SMTP_PASS in backend/.env. Without them the flow still works: the response returns the confirmation token and link.\nSuccessful registration auto-saves {{token}}, which the Me request uses.\n\nBase URL is set in the {{baseUrl}} collection variable (default http://localhost:5000).\n\nThe emailed links always point at the frontend - FRONTEND_URL/auth/verify-email?token=… and FRONTEND_URL/auth/reset-password?token=… - a single URL each; the API uses no result paths.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -22,6 +22,11 @@
       "type": "string"
     },
     {
+      "key": "templeRecordId",
+      "value": "t-rec-1",
+      "type": "string"
+    },
+    {
       "key": "verificationToken",
       "value": "",
       "type": "string"
@@ -32,6 +37,12 @@
       "type": "string"
     },
     {
+      "key": "resetToken",
+      "value": "",
+      "type": "string",
+      "description": "Saved by request 7c, used by 7d."
+    },
+    {
       "key": "district",
       "value": "Colombo",
       "type": "string"
@@ -40,697 +51,1739 @@
       "key": "committee",
       "value": "Dayaka Sabhawa",
       "type": "string"
+    },
+    {
+      "key": "superToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "coAdminId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "coAdminEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "superAdminEmail",
+      "value": "superadmin@quicksolution.lk"
+    },
+    {
+      "key": "superAdminPassword",
+      "value": "super@2026"
     }
   ],
   "item": [
     {
-      "name": "1. Health",
-      "event": [
+      "name": "1. Common - every role",
+      "description": "Health, temple list and reference data, sign-in, email verification, forgot/reset password, current user, and the deliberate 400 / 401 / 409 failures. Start here.",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "pm.test('database is reachable', () => pm.expect(pm.response.json().success).to.eql(true));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/health",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "health"
-          ]
-        },
-        "description": "Served by the admin module (src/routes/health.routes.ts) - it runs SELECT 1, so a 200 means Express and PostgreSQL are both up. 503 = database unreachable, 429 = more than 60 calls in a minute."
-      }
-    },
-    {
-      "name": "2. Temples - List (copy a templeCode)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const body = pm.response.json();",
-              "pm.test('15 temples seeded', () => pm.expect(body.count).to.eql(15));",
-              "const sam = body.temples.find(t => t.code === 'SMB-VIH-0042');",
-              "if (sam) { pm.collectionVariables.set('templeCode', sam.code); }"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/temples",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "temples"
-          ]
-        },
-        "description": "Lists the 15 seeded temples. committee-member and family-user registrations must use one of these `code` values as `templeCode`."
-      }
-    },
-    {
-      "name": "3. Temples - Get by code",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/temples/{{templeCode}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "temples",
-            "{{templeCode}}"
-          ]
-        },
-        "description": "Case-insensitive lookup, e.g. GET /api/temples/smb-vih-0042"
-      }
-    },
-    {
-      "name": "3b. Registration options (dropdown data)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const body = pm.response.json();",
-              "pm.test('three roles', () => pm.expect(body.roles).to.have.lengthOf(3));",
-              "pm.test('25 districts', () => pm.expect(body.districts).to.have.lengthOf(25));",
-              "pm.test('temples listed', () => pm.expect(body.temples.length).to.be.above(0));",
-              "if (body.districts?.length) { pm.collectionVariables.set('district', body.districts[4].en); }",
-              "if (body.committees?.length) { pm.collectionVariables.set('committee', body.committees[0]); }"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/registration/options",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "registration",
-            "options"
-          ]
-        },
-        "description": "Everything the three forms need: roles (+ their frontend path and required fields), designations per role, committees, the 25 districts in English and Sinhala, the password policy, and the temples a committee member or family user can join.\n\nSaves a valid `district` and `committee` for the other requests."
-      }
-    },
-    {
-      "name": "3c. Registration districts",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/registration/districts",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "registration",
-            "districts"
-          ]
-        },
-        "description": "Just the 25 districts, both languages. A district may be sent to the API in English or Sinhala; the API stores the English name."
-      }
-    },
-    {
-      "name": "4. Register - Temple Admin",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 201', () => pm.response.to.have.status(201));",
-              "const body = pm.response.json();",
-              "pm.test('success true', () => pm.expect(body.success).to.eql(true));",
-              "pm.test('role is temple-admin', () => pm.expect(body.user.role).to.eql('temple-admin'));",
-              "pm.test('no password in response', () => pm.expect(JSON.stringify(body)).to.not.include('passwordHash'));",
-              "if (body.token) { pm.collectionVariables.set('token', body.token); }",
-              "if (body.emailVerification?.token) {",
-              "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
-              "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
-              "}",
-              "if (body.user) { pm.collectionVariables.set('userId', body.user.id); }"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Sunil\",\n  \"lastName\": \"Perera\",\n  \"email\": \"sunil.admin@example.com\",\n  \"phone\": \"0771234567\",\n  \"designation\": \"Chief Incumbent Monk\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Frontend tab: /register/admin.\n`designation` must be one of: Chief Incumbent Monk | Authorized Religious Representative | Designated Technical Administrator | Other.\nIf Other, also send `designationOther`.\nTemple admins do NOT send templeName/templeCode."
-      }
-    },
-    {
-      "name": "4b. Register - Temple Admin (designation Other)",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Anura\",\n  \"lastName\": \"Bandara\",\n  \"email\": \"anura.trustee@example.com\",\n  \"phone\": \"0772223344\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Temple Trustee\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Same tab with designation = Other, which requires `designationOther`."
-      }
-    },
-    {
-      "name": "5. Register - Committee Member",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 201', () => pm.response.to.have.status(201));",
-              "const body = pm.response.json();",
-              "pm.test('temple linked', () => pm.expect(body.user.templeId).to.not.eql(null));",
-              "if (body.token) { pm.collectionVariables.set('token', body.token); }",
-              "if (body.emailVerification?.token) {",
-              "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
-              "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
-              "}"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Nimal\",\n  \"lastName\": \"Fernando\",\n  \"email\": \"nimal.committee@example.com\",\n  \"phone\": \"0712345678\",\n  \"templeName\": \"Sri Sambodhi Maha Viharaya\",\n  \"templeCode\": \"SMB-VIH-0042\",\n  \"village\": \"Kadolkele\",\n  \"district\": \"Gampaha\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"Secretary\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Frontend tab: /register/committeemember.\ncommittee: Dayaka Sabhawa | Event or Programme Committee | Other (+ committeeOther).\ndesignation: President | Vice-President | Secretary | Assistant Secretary | Treasurer | Committee Member | Other (+ designationOther).\ntempleCode must exist in the temples table (see request 2)."
-      }
-    },
-    {
-      "name": "5b. Register - Committee Member (Other/Other)",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Chamari\",\n  \"lastName\": \"Jayasuriya\",\n  \"email\": \"chamari.youth@example.com\",\n  \"phone\": \"0761112233\",\n  \"templeName\": \"Gangaramaya Viharaya\",\n  \"templeCode\": \"GNG-VIH-0001\",\n  \"village\": \"Hunupitiya\",\n  \"district\": \"Colombo\",\n  \"committee\": \"Other\",\n  \"committeeOther\": \"Youth Wing\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Coordinator\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Exercises the committeeOther + designationOther paths."
-      }
-    },
-    {
-      "name": "6. Register - Family User",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 201', () => pm.response.to.have.status(201));",
-              "const body = pm.response.json();",
-              "pm.test('nic stored', () => pm.expect(body.user.nic).to.not.eql(null));",
-              "if (body.token) { pm.collectionVariables.set('token', body.token); }",
-              "if (body.emailVerification?.token) {",
-              "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
-              "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
-              "}"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"family-user\",\n  \"firstName\": \"Kasun\",\n  \"lastName\": \"Silva\",\n  \"email\": \"kasun.family@example.com\",\n  \"phone\": \"0755551234\",\n  \"templeName\": \"Gangaramaya Viharaya\",\n  \"templeCode\": \"GNG-VIH-0001\",\n  \"nic\": \"901234567V\",\n  \"address\": \"45 Temple Road\",\n  \"village\": \"Hunupitiya\",\n  \"district\": \"Colombo\",\n  \"postalCode\": \"00200\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Frontend tab: /register/familyuser.\nnic: 9 digits + V/X or 12 digits (must be unique).\npostalCode: exactly 5 digits."
-      }
-    },
-    {
-      "name": "7. Verify email (uses token from register)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200 or 410 when expired', () => pm.expect([200, 410]).to.include(pm.response.code));",
-              "const body = pm.response.json();",
-              "if (pm.response.code === 200) {",
-              "  pm.test('email verified', () => pm.expect(body.user.emailVerified).to.eql(true));",
-              "}"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/verify-email?token={{verificationToken}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "verify-email"
-          ],
-          "query": [
+          "name": "0b. Sign in - Super Administrator (fills superToken)",
+          "event": [
             {
-              "key": "token",
-              "value": "{{verificationToken}}"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('role is super-admin', () => pm.expect(body.user.role).to.eql('super-admin'));",
+                  "pm.test('the hash never leaves the API', () => pm.expect(body.user).to.not.have.property('passwordHash'));",
+                  "pm.collectionVariables.set('superToken', body.token);",
+                  "pm.test('token stored in superToken', () => pm.expect(body.token).to.be.a('string'));"
+                ]
+              }
             }
-          ]
-        },
-        "description": "Clicking the emailed link hits this exact URL. `verificationToken` is saved automatically by any Register request above.\nRun a Register first, otherwise you get 400 TOKEN_REQUIRED.\nCodes: EMAIL_VERIFIED, ALREADY_VERIFIED, TOKEN_INVALID (400), TOKEN_EXPIRED (410)."
-      }
-    },
-    {
-      "name": "7b. Resend verification email",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"kasun.family@example.com\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/resend-verification",
-          "host": [
-            "{{baseUrl}}"
           ],
-          "path": [
-            "api",
-            "auth",
-            "resend-verification"
-          ]
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Email + password, one JWT back. The token carries role `super-admin`, which is what approve and request-changes check, and it is saved into `superToken` for 3o and 3p. The same token also works as `token` for 3f, 9 and every write request. The account is seeded by `npm run seed` (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD). 401 = wrong email or password (one message for both), 403 EMAIL_NOT_VERIFIED = confirm the address first, 403 ACCOUNT_SUSPENDED = status suspended, 429 = more than 10 attempts in 15 minutes."
+          }
         },
-        "description": "Issues a fresh 24-hour link and invalidates the previous one. Always answers the same way, so it cannot be used to discover which emails exist. Limited to 5 per 15 minutes."
-      }
-    },
-    {
-      "name": "8. Mail status (is SMTP configured?)",
-      "event": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const body = pm.response.json();",
-              "pm.test('smtpConfigured is a boolean', () => pm.expect(typeof body.smtpConfigured).to.eql('boolean'));",
-              "if (!body.smtpConfigured) { console.log('SMTP not configured - emails are skipped, the token is still returned by Register.'); }"
-            ]
+          "name": "4c. Sign in - Wrong password (expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('one message for a bad password and an unknown email', () => pm.expect(pm.response.json().message).to.eql('Email or password is incorrect.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"definitely-not-the-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "A wrong password and an email that does not exist answer the same 401 with the same sentence, so sign-in cannot be used to discover which addresses are registered. Missing fields answer 400 with `errors.email` / `errors.password`."
+          }
+        },
+        {
+          "name": "1. Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('database is reachable', () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Served by the admin module (src/routes/health.routes.ts) - it runs SELECT 1, so a 200 means Express and PostgreSQL are both up. 503 = database unreachable, 429 = more than 60 calls in a minute."
+          }
+        },
+        {
+          "name": "2. Temples - List (copy a templeCode)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('15 temples seeded', () => pm.expect(body.count).to.eql(15));",
+                  "const sam = body.temples.find(t => t.code === 'SMB-VIH-0042');",
+                  "if (sam) { pm.collectionVariables.set('templeCode', sam.code); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temples",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temples"
+              ]
+            },
+            "description": "Lists the 15 seeded temples. committee-member and family-user registrations must use one of these `code` values as `templeCode`."
+          }
+        },
+        {
+          "name": "3. Temples - Get by code",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temples/{{templeCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temples",
+                "{{templeCode}}"
+              ]
+            },
+            "description": "Case-insensitive lookup, e.g. GET /api/temples/smb-vih-0042"
+          }
+        },
+        {
+          "name": "3b. Registration options (dropdown data)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('three roles', () => pm.expect(body.roles).to.have.lengthOf(3));",
+                  "pm.test('25 districts', () => pm.expect(body.districts).to.have.lengthOf(25));",
+                  "pm.test('temples listed', () => pm.expect(body.temples.length).to.be.above(0));",
+                  "if (body.districts?.length) { pm.collectionVariables.set('district', body.districts[4].en); }",
+                  "if (body.committees?.length) { pm.collectionVariables.set('committee', body.committees[0]); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/registration/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "registration",
+                "options"
+              ]
+            },
+            "description": "Everything the three forms need: roles (+ their frontend path and required fields), designations per role, committees, the 25 districts in English and Sinhala, the password policy, and the temples a committee member or family user can join.\n\nSaves a valid `district` and `committee` for the other requests."
+          }
+        },
+        {
+          "name": "3c. Registration districts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/registration/districts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "registration",
+                "districts"
+              ]
+            },
+            "description": "Just the 25 districts, both languages. A district may be sent to the API in English or Sinhala; the API stores the English name."
+          }
+        },
+        {
+          "name": "7. Verify email (uses token from register)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 or 410 when expired', () => pm.expect([200, 410]).to.include(pm.response.code));",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('email verified', () => pm.expect(body.user.emailVerified).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/verify-email?token={{verificationToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "verify-email"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{verificationToken}}"
+                }
+              ]
+            },
+            "description": "Clicking the emailed link hits this exact URL. `verificationToken` is saved automatically by any Register request above.\nRun a Register first, otherwise you get 400 TOKEN_REQUIRED.\nCodes: EMAIL_VERIFIED, ALREADY_VERIFIED, TOKEN_INVALID (400), TOKEN_EXPIRED (410)."
+          }
+        },
+        {
+          "name": "7b. Resend verification email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"kasun.family@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/resend-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "resend-verification"
+              ]
+            },
+            "description": "Issues a fresh 24-hour link and invalidates the previous one. Always answers the same way, so it cannot be used to discover which emails exist. Limited to 5 per 15 minutes."
+          }
+        },
+        {
+          "name": "7c. Forgot password (sends the reset link)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer does not reveal whether the address has an account', () => pm.expect(body.message).to.include('If that address has an account'));",
+                  "if (body.reset && body.reset.token) {",
+                  "  pm.collectionVariables.set('resetToken', body.reset.token);",
+                  "  console.log('resetToken saved - run 7d next');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"kasun.family@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Frontend tab: /forgot-password.\nThe same 200 comes back for an address with an account, an address without one and a suspended account, so the request cannot be used to discover who is registered. The emailed link opens /reset-password?token=...\nexpiresInMinutes is 30 unless PASSWORD_RESET_TTL_MINUTES says otherwise.\nWith EXPOSE_VERIFICATION_LINK=true the response also carries reset.token and reset.resetUrl; this request saves the token as {{resetToken}}. Without SMTP the mail is skipped and reset.sent is false.\nLimited to 10 per 15 minutes per IP (RESET_RATE_LIMIT_MAX)."
+          }
+        },
+        {
+          "name": "7d. Reset password (uses resetToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200, or 400/410 for a spent or lapsed link', () => pm.expect([200, 400, 410]).to.include(pm.response.code));",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('password saved', () => pm.expect(body.message).to.include('updated'));",
+                  "} else {",
+                  "  pm.test('a machine-readable reason comes back', () => pm.expect(['TOKEN_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'ACCOUNT_SUSPENDED']).to.include(body.code));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"Kandy@2026\",\n  \"confirmPassword\": \"Kandy@2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "What the /reset-password screen sends when New password is submitted. Run 7c first - it saves {{resetToken}}.\nThe password rules match registration: 8+ characters, upper and lower case, a number and a symbol. Field errors come back under errors.password and errors.confirmPassword.\nThe link works once: a second use answers 400 TOKEN_INVALID, a lapsed one 410 TOKEN_EXPIRED. Afterwards only the new password signs in."
+          }
+        },
+        {
+          "name": "7e. Check a reset link (does not spend it)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200, or 400/410 for a used or lapsed link', () => pm.expect([200, 400, 410]).to.include(pm.response.code));",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('the link is still usable', () => pm.expect(body.valid).to.eql(true));",
+                  "} else {",
+                  "  pm.test('why not', () => pm.expect(['TOKEN_USED', 'TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_REQUIRED', 'ACCOUNT_SUSPENDED']).to.include(body.code));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/reset-password/validate?token={{resetToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "reset-password",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{resetToken}}"
+                }
+              ]
+            },
+            "description": "What the /reset-password page asks the moment it opens - it decides which panel is drawn before the user types anything. It only reads: run it as often as you like and 7d still works.\nRun 7c first (it saves {{resetToken}}), then this, then 7d.\nAfter a successful 7d, run this again: 400 TOKEN_USED - \"This reset link has already been used.\" A lapsed link answers 410 TOKEN_EXPIRED, an unknown one 400 TOKEN_INVALID."
+          }
+        },
+        {
+          "name": "8. Mail status (is SMTP configured?)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('smtpConfigured is a boolean', () => pm.expect(typeof body.smtpConfigured).to.eql('boolean'));",
+                  "if (!body.smtpConfigured) { console.log('SMTP not configured - emails are skipped, the token is still returned by Register.'); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/mail-status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "mail-status"
+              ]
+            },
+            "description": "Reports whether SMTP_HOST / SMTP_USER are set. Mail is SMTP only: when this is false, registration still succeeds and returns emailVerification.sent = false with the reason."
+          }
+        },
+        {
+          "name": "9. Get current user (Bearer token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Uses the token saved automatically by any successful Register request. Run a Register request first, otherwise you get 401."
+          }
+        },
+        {
+          "name": "11. Errors - Missing/weak fields (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('field errors returned', () => pm.expect(pm.response.json()).to.have.property('errors'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"family-user\",\n  \"firstName\": \"\",\n  \"lastName\": \"\",\n  \"email\": \"not-an-email\",\n  \"phone\": \"\",\n  \"password\": \"weak\",\n  \"confirmPassword\": \"nope\",\n  \"postalCode\": \"12\",\n  \"nic\": \"123\",\n  \"agreedToTerms\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Every invalid field is reported at once in `errors`, so the form can highlight them."
+          }
+        },
+        {
+          "name": "12. Errors - Duplicate email (expect 409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Sunil\",\n  \"lastName\": \"Perera\",\n  \"email\": \"sunil.admin@example.com\",\n  \"phone\": \"0771234567\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Trustee\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Run request 4 first, then this one. Expect 409 with errors.email."
+          }
+        },
+        {
+          "name": "13. Errors - Unknown temple code (expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Test\",\n  \"lastName\": \"User\",\n  \"email\": \"unknown.temple@example.com\",\n  \"phone\": \"0770000000\",\n  \"templeName\": \"Nowhere Viharaya\",\n  \"templeCode\": \"XXX-VIH-9999\",\n  \"village\": \"Nowhere\",\n  \"district\": \"Colombo\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"President\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Temple code is validated against the temples table."
+          }
+        },
+        {
+          "name": "13b. Errors - District/designation not in the list (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('district rejected', () => pm.expect(body.errors).to.have.property('district'));",
+                  "pm.test('designation rejected', () => pm.expect(body.errors).to.have.property('designation'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Test\",\n  \"lastName\": \"Lists\",\n  \"email\": \"lists.test@example.com\",\n  \"phone\": \"0770000001\",\n  \"templeName\": \"Sri Sambodhi Maha Viharaya\",\n  \"templeCode\": \"SMB-VIH-0042\",\n  \"village\": \"Kadolkele\",\n  \"district\": \"Narnia\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"Chief Incumbent Monk\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "District and designation are checked against the lists from GET /api/registration/options: the district must be one of the 25 (English or Sinhala) and the designation must belong to the role - \"Chief Incumbent Monk\" is a temple-admin designation, not a committee one."
+          }
+        },
+        {
+          "name": "14. Errors - No token (expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Auth guard check without the Authorization header."
           }
         }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/mail-status",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "mail-status"
-          ]
-        },
-        "description": "Reports whether SMTP_HOST / SMTP_USER are set. Mail is SMTP only: when this is false, registration still succeeds and returns emailVerification.sent = false with the reason."
-      }
+      ]
     },
     {
-      "name": "9. Get current user (Bearer token)",
-      "event": [
+      "name": "2. Super Administrator",
+      "description": "The review queue, run with {{superToken}} from 0b: every record, one record, send back for changes, approve.",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));"
-            ]
+          "name": "3d. Temple records - List (all)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('records seeded', () => pm.expect(body.total).to.be.at.least(5));",
+                  "pm.test('counts add up', () => {",
+                  "  const sum = Object.entries(body.counts).reduce((total, [key, value]) => key === 'all' ? total : total + value, 0);",
+                  "  pm.expect(body.counts.all).to.eql(sum);",
+                  "});",
+                  "if (body.temples.length) { pm.collectionVariables.set('templeRecordId', body.temples[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records"
+              ]
+            },
+            "description": "Lists the temple information records the pages under frontend/src/pages/temple/ render. Returns a summary per temple (id, registrationId, name, status, village, district, coAdminCount, seats), the status counts for the filter chips, and pagination info. Run `npm run seed:temples` in backend/ before this request."
+          }
+        },
+        {
+          "name": "3e. Temple records - List (status, search, paging)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('only Active rows', () => body.temples.forEach(t => pm.expect(t.status).to.eql('Active')));",
+                  "pm.test('search matched', () => body.temples.forEach(t => {",
+                  "  const hay = `${t.name} ${t.village ?? ''} ${t.district ?? ''}`.toLowerCase();",
+                  "  pm.expect(hay).to.include('bodhi');",
+                  "}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records?status=Active&search=bodhi&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Active"
+                },
+                {
+                  "key": "search",
+                  "value": "bodhi"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Same endpoint with the list page's controls: `status` is one of all / Pending approval / Active / Changes requested / Deletion requested; `search` matches name, village, district or registration id (case-insensitive); `page` and `limit` page the result (limit is capped at 50)."
+          }
+        },
+        {
+          "name": "3g. Temple record - One (full detail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json().temple;",
+                  "pm.test('33 fields', () => pm.expect(Object.keys(t)).to.have.lengthOf(33));",
+                  "pm.test('collections are arrays', () => ['facilities','danaSessions','capacity','coAdmins','committee','documents','ownerEmails']",
+                  "  .forEach(k => pm.expect(t[k]).to.be.an('array')));",
+                  "pm.test('banking object', () => ['bank','branch','accountName','accountNumber']",
+                  "  .forEach(k => pm.expect(t.banking[k]).to.be.a('string')));",
+                  "pm.test('dates are ISO', () => pm.expect(t.submittedOn).to.match(/^\\d{4}-\\d{2}-\\d{2}$/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}"
+              ]
+            },
+            "description": "One full record, exactly the 33 fields the details page reads: facilities, danaSessions, capacity, banking, coAdmins, committee, documents, owner emails and the lifecycle dates. `templeRecordId` is filled by request 3d (default t-rec-1)."
+          }
+        },
+        {
+          "name": "3h. Errors - Unknown temple record (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('message', () => pm.expect(pm.response.json().message).to.match(/not found/i));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/does-not-exist",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "does-not-exist"
+              ]
+            },
+            "description": "Expect 404 - an unknown temple id."
+          }
+        },
+        {
+          "name": "3o. Lifecycle - Send back for changes (super admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('note stored', () => pm.expect(pm.response.json().temple.reviewNote).to.eql('Please attach the land deed.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{superToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Please attach the land deed.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/request-changes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "request-changes"
+              ]
+            },
+            "description": "System administrator only. Sets status 'Changes requested' and stores the note the temple sees. Needs {{superToken}} - see POSTMAN.md section 3o for the one-line command that prints one."
+          }
+        },
+        {
+          "name": "3p. Lifecycle - Approve (super admin, issues registration id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('registration id issued', () => pm.expect(body.registrationId).to.match(/^[A-Z]{3}-VIH-\\d{4}$/));",
+                  "pm.test('now Active', () => pm.expect(body.temple.status).to.eql('Active'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{superToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "approve"
+              ]
+            },
+            "description": "System administrator only. Sets status 'Active', stamps approvedOn and issues a registration id such as SRI-VIH-0046 (three letters from the name, -VIH-, next free serial)."
           }
         }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{token}}",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/me",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "me"
-          ]
-        },
-        "description": "Uses the token saved automatically by any successful Register request. Run a Register request first, otherwise you get 401."
-      }
+      ]
     },
     {
-      "name": "11. Errors - Missing/weak fields (expect 400)",
-      "event": [
+      "name": "3. Temple Admin",
+      "description": "Own temples, create, update, Co-Administrators, deletion requests, drop a request, and registration. Needs {{token}} from a successful Register.",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 400', () => pm.response.to.have.status(400));",
-              "pm.test('field errors returned', () => pm.expect(pm.response.json()).to.have.property('errors'));"
-            ]
+          "name": "3f. Temple records - My temples (Bearer token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('counts present', () => pm.expect(pm.response.json().counts).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "mine"
+              ]
+            },
+            "description": "The temples the signed-in Temple Admin controls. Needs `Authorization: Bearer {{token}}` - `token` is filled automatically by any successful Register request (4, 4b, 5, 5b or 6); request 9 only uses it. Filters the token's email against the temple_owners table, so a newly registered user legitimately gets total 0. To see rows without a token use 3e with ?ownerEmail=templeadmin@temple.lk."
+          }
+        },
+        {
+          "name": "3i. Errors - My temples without token (expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "mine"
+              ]
+            },
+            "description": "Expect 401 - /mine needs a Bearer token and this request sends none. A non-JWT value gives 'must carry the JWT from the Register response', an old one gives 'Session token expired', and a token from another JWT_SECRET gives 'Token rejected by this server'."
+          }
+        },
+        {
+          "name": "3j. Temple record - Create (needs token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const t = pm.response.json().temple;",
+                  "pm.test('pending approval', () => pm.expect(t.status).to.eql('Pending approval'));",
+                  "pm.test('no registration id yet', () => pm.expect(t.registrationId).to.eql(null));",
+                  "pm.test('submitter is the owner', () => pm.expect(t.ownerEmails.length).to.be.at.least(1));",
+                  "pm.collectionVariables.set('templeRecordId', t.id);",
+                  "pm.collectionVariables.set('coAdminEmail', `co.${Date.now()}@example.com`);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sri Test Viharaya {{$timestamp}}\",\n  \"type\": \"Purana Viharaya\",\n  \"chiefIncumbent\": \"Ven. Test Thero\",\n  \"established\": \"1911\",\n  \"description\": \"Created from the Postman collection.\",\n  \"address\": \"Temple Road\",\n  \"village\": \"Wattegama\",\n  \"gnDivision\": \"Wattegama\",\n  \"dsDivision\": \"Pathadumbara\",\n  \"district\": \"Kandy\",\n  \"province\": \"Central\",\n  \"postalCode\": \"20810\",\n  \"phone\": \"+94 81 234 5678\",\n  \"phoneAlt\": \"+94 77 123 4567\",\n  \"email\": \"office@test-viharaya.example\",\n  \"website\": \"test-viharaya.example\",\n  \"landExtent\": \"1 acre\",\n  \"facilities\": [\n    \"Dana Salawa\",\n    \"Library\"\n  ],\n  \"danaSessions\": [\n    \"Morning Dana\",\n    \"Lunch Dana\"\n  ],\n  \"capacity\": [\n    {\n      \"label\": \"Dana hall\",\n      \"seats\": \"150\"\n    }\n  ],\n  \"banking\": {\n    \"bank\": \"People's Bank\",\n    \"branch\": \"Wattegama\",\n    \"accountName\": \"Dayaka Sabha\",\n    \"accountNumber\": \"1234567890\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records"
+              ]
+            },
+            "description": "Creates a temple request. The caller becomes its owner, status is 'Pending approval' and submittedOn is today. Needs a Bearer token - any successful Register request fills {{token}}."
+          }
+        },
+        {
+          "name": "3k. Temple record - Update (PATCH)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json().temple;",
+                  "pm.test('phone applied', () => pm.expect(t.phone).to.eql('+94 81 999 0000'));",
+                  "pm.test('untouched field kept', () => pm.expect(t.district).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"+94 81 999 0000\",\n  \"village\": \"Wattegama Town\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}"
+              ]
+            },
+            "description": "Sends only the fields that change; everything else is left alone. Allowed while the record is Active, Pending approval or Changes requested, and only by an admin listed in temple_owners."
+          }
+        },
+        {
+          "name": "3l. Co-Administrator - Appoint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const co = pm.response.json().coAdmin;",
+                  "pm.test('ISO appointment date', () => pm.expect(co.appointedOn).to.match(/^\\d{4}-\\d{2}-\\d{2}$/));",
+                  "pm.collectionVariables.set('coAdminId', co.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"Designated Technical Administrator\",\n  \"name\": \"Test Person\",\n  \"email\": \"{{coAdminEmail}}\",\n  \"phone\": \"0771234567\",\n  \"reference\": \"NIC 199012345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "co-admins"
+              ]
+            },
+            "description": "Appoints a Co-Administrator. A person may serve only one temple, so the email is unique across all temples (409 otherwise). {{coAdminEmail}} was created by 3j."
+          }
+        },
+        {
+          "name": "3m. Co-Administrator - Update (PATCH, partial)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('only the sent field moved', () => pm.expect(body.coAdmin.status).to.eql('Suspended'));",
+                  "pm.test('the rest of the person is untouched', () => pm.expect(body.coAdmin.email).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Suspended\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "co-admins",
+                "{{coAdminId}}"
+              ]
+            },
+            "description": "The PATCH is partial - send only what changes. This is the body the details screen's status switch sends.\nKeys: role, name, email, phone, reference, status (Active | Invited | Suspended). An empty body is 400 'Nothing to update.', an unknown {{coAdminId}} is 404, and an email already appointed elsewhere is 409.\nRun 3l first - it saves {{coAdminId}}."
+          }
+        },
+        {
+          "name": "3mb. Co-Administrator - Duplicate (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('explains why', () => pm.expect(pm.response.json().message).to.match(/already a Co-Administrator/i));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"Village Representative\",\n  \"name\": \"Test Person\",\n  \"email\": \"{{coAdminEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "co-admins"
+              ]
+            },
+            "description": "Expect 409 - the same person cannot hold two appointments on one temple (or on two temples)."
+          }
+        },
+        {
+          "name": "3n. Co-Administrator - Remove",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins/{{coAdminId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "co-admins",
+                "{{coAdminId}}"
+              ]
+            },
+            "description": "Removes the appointment created by 3l."
+          }
+        },
+        {
+          "name": "3q. Lifecycle - Request deletion, then cancel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('deletion requested', () => pm.expect(pm.response.json().temple.status).to.eql('Deletion requested'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/request-deletion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "request-deletion"
+              ]
+            },
+            "description": "The temple admin asks the system administrator to delete an Active temple. Status becomes 'Deletion requested' and deletionRequestedOn is stamped. Run 3r afterwards to cancel."
+          }
+        },
+        {
+          "name": "3r. Lifecycle - Cancel deletion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('back to Active', () => pm.expect(pm.response.json().temple.status).to.eql('Active'));",
+                  "pm.test('date cleared', () => pm.expect(pm.response.json().temple.deletionRequestedOn).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records/{{templeRecordId}}/cancel-deletion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records",
+                "{{templeRecordId}}",
+                "cancel-deletion"
+              ]
+            },
+            "description": "Puts an Active temple back and clears the date."
+          }
+        },
+        {
+          "name": "3s. Errors - Write without a token (expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"No token\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/temple-records",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "temple-records"
+              ]
+            },
+            "description": "Expect 401 - every write needs a Bearer token."
+          }
+        },
+        {
+          "name": "4. Register - Temple Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('success true', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('role is temple-admin', () => pm.expect(body.user.role).to.eql('temple-admin'));",
+                  "pm.test('no password in response', () => pm.expect(JSON.stringify(body)).to.not.include('passwordHash'));",
+                  "if (body.token) { pm.collectionVariables.set('token', body.token); }",
+                  "if (body.emailVerification?.token) {",
+                  "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
+                  "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
+                  "}",
+                  "if (body.user) { pm.collectionVariables.set('userId', body.user.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Sunil\",\n  \"lastName\": \"Perera\",\n  \"email\": \"sunil.admin@example.com\",\n  \"phone\": \"0771234567\",\n  \"designation\": \"Chief Incumbent Monk\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Frontend tab: /register/admin.\n`designation` must be one of: Chief Incumbent Monk | Authorized Religious Representative | Designated Technical Administrator | Other.\nIf Other, also send `designationOther`.\nTemple admins do NOT send templeName/templeCode."
+          }
+        },
+        {
+          "name": "4b. Register - Temple Admin (designation Other)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Anura\",\n  \"lastName\": \"Bandara\",\n  \"email\": \"anura.trustee@example.com\",\n  \"phone\": \"0772223344\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Temple Trustee\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Same tab with designation = Other, which requires `designationOther`."
           }
         }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"family-user\",\n  \"firstName\": \"\",\n  \"lastName\": \"\",\n  \"email\": \"not-an-email\",\n  \"phone\": \"\",\n  \"password\": \"weak\",\n  \"confirmPassword\": \"nope\",\n  \"postalCode\": \"12\",\n  \"nic\": \"123\",\n  \"agreedToTerms\": false\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Every invalid field is reported at once in `errors`, so the form can highlight them."
-      }
+      ]
     },
     {
-      "name": "12. Errors - Duplicate email (expect 409)",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"temple-admin\",\n  \"firstName\": \"Sunil\",\n  \"lastName\": \"Perera\",\n  \"email\": \"sunil.admin@example.com\",\n  \"phone\": \"0771234567\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Trustee\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Run request 4 first, then this one. Expect 409 with errors.email."
-      }
-    },
-    {
-      "name": "13. Errors - Unknown temple code (expect 400)",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Test\",\n  \"lastName\": \"User\",\n  \"email\": \"unknown.temple@example.com\",\n  \"phone\": \"0770000000\",\n  \"templeName\": \"Nowhere Viharaya\",\n  \"templeCode\": \"XXX-VIH-9999\",\n  \"village\": \"Nowhere\",\n  \"district\": \"Colombo\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"President\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "Temple code is validated against the temples table."
-      }
-    },
-    {
-      "name": "13b. Errors - District/designation not in the list (expect 400)",
-      "event": [
+      "name": "4. Committee Member",
+      "description": "Register against an existing temple - with a temple code, or with the temple's name when the code is unknown.",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 400', () => pm.response.to.have.status(400));",
-              "const body = pm.response.json();",
-              "pm.test('district rejected', () => pm.expect(body.errors).to.have.property('district'));",
-              "pm.test('designation rejected', () => pm.expect(body.errors).to.have.property('designation'));"
-            ]
+          "name": "5. Register - Committee Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('temple linked', () => pm.expect(body.user.templeId).to.not.eql(null));",
+                  "if (body.token) { pm.collectionVariables.set('token', body.token); }",
+                  "if (body.emailVerification?.token) {",
+                  "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
+                  "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Nimal\",\n  \"lastName\": \"Fernando\",\n  \"email\": \"nimal.committee@example.com\",\n  \"phone\": \"0712345678\",\n  \"templeName\": \"Sri Sambodhi Maha Viharaya\",\n  \"templeCode\": \"SMB-VIH-0042\",\n  \"village\": \"Kadolkele\",\n  \"district\": \"Gampaha\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"Secretary\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Frontend tab: /register/committeemember.\ncommittee: Dayaka Sabhawa | Event or Programme Committee | Other (+ committeeOther).\ndesignation: President | Vice-President | Secretary | Assistant Secretary | Treasurer | Committee Member | Other (+ designationOther).\ntempleCode must exist in the temples table (see request 2)."
+          }
+        },
+        {
+          "name": "5b. Register - Committee Member (Other/Other)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Chamari\",\n  \"lastName\": \"Jayasuriya\",\n  \"email\": \"chamari.youth@example.com\",\n  \"phone\": \"0761112233\",\n  \"templeName\": \"Gangaramaya Viharaya\",\n  \"templeCode\": \"GNG-VIH-0001\",\n  \"village\": \"Hunupitiya\",\n  \"district\": \"Colombo\",\n  \"committee\": \"Other\",\n  \"committeeOther\": \"Youth Wing\",\n  \"designation\": \"Other\",\n  \"designationOther\": \"Coordinator\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Exercises the committeeOther + designationOther paths."
           }
         }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"committee-member\",\n  \"firstName\": \"Test\",\n  \"lastName\": \"Lists\",\n  \"email\": \"lists.test@example.com\",\n  \"phone\": \"0770000001\",\n  \"templeName\": \"Sri Sambodhi Maha Viharaya\",\n  \"templeCode\": \"SMB-VIH-0042\",\n  \"village\": \"Kadolkele\",\n  \"district\": \"Narnia\",\n  \"committee\": \"Dayaka Sabhawa\",\n  \"designation\": \"Chief Incumbent Monk\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "register"
-          ]
-        },
-        "description": "District and designation are checked against the lists from GET /api/registration/options: the district must be one of the 25 (English or Sinhala) and the designation must belong to the role - \"Chief Incumbent Monk\" is a temple-admin designation, not a committee one."
-      }
+      ]
     },
     {
-      "name": "14. Errors - No token (expect 401)",
-      "event": [
+      "name": "5. Family User",
+      "description": "Register as a family member - needs a NIC and a postal code, and no temple code.",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status 401', () => pm.response.to.have.status(401));"
-            ]
+          "name": "6. Register - Family User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('nic stored', () => pm.expect(body.user.nic).to.not.eql(null));",
+                  "if (body.token) { pm.collectionVariables.set('token', body.token); }",
+                  "if (body.emailVerification?.token) {",
+                  "  pm.collectionVariables.set('verificationToken', body.emailVerification.token);",
+                  "  pm.collectionVariables.set('verificationUrl', body.emailVerification.verifyUrl);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"family-user\",\n  \"firstName\": \"Kasun\",\n  \"lastName\": \"Silva\",\n  \"email\": \"kasun.family@example.com\",\n  \"phone\": \"0755551234\",\n  \"templeName\": \"Gangaramaya Viharaya\",\n  \"templeCode\": \"GNG-VIH-0001\",\n  \"nic\": \"901234567V\",\n  \"address\": \"45 Temple Road\",\n  \"village\": \"Hunupitiya\",\n  \"district\": \"Colombo\",\n  \"postalCode\": \"00200\",\n  \"password\": \"Temple@2026\",\n  \"confirmPassword\": \"Temple@2026\",\n  \"agreedToTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Frontend tab: /register/familyuser.\nnic: 9 digits + V/X or 12 digits (must be unique).\npostalCode: exactly 5 digits."
           }
         }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/auth/me",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "me"
-          ]
-        },
-        "description": "Auth guard check without the Authorization header."
-      }
+      ]
     }
   ]
 }

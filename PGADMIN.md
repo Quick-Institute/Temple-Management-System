@@ -223,11 +223,48 @@ You can run this as many times as you like. It never deletes your data - it only
 Open `backend/db/schema.sql` the same way as above and run it once. It makes 6 tables: `users`,
 `families`, `family_members`, `family_transfers`, `temples`, `audit_logs`.
 
+### C. The temple information tables (the temple pages)
+
+`backend/db/temple-records.sql` extends `public.temples` - 24 extra columns such as `status`,
+`registrationId`, `chiefIncumbent`, `bankName` - and creates five child tables:
+
+| Table              | What is in it                                                                                                      |
+|--------------------|--------------------------------------------------------------------------------------------------------------------|
+| `temple_owners`    | which email administers the temple (this is what the `403 You can only change temples you administer` check reads) |
+| `temple_capacity`  | the seating rows on the details page                                                                               |
+| `temple_co_admins` | Co-Administrators, one temple per person                                                                           |
+| `temple_committee` | Dayaka Sabha committee rows                                                                                        |
+| `temple_documents` | the document list card                                                                                             |
+
+**Way 1 - with your program**
+
+- **pgAdmin 4:** select `temple_management`, open **Tools → Query Tool**, open
+  `backend/db/temple-records.sql`, press **F5**.
+- **DataGrip:** right-click `backend/db/temple-records.sql` → **Run 'temple-records.sql'**, choose the
+  `temple_management` data source, click **Run**.
+
+**Way 2 - with one command** (also inserts the five demo records)
+
+```bash
+cd backend
+npm run seed:temples
+```
+
+You will see `Applying db/temple-records.sql ...` and the record counts. Safe to run twice - every
+statement is `IF NOT EXISTS` and every record is an upsert.
+
+**Why the file says `public."temples"` and not just `"temples"`.** There are two tables called
+`temples`: `registration.temples` (the sign-up list of 15 temple codes) and `public.temples` (the full
+temple record). Writing the schema name in full means the statements always hit the right one, even
+when your default schema is `registration` - and your editor can resolve the columns without asking.
+
 ### See the tables in your program
 
 **pgAdmin 4:** right-click `temple_management` → **Refresh**, then open
 `Schemas → registration → Tables`. You should see `temples`, `users` and
-`email_verification_tokens`.
+`email_verification_tokens`. Under `Schemas → public → Tables` you should see `temples`,
+`temple_owners`, `temple_capacity`, `temple_co_admins`, `temple_committee` and `temple_documents`
+(after Step 4 B and C - `temples` then has 35 columns).
 
 **DataGrip:** DataGrip hides everything except the `public` schema. Click `temple_management`, open the **Schemas** tab
 on the right, and tick `public` and `registration`. Right-click `registration` → **Set as Default Schema**, so your
@@ -339,7 +376,8 @@ FROM registration.temples;
 -- the last few people who signed up
 SELECT id, email, role, email_verified, created_at
 FROM registration.users
-ORDER BY created_at DESC LIMIT 20;
+ORDER BY created_at DESC
+LIMIT 20;
 
 -- emails that are still waiting to be confirmed
 SELECT user_id, expires_at
@@ -348,7 +386,7 @@ ORDER BY expires_at DESC;
 
 -- mark a test account as confirmed, so you can sign in with it
 UPDATE registration.users
-SET email_verified = TRUE,
+SET email_verified    = TRUE,
     email_verified_at = NOW()
 WHERE email = 'someone@example.com';
 ```
@@ -371,21 +409,24 @@ Stop `npm run dev`, close extra query tabs, and try again.
 
 ## 13. If something goes wrong
 
-| What you see                                         | What it means and what to do                                                                                                                                                  |
-|------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `password authentication failed for user "postgres"` | The password is wrong. Reset it: `sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'newpass';"` (Windows: **SQL Shell (psql)** in the Start menu), then fix `.env` |
-| `could not connect to server: Connection refused`    | PostgreSQL is not running. Windows: start the `postgresql-x64-18` service. macOS: `brew services start postgresql@18`. Linux: `sudo systemctl start postgresql`               |
-| `database "temple_management" does not exist`        | You skipped Step 3, or the name is spelled differently                                                                                                                        |
-| `database "temple_db" does not exist`                | `.env` still has the example name. Write the database you really made                                                                                                         |
-| `schema "registration" does not exist`               | Run Step 4 A (`npm run seed`) - it creates the schema itself                                                                                                                  |
-| `relation "temples" does not exist`                  | You are on the `public` schema. Write `registration.temples`, or set `registration` as the default schema                                                                     |
-| The table list looks empty                           | The list is old. Refresh: `F5` in pgAdmin, `Ctrl+F5` / `⌘F5` in DataGrip                                                                                                      |
-| DataGrip shows only `public`                         | Tick `registration` in the **Schemas** tab (Step 4)                                                                                                                           |
-| DataGrip says driver files are missing               | Click **Download missing driver files** (needs internet once)                                                                                                                 |
-| `EADDRINUSE :5000`                                   | The backend is already running somewhere. Close it, or change `PORT` in `.env`                                                                                                |
-| Backend stops with `Could not start the API`         | PostgreSQL is off, or `DATABASE_URL` is wrong. The line above the error says which                                                                                            |
-| pgAdmin shows a red ✕ next to `LocalHost`           | Right-click it → **Connect Server**, type the password                                                                                                                        |
-| Nothing happens when you press run                   | Click inside the query text first, then press the run key again                                                                                                               |
+| What you see                                                                                                                                                           | What it means and what to do                                                                                                                                                                                                                                                                                                                                                                                                                            |
+|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `password authentication failed for user "postgres"`                                                                                                                   | The password is wrong. Reset it: `sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'newpass';"` (Windows: **SQL Shell (psql)** in the Start menu), then fix `.env`                                                                                                                                                                                                                                                                           |
+| `could not connect to server: Connection refused`                                                                                                                      | PostgreSQL is not running. Windows: start the `postgresql-x64-18` service. macOS: `brew services start postgresql@18`. Linux: `sudo systemctl start postgresql`                                                                                                                                                                                                                                                                                         |
+| `database "temple_management" does not exist`                                                                                                                          | You skipped Step 3, or the name is spelled differently                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `database "temple_db" does not exist`                                                                                                                                  | `.env` still has the example name. Write the database you really made                                                                                                                                                                                                                                                                                                                                                                                   |
+| `schema "registration" does not exist`                                                                                                                                 | Run Step 4 A (`npm run seed`) - it creates the schema itself                                                                                                                                                                                                                                                                                                                                                                                            |
+| `relation "temples" does not exist`                                                                                                                                    | You are on the `public` schema. Write `registration.temples`, or set `registration` as the default schema                                                                                                                                                                                                                                                                                                                                               |
+| The table list looks empty                                                                                                                                             | The list is old. Refresh: `F5` in pgAdmin, `Ctrl+F5` / `⌘F5` in DataGrip                                                                                                                                                                                                                                                                                                                                                                                |
+| DataGrip shows only `public`                                                                                                                                           | Tick `registration` in the **Schemas** tab (Step 4)                                                                                                                                                                                                                                                                                                                                                                                                     |
+| DataGrip says driver files are missing                                                                                                                                 | Click **Download missing driver files** (needs internet once)                                                                                                                                                                                                                                                                                                                                                                                           |
+| `EADDRINUSE :5000`                                                                                                                                                     | The backend is already running somewhere. Close it, or change `PORT` in `.env`                                                                                                                                                                                                                                                                                                                                                                          |
+| Backend stops with `Could not start the API`                                                                                                                           | PostgreSQL is off, or `DATABASE_URL` is wrong. The line above the error says which                                                                                                                                                                                                                                                                                                                                                                      |
+| pgAdmin shows a red ✕ next to `LocalHost`                                                                                                                             | Right-click it → **Connect Server**, type the password                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Nothing happens when you press run                                                                                                                                     | Click inside the query text first, then press the run key again                                                                                                                                                                                                                                                                                                                                                                                         |
+| The editor underlines every column: `Unable to resolve column 'status'`, `Unable to resolve table 'temple_co_admins'` (in `TempleRecord.ts`, `seed-temple-records.ts`) | Nothing is broken - that is the editor checking SQL against a database. It means the data source it is looking at has no such columns/tables yet. Run Step 4 C (`npm run seed:temples`), then refresh the data source: **pgAdmin 4** `F5` on the database, **DataGrip** right-click the schema → **Refresh** (`Ctrl+F5`). Then check the data source really points at `temple_management` and not another database                                      |
+| `Column 't."status"' is invalid in the select list because it is not contained in either an aggregate function or the GROUP BY clause`                                 | That sentence is **SQL Server** wording, so your editor is reading the code as the wrong database language. The query is valid PostgreSQL (`GROUP BY t."status"` is right there, and the API returns it). Set the dialect: **Settings → Languages & Frameworks → SQL Dialects** → *Project SQL Dialect* = **PostgreSQL** (add an entry for the folder `backend` as well). Also make sure the data source itself is a **PostgreSQL** one, not SQL Server |
+| Same underline, but the tables do exist                                                                                                                                | The editor is reading `registration.temples` instead of `public.temples` because `registration` is the default schema. Make `public` the default too, or untick the inspection: **Settings → Editor → Inspections → SQL → Unresolved reference**                                                                                                                                                                                                        |                                                                                                               |
 
 ---
 

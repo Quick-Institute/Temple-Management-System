@@ -2,8 +2,14 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { randomInt, randomBytes } from "crypto";
 import pool from "../config/database.js";
-import { logAuditTrail } from "../services/audit.service.js";
-import { getOrCreateTemple } from "../services/temple.service.js";
+import { logAuditTrail, resolveAuditActor } from "../services/audit.service.js";
+import {
+  getOrCreateTemple,
+  syncRegistrationUser,
+  updateRegistrationUserByEmail,
+  syncRegistrationUserStatus,
+  deleteRegistrationUser,
+} from "../services/temple.service.js";
 
 // Helper to generate cryptographically secure identifiers
 function generateSecureId(prefix: string): string {
@@ -311,8 +317,6 @@ export async function createFamily(req: Request, res: Response) {
       members = [],
       enrollmentType = "manual",
       enrollmentMode = "Admin-Assisted Clergy Registration",
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     if (!firstName || !lastName || !phone || !address || !village || !district) {
@@ -446,13 +450,39 @@ export async function createFamily(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
+    if (cleanEmail && passwordHash) {
+      await syncRegistrationUser({
+        role: "family-user",
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: cleanEmail,
+        phone: cleanPhone,
+        passwordHash,
+        templeId,
+        templeCode: templeCode || null,
+        templeName: templeName || null,
+        nic: cleanNic.startsWith("NIC-") ? null : cleanNic,
+        address: address.trim(),
+        village: village.trim(),
+        district: district.trim(),
+        postalCode: postalCode ? postalCode.trim() : null,
+        status: "active",
+      });
+    }
+
     createdFamily.members = memberRecords;
+
+    const actor = await resolveAuditActor(
+      req,
+      enrollmentType === "qr" ? "Self-Service QR Devotee" : "Temple Administrator",
+      enrollmentType === "qr" ? "Family Member" : "Temple Admin"
+    );
 
     // Log Audit Trail (FR-14)
     await logAuditTrail({
       templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: headFullName,
       targetId: familyCode,
@@ -500,8 +530,6 @@ export async function updateFamily(req: Request, res: Response) {
       danaTurnNotes,
       clericalNotes,
       members,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     const existingRes = await client.query(
@@ -570,11 +598,25 @@ export async function updateFamily(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
+    await updateRegistrationUserByEmail(current.email, {
+      firstName: firstName ? firstName.trim() : undefined,
+      lastName: lastName ? lastName.trim() : undefined,
+      email: email ? email.trim().toLowerCase() : undefined,
+      phone: phone ? phone.trim() : undefined,
+      address: address ? address.trim() : undefined,
+      village: village ? village.trim() : undefined,
+      district: district ? district.trim() : undefined,
+      postalCode: postalCode ? postalCode.trim() : undefined,
+      status: status ? (status === "Active" ? "active" : "suspended") : undefined,
+    });
+
+    const actor = await resolveAuditActor(req);
+
     // Audit log
     await logAuditTrail({
       templeId: current.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: fullName,
       targetId: current.familyCode,
@@ -600,7 +642,7 @@ export async function updateFamily(req: Request, res: Response) {
 export async function updateFamilyStatus(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    const { status, deactivateReason, deactivateNotes, adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body;
+    const { status, deactivateReason, deactivateNotes } = req.body;
 
     if (!["Active", "Deactivated", "Transferred"].includes(status)) {
       return res.status(400).json({ success: false, message: "Status must be Active, Deactivated, or Transferred." });
@@ -636,11 +678,15 @@ export async function updateFamilyStatus(req: Request, res: Response) {
       [status, isDeactivating ? deactivateReason.trim() : null, isDeactivating ? deactivateNotes.trim() : null, family.id]
     );
 
+    await syncRegistrationUserStatus(family.email, status === "Active");
+
+    const actor = await resolveAuditActor(req);
+
     // Audit log
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: family.name,
       targetId: family.familyCode,
@@ -674,8 +720,7 @@ export async function transferFamily(req: Request, res: Response) {
       issueCertificate = true,
       transferDanaHistory = true,
       notifyReceivingTemple = true,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
+      certificateNumber: clientCertificateNumber,
     } = req.body;
 
     const checkRes = await pool.query(
@@ -689,22 +734,43 @@ export async function transferFamily(req: Request, res: Response) {
 
     const family = checkRes.rows[0];
     const transferId = generateSecureId("trf");
-    const certificateNumber = `TRF-CERT-${new Date().getFullYear()}-${randomInt(1000, 10000)}`;
+    const certificateNumber =
+      typeof clientCertificateNumber === "string" && clientCertificateNumber.trim()
+        ? clientCertificateNumber.trim()
+        : `TRF-CERT-${new Date().getFullYear()}-${randomInt(1000, 10000)}`;
 
-    // Insert Transfer Record
+    // Resolve destinationTempleId if destination temple already exists in public.temples
+    let destinationTempleId: string | null = null;
+    const cleanDestCode = (destinationTempleCode || "").trim();
+    const cleanDestName = (destinationTemple || "").trim();
+    if (cleanDestCode || cleanDestName) {
+      const destRes = await pool.query(
+        `SELECT "id" FROM temples
+         WHERE (LOWER("code") = LOWER($1) AND $1 <> '')
+            OR (LOWER("name") = LOWER($2) AND $2 <> '')
+         LIMIT 1`,
+        [cleanDestCode, cleanDestName]
+      );
+      if (destRes.rows.length > 0) {
+        destinationTempleId = destRes.rows[0].id;
+      }
+    }
+
+    // Insert Transfer Record with 'Pending' status so receiving temple can review & accept
     await pool.query(
       `INSERT INTO family_transfers (
-        "id", "familyId", "sourceTempleId", "destinationTemple", "destinationTempleCode",
+        "id", "familyId", "sourceTempleId", "destinationTempleId", "destinationTemple", "destinationTempleCode",
         "destinationDistrict", "transferReason", "effectiveDate", "authorizedBy", "clergyRemarks",
         "issueCertificate", "transferDanaHistory", "notifyReceivingTemple", "certificateNumber", "status",
         "createdAt", "updatedAt"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'Completed', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'Pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [
         transferId,
         family.id,
         family.templeId,
+        destinationTempleId,
         destinationTemple,
-        destinationTempleCode || null,
+        cleanDestCode || null,
         destinationDistrict,
         transferReason,
         effectiveDate,
@@ -729,11 +795,13 @@ export async function transferFamily(req: Request, res: Response) {
       [certificateNumber, destinationTemple, family.id]
     );
 
+    const actor = await resolveAuditActor(req);
+
     // Audit log (FR-14)
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Transfer",
       targetName: family.name,
       targetId: family.familyCode,
@@ -754,11 +822,352 @@ export async function transferFamily(req: Request, res: Response) {
   }
 }
 
+// GET /api/families/incoming-transfers - Pending incoming transfers for a receiving temple
+export async function getIncomingTransfers(req: Request, res: Response) {
+  try {
+    const { templeCode, templeName, templeId } = req.query;
+
+    const cleanCode = typeof templeCode === "string" ? templeCode.trim() : "";
+    const cleanName = typeof templeName === "string" ? templeName.trim() : "";
+    const cleanId = typeof templeId === "string" ? templeId.trim() : "";
+
+    if (!cleanCode && !cleanName && !cleanId) {
+      return res.json({ success: true, count: 0, data: [] });
+    }
+
+    const params: string[] = [];
+    const matchConditions: string[] = [];
+
+    if (cleanId) {
+      params.push(cleanId);
+      const p = `$${params.length}`;
+      matchConditions.push(`ft."destinationTempleId" = ${p}`);
+    }
+    if (cleanCode) {
+      params.push(cleanCode);
+      const p = `$${params.length}`;
+      matchConditions.push(
+        `LOWER(COALESCE(ft."destinationTempleCode", '')) = LOWER(${p}) OR LOWER(COALESCE(dt."code", '')) = LOWER(${p})`
+      );
+    }
+    if (cleanName) {
+      params.push(cleanName);
+      const p = `$${params.length}`;
+      matchConditions.push(
+        `LOWER(ft."destinationTemple") = LOWER(${p}) OR LOWER(COALESCE(dt."name", '')) = LOWER(${p})`
+      );
+    }
+
+    const queryText = `
+      SELECT
+        ft."id",
+        ft."familyId",
+        ft."certificateNumber",
+        ft."transferReason",
+        ft."authorizedBy",
+        ft."effectiveDate",
+        ft."destinationDistrict",
+        ft."clergyRemarks",
+        ft."status" as "transferStatus",
+        f."firstName",
+        f."lastName",
+        f."name",
+        f."nic",
+        f."email",
+        f."phone",
+        f."address" as "newAddress",
+        f."village" as "newVillage",
+        f."postalCode",
+        f."ward",
+        f."danaTurnNotes",
+        st."name" as "originTempleName",
+        st."code" as "originTempleCode",
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'id', fm."id",
+              'name', fm."fullName",
+              'role', fm."relationship",
+              'age', fm."age",
+              'gender', fm."gender"
+            )
+          ) FILTER (WHERE fm."id" IS NOT NULL),
+          '[]'
+        ) as members
+      FROM family_transfers ft
+      INNER JOIN families f ON f."id" = ft."familyId"
+      LEFT JOIN temples st ON st."id" = ft."sourceTempleId"
+      LEFT JOIN temples dt ON dt."id" = ft."destinationTempleId"
+      LEFT JOIN family_members fm ON fm."familyId" = f."id"
+      WHERE LOWER(ft."status") = 'pending'
+        AND (${matchConditions.join(" OR ")})
+      GROUP BY ft."id", f."id", st."id", dt."id"
+      ORDER BY ft."createdAt" DESC
+    `;
+
+    const result = await pool.query(queryText, params);
+
+    const mapped = result.rows.map((row) => ({
+      id: row.id,
+      familyId: row.familyId,
+      name: row.name,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      nic: row.nic,
+      email: row.email || "",
+      phone: row.phone,
+      originTempleName: row.originTempleName || "Affiliated Parish Temple",
+      originTempleCode: row.originTempleCode || "TPL-ORIGIN",
+      dispatchedBy: row.authorizedBy,
+      dispatchedDate: row.effectiveDate
+        ? new Date(row.effectiveDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+        : "",
+      certificateNumber: row.certificateNumber || "",
+      transferReason: row.transferReason,
+      clergyRemarks: row.clergyRemarks || "",
+      newAddress: row.newAddress,
+      newVillage: row.newVillage,
+      district: row.destinationDistrict || "Colombo",
+      postalCode: row.postalCode || "",
+      ward: row.ward || "",
+      danaSeniority: row.danaTurnNotes || "Active Parish Transfer",
+      members: row.members || [],
+    }));
+
+    res.json({
+      success: true,
+      count: mapped.length,
+      data: mapped,
+    });
+  } catch (error) {
+    console.error("Error fetching incoming transfers:", error);
+    res.status(500).json({ success: false, message: "Internal server error fetching incoming transfers" });
+  }
+}
+
+// POST /api/families/incoming-transfers/:transferId/accept - Accept & enroll transferred family into receiving temple
+export async function acceptIncomingTransfer(req: Request, res: Response) {
+  const client = await pool.connect();
+  try {
+    const { transferId } = req.params;
+    const {
+      assignedFamilyId,
+      assignedWard = "",
+      assignedVillage = "",
+      destinationTempleCode,
+      destinationTempleName,
+      clergyEndorsement,
+      acceptanceNotes,
+    } = req.body || {};
+
+    await client.query("BEGIN");
+
+    const trRes = await client.query(
+      `SELECT ft.*, f."id" as "famPk", f."familyCode" as "oldFamilyCode", f."name" as "famName",
+              f."village" as "famVillage", f."ward" as "famWard",
+              st."name" as "originTempleName"
+       FROM family_transfers ft
+       INNER JOIN families f ON f."id" = ft."familyId"
+       LEFT JOIN temples st ON st."id" = ft."sourceTempleId"
+       WHERE ft."id" = $1 AND LOWER(ft."status") = 'pending'
+       LIMIT 1`,
+      [transferId]
+    );
+
+    if (trRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "Pending incoming transfer not found." });
+    }
+
+    const tr = trRes.rows[0];
+    const destTempleId =
+      tr.destinationTempleId ||
+      (await getOrCreateTemple(
+        destinationTempleCode || tr.destinationTempleCode || "",
+        destinationTempleName || tr.destinationTemple || "",
+        { district: tr.destinationDistrict }
+      ));
+
+    // Ensure assigned familyCode does not collide with another family record
+    let finalFamilyCode = (assignedFamilyId || "").trim() || `FAM-${randomInt(1000, 10000)}`;
+    const codeCheck = await client.query(
+      `SELECT "id" FROM families WHERE "familyCode" = $1 AND "id" <> $2 LIMIT 1`,
+      [finalFamilyCode, tr.famPk]
+    );
+    if (codeCheck.rows.length > 0) {
+      finalFamilyCode = `FAM-${randomInt(1000, 10000)}`;
+    }
+
+    const originShort = (tr.originTempleName || "Affiliated Temple").split("-")[0].trim();
+    const enrollmentMode = `Transferred from ${originShort}`;
+    const noteSuffix = acceptanceNotes ? ` [Accepted at ${destinationTempleName || tr.destinationTemple}: ${acceptanceNotes}]` : "";
+    const finalVillage = (assignedVillage || "").trim() || tr.famVillage || "";
+    const finalWard = (assignedWard || "").trim() || (finalVillage ? finalVillage.toLowerCase().replace(/\s+/g, "-") : tr.famWard || "");
+
+    const updatedFamilyRes = await client.query(
+      `UPDATE families SET
+        "templeId" = $1,
+        "familyCode" = $2,
+        "status" = 'Active',
+        "ward" = COALESCE(NULLIF($3, ''), "ward"),
+        "village" = COALESCE(NULLIF($4, ''), "village"),
+        "district" = COALESCE(NULLIF($5, ''), "district"),
+        "enrollmentType" = 'transfer',
+        "enrollmentMode" = $6,
+        "certificateNumber" = COALESCE($7, "certificateNumber"),
+        "clericalNotes" = CONCAT(COALESCE("clericalNotes", ''), $8::text),
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = $9
+      RETURNING *`,
+      [
+        destTempleId,
+        finalFamilyCode,
+        finalWard,
+        finalVillage,
+        tr.destinationDistrict || "",
+        enrollmentMode,
+        tr.certificateNumber,
+        noteSuffix,
+        tr.famPk,
+      ]
+    );
+
+    await client.query(
+      `UPDATE family_transfers
+       SET "status" = 'Accepted', "destinationTempleId" = $1, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE "id" = $2`,
+      [destTempleId, tr.id]
+    );
+
+    await client.query("COMMIT");
+
+    const updatedFamily = updatedFamilyRes.rows[0];
+    delete updatedFamily.passwordHash;
+
+    await updateRegistrationUserByEmail(updatedFamily.email, {
+      templeId: destTempleId,
+      templeName: destinationTempleName || tr.destinationTemple,
+      templeCode: destinationTempleCode || tr.destinationTempleCode,
+      village: finalVillage || updatedFamily.village,
+      district: tr.destinationDistrict || undefined,
+      status: "active",
+    });
+
+    const membersRes = await pool.query(
+      `SELECT "id", "fullName" as "name", "relationship" as "role", "age", "gender"
+       FROM family_members WHERE "familyId" = $1 ORDER BY "createdAt" ASC`,
+      [tr.famPk]
+    );
+
+    const templeInfoRes = await pool.query(
+      `SELECT "name", "code" FROM temples WHERE "id" = $1 LIMIT 1`,
+      [destTempleId]
+    );
+
+    const actor = await resolveAuditActor(req);
+
+    await logAuditTrail({
+      templeId: destTempleId,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
+      targetType: "Family",
+      targetName: tr.famName,
+      targetId: finalFamilyCode,
+      action: "Transferred",
+      reason: `Accepted incoming transfer from ${originShort} (Cert #${tr.certificateNumber || "N/A"}) - Endorsed by ${clergyEndorsement || actor.adminName}`,
+      statusBadge: "active",
+    });
+
+    res.json({
+      success: true,
+      message: `Family "${tr.famName}" accepted and enrolled as ${finalFamilyCode}.`,
+      data: {
+        ...updatedFamily,
+        templeName: templeInfoRes.rows[0]?.name || destinationTempleName || tr.destinationTemple,
+        templeCode: templeInfoRes.rows[0]?.code || destinationTempleCode || tr.destinationTempleCode,
+        members: membersRes.rows,
+      },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Error accepting incoming transfer:", error);
+    res.status(500).json({ success: false, message: "Internal server error accepting incoming transfer" });
+  } finally {
+    client.release();
+  }
+}
+
+// POST /api/families/incoming-transfers/:transferId/reject - Decline/return incoming transfer request
+export async function rejectIncomingTransfer(req: Request, res: Response) {
+  const client = await pool.connect();
+  try {
+    const { transferId } = req.params;
+
+    await client.query("BEGIN");
+
+    const trRes = await client.query(
+      `SELECT ft.*, f."id" as "famPk", f."familyCode", f."name" as "famName"
+       FROM family_transfers ft
+       INNER JOIN families f ON f."id" = ft."familyId"
+       WHERE ft."id" = $1 AND LOWER(ft."status") = 'pending'
+       LIMIT 1`,
+      [transferId]
+    );
+
+    if (trRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "Pending incoming transfer not found." });
+    }
+
+    const tr = trRes.rows[0];
+
+    await client.query(
+      `UPDATE family_transfers SET "status" = 'Rejected', "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
+      [tr.id]
+    );
+
+    await client.query(
+      `UPDATE families SET
+        "status" = 'Active',
+        "clericalNotes" = CONCAT(COALESCE("clericalNotes", ''), ' [Incoming transfer declined by receiving temple on ', CURRENT_DATE::text, ']'),
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = $1`,
+      [tr.famPk]
+    );
+
+    await client.query("COMMIT");
+
+    const actor = await resolveAuditActor(req);
+
+    await logAuditTrail({
+      templeId: tr.sourceTempleId,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
+      targetType: "Transfer",
+      targetName: tr.famName,
+      targetId: tr.familyCode,
+      action: "Updated",
+      reason: `Incoming transfer returned by ${tr.destinationTemple}`,
+      statusBadge: "active",
+    });
+
+    res.json({
+      success: true,
+      message: `Transfer request for "${tr.famName}" was returned to the origin temple.`,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Error rejecting incoming transfer:", error);
+    res.status(500).json({ success: false, message: "Internal server error declining incoming transfer" });
+  } finally {
+    client.release();
+  }
+}
+
 // DELETE /api/families/:id - Delete Family (FR-14)
 export async function deleteFamily(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    const { adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body || {};
 
     const checkRes = await pool.query(
       `SELECT * FROM families WHERE "id" = $1 OR "familyCode" = $1 LIMIT 1`,
@@ -773,12 +1182,15 @@ export async function deleteFamily(req: Request, res: Response) {
 
     // Cascade delete handles members and transfers
     await pool.query(`DELETE FROM families WHERE "id" = $1`, [family.id]);
+    await deleteRegistrationUser(family.email);
+
+    const actor = await resolveAuditActor(req);
 
     // Audit log
     await logAuditTrail({
       templeId: family.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "Family",
       targetName: family.name,
       targetId: family.familyCode,

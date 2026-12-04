@@ -24,7 +24,8 @@ export const replace = async (
     await pool.query("DELETE FROM registration.email_verification_tokens WHERE user_id = $1", [userId]);
     const {rows} = await pool.query<TokenRow>(
         `INSERT INTO registration.email_verification_tokens (user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3) RETURNING id, user_id, token_hash, expires_at, consumed_at, created_at`,
+         VALUES ($1, $2, $3)
+         RETURNING id, user_id, token_hash, expires_at, consumed_at, created_at`,
         [userId, tokenHash, expiresAt]
     );
     return rows[0];

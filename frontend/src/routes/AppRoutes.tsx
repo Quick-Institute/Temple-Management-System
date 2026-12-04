@@ -5,12 +5,7 @@ import {RegisterPage} from '../pages/auth/auth.register'
 import {ResetPasswordPage} from '../pages/auth/auth.reset-password'
 import {SocialSignInRoute} from '../pages/auth/auth.social'
 import {CompleteProfilePage} from '../pages/auth/auth.complete-profile'
-import {
-    VerifyEmailExpiredPage,
-    VerifyEmailInvalidPage,
-    VerifyEmailPage,
-    VerifyEmailSuccessPage,
-} from '../pages/auth/auth.verify-email'
+import {VerifyEmailPage} from '../pages/auth/auth.verify-email'
 import {PrivacyPage} from '../pages/legal/legal.privacy'
 import {TermsPage} from '../pages/legal/legal.terms'
 import {AddTemplePage} from '../pages/temple/temple.add'
@@ -27,7 +22,7 @@ import {usePermissions} from '../hooks/usePermissions'
 import {useAuth} from '../context/AuthContext'
 import {useTemples} from '../data/templeStore'
 import {AppShell} from '../layouts/AppShell'
-import {assignedTempleFor, canAccessTemple, canCreateTemple, canEditTempleRecord,} from '../data/templeAccess'
+import {assignedTempleFor, canAccessTemple, canCreateTemple} from '../data/templeAccess'
 /* Upstream: donation workflow and community suggestions. */
 import DonationPage from '../pages/DonationPage'
 import DonationSuccessPage from '../pages/DonationSuccessPage'
@@ -52,7 +47,8 @@ import EditFamilyPage from '../pages/admin/families/EditFamilyPage';
 import UsersRolesPage from '../pages/admin/users/UsersRolesPage';
 import AddUserPage from '../pages/admin/users/AddUserPage';
 import EditUserPage from '../pages/admin/users/EditUserPage';
-import { verifyQrSecurityToken } from '../utils/qrSecurity';
+import AuditLogsPage from '../pages/admin/audit/AuditLogsPage';
+import {verifyQrSecurityToken} from '../utils/qrSecurity';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
@@ -62,12 +58,12 @@ const FamilyAddRoute = () => {
     const isQrValid = Boolean(token && templeCode && verifyQrSecurityToken(templeCode, token));
 
     if (isQrValid) {
-        return <AddFamilyPage isQrMode={true} />;
+        return <AddFamilyPage isQrMode={true}/>;
     }
 
     return (
         <RequirePermissionShell permission="registerFamilyQr">
-            <AddFamilyPage />
+            <AddFamilyPage/>
         </RequirePermissionShell>
     );
 };
@@ -118,10 +114,12 @@ const TempleDetailsGuard = ({children}: { children: React.ReactNode }) => {
     const {user} = useAuth()
     const {records, getRecord} = useTemples()
     const {id} = useParams<{ id: string }>()
+    /* Records live in the API now; the demo store only knows the seeded five. When it does not know
+       this id the page itself reads the record and decides - a guard must never bounce a real temple. */
     const record = id ? getRecord(id) : undefined
 
     if (role === 'coAdmin') {
-        if (record && canAccessTemple(user, record)) return <>{children}</>
+        if (!record || canAccessTemple(user, record)) return <>{children}</>
         const assigned = assignedTempleFor(user, records)
         return <Navigate
             to={assigned ? `${adminRoutes.templeInformation}/${assigned.id}` : adminRoutes.templeInformation} replace/>
@@ -139,20 +137,13 @@ const TempleDetailsGuard = ({children}: { children: React.ReactNode }) => {
  */
 const TempleFormGuard = () => {
     const {role, canEdit} = usePermissions()
-    const {user} = useAuth()
-    const {getRecord} = useTemples()
     const [params] = useSearchParams()
-    const editId = params.get('id')
-    const editing = params.get('mode') === 'edit' && Boolean(editId)
-    const record = editing && editId ? getRecord(editId) : undefined
+    const editing = params.get('mode') === 'edit' && Boolean(params.get('id'))
 
-    if (editing) {
-        /* An edit link for a record that no longer exists lands back on Temple Information. */
-        if (!record) return <Navigate to={adminRoutes.templeInformation} replace/>
-        if (canEditTempleRecord(user, record)) return <AddTemplePage/>
-        return <AppShell><AccessDenied permission="manageTempleInformation"/></AppShell>
-    }
-
+    /* Edit mode is decided inside the form, from the record the API returns: the temple being edited
+       is usually not one of the five the demo store still carries, and deciding here sent a real
+       record back to the list. Create stays a role decision, because there is no record yet. */
+    if (editing) return <AddTemplePage/>
     if (canCreateTemple(role) && canEdit('manageTempleInformation')) return <AddTemplePage/>
     return <AppShell><AccessDenied permission="manageTempleInformation"/></AppShell>
 }
@@ -183,14 +174,11 @@ export const AppRoutes = () => (
         <Route path={authRoutes.registerRoot} element={<Navigate to={authRoutes.registerAdmin} replace/>}/>
         <Route path={authRoutes.registerCommitteeMemberAlias}
                element={<Navigate to={authRoutes.registerCommitteeMember} replace/>}/>
-        {/* Confirmation link from the registration email lands here, then forwards to a result screen. */}
-        <Route path={authRoutes.verifyEmail} element={<VerifyEmailPage/>}/>
-        <Route path={authRoutes.verifyEmailSuccess} element={<VerifyEmailSuccessPage/>}/>
-        <Route path={authRoutes.verifyEmailExpired} element={<VerifyEmailExpiredPage/>}/>
-        <Route path={authRoutes.verifyEmailInvalid} element={<VerifyEmailInvalidPage/>}/>
+        {/* The one address the confirmation email points at: /auth/verify-email?token=… */}
+        <Route path={authRoutes.verifyEmailPath} element={<VerifyEmailPage/>}/>
         <Route path={authRoutes.completeProfile} element={<CompleteProfilePage/>}/>
         <Route path={authRoutes.forgotPassword} element={<ForgotPasswordPage/>}/>
-        <Route path={authRoutes.resetPassword} element={<ResetPasswordPage/>}/>
+        <Route path={authRoutes.resetPasswordPath} element={<ResetPasswordPage/>}/>
 
         {/* Public legal pages, linked from the sign-up consent line. */}
         <Route path={authRoutes.terms} element={<TermsPage/>}/>
@@ -283,8 +271,9 @@ export const AppRoutes = () => (
                element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
                    module="donations"/></RequirePermissionShell>}/>
         <Route path={adminRoutes.reports}
-               element={<RequirePermissionShell permission="viewTempleAudit"><TempleModulePage
-                   module="reports"/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+        <Route path="/audit-logs"
+               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
         <Route path={adminRoutes.settings}
                element={<RequirePermissionShell permission="manageOptionalModules"><TempleModulePage module="settings"/></RequirePermissionShell>}/>
         <Route path="/temple-registration"

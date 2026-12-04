@@ -1,5 +1,58 @@
+import type { Request } from "express";
 import { randomInt, randomBytes } from "crypto";
 import pool from "../config/database.js";
+import { verify } from "../utils/tokens.js";
+
+const ROLE_LABELS: Record<string, string> = {
+  "super-admin": "Super Administrator",
+  "temple-admin": "Temple Admin",
+  "committee-member": "Committee Representative",
+  "family-user": "Family Member",
+};
+
+/**
+ * Resolves the active administrator identity for audit logs from the verified Bearer JWT first,
+ * then request body metadata, falling back cleanly instead of a hardcoded sample name.
+ */
+export async function resolveAuditActor(
+  req: Request,
+  fallbackName = "System Administrator",
+  fallbackRole = "Temple Administrator"
+): Promise<{ adminName: string; adminRole: string }> {
+  const header = req.headers.authorization;
+  if (header?.startsWith("Bearer ")) {
+    try {
+      const payload = verify(header.slice(7).trim());
+      if (payload?.sub) {
+        const { rows } = await pool.query<{
+          first_name: string;
+          last_name: string;
+          role: string;
+          designation: string | null;
+        }>(
+          `SELECT first_name, last_name, role, designation FROM registration.users WHERE id = $1 LIMIT 1`,
+          [payload.sub]
+        );
+        if (rows.length > 0) {
+          const u = rows[0];
+          const fullName = `${u.first_name || ""} ${u.last_name || ""}`.trim();
+          const roleLabel = u.designation || ROLE_LABELS[u.role] || u.role;
+          if (fullName) return { adminName: fullName, adminRole: roleLabel };
+        }
+      }
+    } catch {
+      // Invalid/expired token falls back cleanly below
+    }
+  }
+
+  const bodyName = typeof req.body?.adminName === "string" ? req.body.adminName.trim() : "";
+  const bodyRole = typeof req.body?.adminRole === "string" ? req.body.adminRole.trim() : "";
+  if (bodyName) {
+    return { adminName: bodyName, adminRole: bodyRole || fallbackRole };
+  }
+
+  return { adminName: fallbackName, adminRole: fallbackRole };
+}
 
 export interface AuditLogInput {
   templeId?: string | null;

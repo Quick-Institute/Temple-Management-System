@@ -1,5 +1,5 @@
 import type {FormEvent, ReactNode} from 'react'
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {LotusMark} from '../../components/AuthIcons'
 import {passwordLengthError, withLimits} from '../../components/PasswordRules'
@@ -8,6 +8,7 @@ import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {authRoutes} from '../../routes/authRoutes'
+import {ApiRequestError, authApi} from '../../services/authApi'
 
 type ResetIconName = 'alert' | 'arrow' | 'check' | 'dot' | 'eye' | 'eyeOff' | 'key' | 'lock' | 'mail' | 'shield'
 
@@ -129,6 +130,40 @@ const FooterLinks = () => {
     )
 }
 
+/**
+ * The dead-end panels, in one place: the title, the reason and the line under it for every way a
+ * reset link can fail. `request` says whether "Request a new link" makes sense - it does not for a
+ * suspended account, where only the temple office can help.
+ */
+type Unusable = 'used' | 'expired' | 'invalid' | 'suspended'
+
+const PANELS: Record<Unusable, { title: string; body: string; note: string; request: boolean }> = {
+    used: {
+        title: 'auth.linkUsedTitle',
+        body: 'auth.linkUsedBody',
+        note: 'auth.linkUsedNote',
+        request: true,
+    },
+    expired: {
+        title: 'auth.linkExpiredTitle',
+        body: 'auth.linkExpiredBody',
+        note: 'auth.linkExpiredNote',
+        request: true,
+    },
+    invalid: {
+        title: 'auth.linkInvalidTitle',
+        body: 'auth.linkInvalidBody',
+        note: 'auth.linkInvalidNote',
+        request: true,
+    },
+    suspended: {
+        title: 'auth.linkSuspendedTitle',
+        body: 'auth.linkSuspendedBody',
+        note: 'auth.linkSuspendedNote',
+        request: false,
+    },
+}
+
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
@@ -145,18 +180,45 @@ export const ResetPasswordPage = () => {
     const [saving, setSaving] = useState(false)
     const [done, setDone] = useState(false)
     const [touchedPassword, setTouchedPassword] = useState(false)
+    /* The API's own refusal - a lapsed link, a used one, or a password it does not accept. */
+    const [formError, setFormError] = useState('')
 
     /*
-     * A real link carries a single-use token in the query string. There is no backend to check it
-     * yet, so the password form is the default and the link is taken at face value - otherwise the
-     * screen would be unreachable during the frontend phase.
+     * A link is checked as soon as the page opens, with GET /api/auth/reset-password/validate - that
+     * endpoint only reads, so opening the email twice (or reloading) costs nothing and never spends
+     * the token. It is what makes a used link say "already used" straight away instead of showing a
+     * password form that could not work.
      *
-     * Once the API exists this becomes: ask the server whether the token is still valid, and fall
-     * back to the not-valid / expired panel when it is not.
-     *
-     * For the demo: `?token=expired` shows the expired wording.
+     * A link with no token at all cannot work, so that goes to the "not valid" panel without asking.
      */
-    const unusable = token === 'expired' ? 'expired' : null
+    const [unusable, setUnusable] = useState<Unusable | null>(token ? null : 'invalid')
+    const [checking, setChecking] = useState(Boolean(token))
+
+    useEffect(() => {
+        if (!token) return
+
+        let live = true
+        void (async () => {
+            try {
+                await authApi.validateResetToken(token)
+            } catch (error) {
+                if (!live) return
+                const code = error instanceof ApiRequestError ? error.code : undefined
+                if (code === 'TOKEN_USED') setUnusable('used')
+                else if (code === 'TOKEN_EXPIRED') setUnusable('expired')
+                else if (code === 'ACCOUNT_SUSPENDED') setUnusable('suspended')
+                else if (code === 'TOKEN_INVALID' || code === 'TOKEN_REQUIRED') setUnusable('invalid')
+                /* No answer at all - keep the form: submitting reports the real reason, and a bad
+                   connection must not look like a bad link. */
+            } finally {
+                if (live) setChecking(false)
+            }
+        })()
+
+        return () => {
+            live = false
+        }
+    }, [token])
 
     const validate = () => {
         const next: { password?: string; confirm?: string } = {}
@@ -174,16 +236,49 @@ export const ResetPasswordPage = () => {
         return Object.keys(next).length === 0
     }
 
-    const submit = (event: FormEvent) => {
+    /* POST /api/auth/reset-password - spends the link and saves the new password. */
+    const submit = async (event: FormEvent) => {
         event.preventDefault()
-        if (!validate()) return
+        setFormError('')
+        if (!validate() || !token) return
 
-        // Demo build: nothing is sent - the confirmation state is shown immediately.
         setSaving(true)
-        window.setTimeout(() => {
-            setSaving(false)
+        try {
+            await authApi.resetPassword(token, password, confirm)
             setDone(true)
-        }, 700)
+        } catch (error) {
+            if (error instanceof ApiRequestError) {
+                /* The link itself is the problem - show the dead-end panel instead of the form. */
+                if (error.code === 'TOKEN_EXPIRED') {
+                    setUnusable('expired')
+                    return
+                }
+                if (error.code === 'TOKEN_USED') {
+                    setUnusable('used')
+                    return
+                }
+                if (error.code === 'ACCOUNT_SUSPENDED') {
+                    setUnusable('suspended')
+                    return
+                }
+                if (error.code === 'TOKEN_INVALID' || error.code === 'TOKEN_REQUIRED') {
+                    setUnusable('invalid')
+                    return
+                }
+                /* Field-level messages land under the inputs; anything else gets a banner. */
+                if (error.errors) {
+                    setErrors({
+                        password: error.errors.password,
+                        confirm: error.errors.confirmPassword,
+                    })
+                }
+                setFormError(Object.keys(error.errors ?? {}).length > 0 ? '' : error.message)
+            } else {
+                setFormError(t('auth.resetFailed'))
+            }
+        } finally {
+            setSaving(false)
+        }
     }
 
     /* --------------------- Step 3 - confirmation --------------------- */
@@ -213,12 +308,12 @@ export const ResetPasswordPage = () => {
                     <ul className="mt-6 space-y-2.5 text-[.92rem] leading-relaxed text-[#33566c]">
                         <li className="flex gap-2.5">
                             <span className="mt-0.5 flex-none text-sage-600"><ResetIcon name="shield"
-                                                                                         size={18}/></span>
+                                                                                        size={18}/></span>
                             <span>{t('auth.resetDone1')}</span>
                         </li>
                         <li className="flex gap-2.5">
                             <span className="mt-0.5 flex-none text-sage-600"><ResetIcon name="lock"
-                                                                                         size={18}/></span>
+                                                                                        size={18}/></span>
                             <span>{t('auth.resetDone2')}</span>
                         </li>
                     </ul>
@@ -234,8 +329,35 @@ export const ResetPasswordPage = () => {
         )
     }
 
-    /* ---------- Link that cannot be used: missing or expired ---------- */
+    /* ---------- Checking the link the page was opened with ---------- */
+    if (checking) {
+        return (
+            <AuthShell>
+                <div className={CARD}>
+                    <LanguageToggle tone="card" label={false} className="absolute top-3 right-3 z-10"/>
+                    <header className="text-center">
+                        <LotusMark width={168} className="mx-auto mb-1"/>
+                        <h1 className={AUTH_HEADING}>
+                            {t('auth.resetTitle')}
+                        </h1>
+                    </header>
+
+                    <p role="status" aria-live="polite"
+                       className="mt-6 flex items-center justify-center gap-3 text-[1.02rem] text-ink">
+                        <span
+                            className="h-4 w-4 animate-spin rounded-full border-2 border-sage-600 border-t-transparent"
+                            aria-hidden="true"/>
+                        {t('auth.checkingLink')}
+                    </p>
+                </div>
+            </AuthShell>
+        )
+    }
+
+    /* ---------- Link that cannot be used: used, lapsed, invalid, suspended ---------- */
     if (unusable) {
+        const panel = PANELS[unusable]
+
         return (
             <AuthShell>
                 <div className={CARD}>
@@ -243,10 +365,10 @@ export const ResetPasswordPage = () => {
                     <header className="text-center">
                         <LotusMark width={168} className="mx-auto mb-1"/>
                         <h1 className="mb-2.5 mt-1 font-display text-[1.9rem] leading-none tracking-tight text-sage-900 sm:text-[clamp(2rem,2.6vw,2.7rem)]">
-                            {unusable === 'expired' ? t('auth.linkExpiredTitle') : t('auth.linkInvalidTitle')}
+                            {t(panel.title)}
                         </h1>
                         <p className="m-0 text-[1.02rem] leading-relaxed text-ink">
-                            {t('auth.linkExpiredBody')}
+                            {t(panel.body)}
                         </p>
                     </header>
 
@@ -254,12 +376,14 @@ export const ResetPasswordPage = () => {
                          className="mt-7 flex items-start gap-3 rounded-[10px] border border-status-rose/25 bg-[#fdf2f0] px-4 py-3.5 text-ink">
                         <span className="mt-0.5 flex-none text-status-rose"><ResetIcon name="alert" size={20}/></span>
                         <span className="text-[.92rem] leading-relaxed">
-                            {t('auth.linkExpiredNote')}
+                            {t(panel.note)}
                         </span>
                     </div>
 
-                    <Link className={`${PRIMARY} mt-7`} to={authRoutes.forgotPassword}>
-                        <ResetIcon name="mail" size={19}/> {t('auth.requestNewLink')}
+                    <Link className={`${PRIMARY} mt-7`}
+                          to={panel.request ? authRoutes.forgotPassword : authRoutes.login}>
+                        <ResetIcon name={panel.request ? 'mail' : 'arrow'} size={19}/>
+                        {' '}{t(panel.request ? 'auth.requestNewLink' : 'auth.backToSignIn')}
                     </Link>
 
                     <FooterLinks/>
@@ -319,12 +443,18 @@ export const ResetPasswordPage = () => {
                             error={errors.confirm}/>
                     </div>
 
+                    {formError &&
+                        <p role="alert"
+                           className="mt-6 rounded-[10px] border border-[#f3c5c5] bg-[#fdf0f0] px-3 py-2 text-center text-[.86rem] font-semibold text-[#a3231c]">
+                            {formError}
+                        </p>}
+
                     <button className={`${PRIMARY} mt-7`} type="submit" disabled={saving}>
                         {saving ? t('auth.updating') : t('auth.updatePassword')} <ResetIcon name="arrow" size={19}/>
                     </button>
 
                     <p className="mt-4 text-center text-[.88rem] leading-relaxed text-[#5b7b8f]">
-                        {t('auth.currentKeepsWorking')}
+                        {t('auth.resetOnceOnly')}
                     </p>
                 </form>
 

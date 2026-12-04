@@ -11,6 +11,35 @@ const authPath = (segment: string) => `/auth/${segment}`
 /** `/register` itself, or one of its role forms (`/register/admin`). */
 const registerPath = (segment?: string) => (segment ? `/register/${segment}` : '/register')
 
+/*
+ * Email verification is ONE url, exactly as the API builds it:
+ *
+ *     FRONTEND_URL/auth/verify-email?token=<token from the email>
+ *
+ * There is no /success, /expired or /invalid. Those were scaffolding for reviewing each state while
+ * the screens were being drawn; the outcome is now rendered on this single page from the API's
+ * answer (confirmed, already confirmed, lapsed, not valid), so a real link is never redirected away
+ * from the address the email points at.
+ */
+const VERIFY_EMAIL = authPath('verify-email')
+
+/*
+ * The password-reset link works the same way: one url with the token in the query string, the same
+ * one the API puts in the email (`FRONTEND_URL/auth/reset-password?token=…`).
+ */
+const RESET_PASSWORD = authPath('reset-password')
+
+/** The router pattern - the query string is read with `useSearchParams`. */
+export const verifyEmailPath = VERIFY_EMAIL
+
+/** `/auth/verify-email?token=…`; with no token it is the bare path. */
+export const verifyEmailUrl = (token?: string) =>
+    token ? `${VERIFY_EMAIL}?token=${encodeURIComponent(token)}` : VERIFY_EMAIL
+
+/** `/auth/reset-password?token=…`; with no token it is the bare path. */
+export const resetPasswordUrl = (token?: string) =>
+    token ? `${RESET_PASSWORD}?token=${encodeURIComponent(token)}` : RESET_PASSWORD
+
 export const authRoutes = {
     login: authPath('login'),
     registerRoot: registerPath(),
@@ -24,17 +53,15 @@ export const authRoutes = {
     registerCommitteeMemberAlias: registerPath('commiteemember'),
 
     /** Where the emailed confirmation link lands: /auth/verify-email?token=... */
-    verifyEmail: authPath('verify-email'),
-    /** One URL per result screen, so each can be opened and reviewed on its own. */
-    verifyEmailSuccess: authPath('verify-email/success'),
-    verifyEmailExpired: authPath('verify-email/expired'),
-    verifyEmailInvalid: authPath('verify-email/invalid'),
+    verifyEmailPath: VERIFY_EMAIL,
+    verifyEmail: verifyEmailUrl,
 
     /** After a Google / Facebook sign-up: the details a provider cannot give us. */
     completeProfile: authPath('complete-profile'),
 
     forgotPassword: authPath('forgot-password'),
-    resetPassword: authPath('reset-password'),
+    resetPasswordPath: RESET_PASSWORD,
+    resetPassword: resetPasswordUrl,
     terms: '/terms',
     privacy: '/privacy',
     google: authPath('google'),

@@ -130,7 +130,7 @@ export const create = async (user: NewUser): Promise<UserRow> => {
                                          designation, designation_other, committee, committee_other,
                                          nic, address, village, district, postal_code)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-             RETURNING ${COLUMNS}`,
+         RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
@@ -155,14 +155,54 @@ export const create = async (user: NewUser): Promise<UserRow> => {
     return rows[0];
 };
 
+/** Saves a new password hash. Used by POST /api/auth/reset-password. */
+export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE registration.users
+         SET password_hash = $2,
+             updated_at    = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [id, passwordHash]
+    );
+    return rows[0];
+};
+
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `UPDATE registration.users
-         SET email_verified = TRUE,
+         SET email_verified    = TRUE,
              email_verified_at = now()
          WHERE id = $1
-             RETURNING ${COLUMNS}`,
+         RETURNING ${COLUMNS}`,
         [id]
+    );
+    return rows[0];
+};
+/**
+ * Creates the Super Administrator, or refreshes the password and role of the existing one.
+ * Used by `npm run seed` and `npm run seed:admin`, so both are safe to repeat.
+ */
+export const upsertSuperAdmin = async (input: {
+    email: string;
+    passwordHash: string;
+    firstName: string;
+    lastName: string;
+    phone: string;
+}): Promise<UserRow> => {
+    const {rows} = await pool.query<UserRow>(
+        `INSERT INTO registration.users
+         (role, first_name, last_name, email, phone, password_hash,
+          email_verified, email_verified_at, status)
+         VALUES ('super-admin', $1, $2, $3, $4, $5, TRUE, now(), 'active')
+         ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
+                                           password_hash     = EXCLUDED.password_hash,
+                                           email_verified    = TRUE,
+                                           email_verified_at = now(),
+                                           status            = 'active',
+                                           updated_at        = now()
+         RETURNING ${COLUMNS}`,
+        [input.firstName, input.lastName, input.email, input.phone, input.passwordHash]
     );
     return rows[0];
 };

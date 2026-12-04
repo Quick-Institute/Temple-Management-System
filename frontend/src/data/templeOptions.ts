@@ -62,6 +62,49 @@ export const PROVINCES = [
 
 export const DISTRICTS_EN = DISTRICTS.map((district) => district.en)
 
+/**
+ * The province each district belongs to. A district is in exactly one province, so the Add Temple
+ * form fills the province in as soon as a district is picked - the two boxes can never disagree.
+ */
+export const PROVINCE_BY_DISTRICT: Record<string, string> = {
+    Colombo: 'Western',
+    Gampaha: 'Western',
+    Kalutara: 'Western',
+
+    Kandy: 'Central',
+    Matale: 'Central',
+    'Nuwara Eliya': 'Central',
+
+    Galle: 'Southern',
+    Matara: 'Southern',
+    Hambantota: 'Southern',
+
+    Jaffna: 'Northern',
+    Kilinochchi: 'Northern',
+    Mannar: 'Northern',
+    Mullaitivu: 'Northern',
+    Vavuniya: 'Northern',
+
+    Ampara: 'Eastern',
+    Batticaloa: 'Eastern',
+    Trincomalee: 'Eastern',
+
+    Kurunegala: 'North Western',
+    Puttalam: 'North Western',
+
+    Anuradhapura: 'North Central',
+    Polonnaruwa: 'North Central',
+
+    Badulla: 'Uva',
+    Monaragala: 'Uva',
+
+    Ratnapura: 'Sabaragamuwa',
+    Kegalle: 'Sabaragamuwa',
+}
+
+/** The province for a district, or '' when the name is not one of the 25. */
+export const provinceForDistrict = (district: string): string => PROVINCE_BY_DISTRICT[district] ?? ''
+
 export const FACILITY_SUGGESTIONS = [
     'Buddha Mandiraya',
     'Sri Maha Bodhiya',

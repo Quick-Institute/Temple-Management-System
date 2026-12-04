@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import {Link} from 'react-router-dom'
 import {
     ArrowLeft,
@@ -16,6 +16,7 @@ import {
     MapPin,
     Pencil,
     PlusCircle,
+    RefreshCw,
     Search,
     ShieldCheck,
     Sparkles,
@@ -27,20 +28,13 @@ import {
 import {AppShell} from '../../layouts/AppShell'
 import {useTranslation} from 'react-i18next'
 import {usePermissions} from '../../hooks/usePermissions'
-import {useTemples} from '../../data/templeStore.tsx'
-import {
-    canDrop,
-    isEditable,
-    prettyDate,
-    statusTone,
-    type TempleRecord,
-    type TempleStatus
-} from '../../data/templeStatus'
+import {canDrop, isEditable, prettyDate, statusTone, type TempleStatus} from '../../data/templeStatus'
 import {adminRoutes} from '../../routes/adminRoutes'
 import {TempleTransfersCard} from './temple.transfers'
 import {TempleAddHelp} from '../../components/temple/TempleAddHelp'
 import TempleFooterWave from '../../components/TempleFooterWave'
-import {useActiveTemple} from '../../hooks/useActiveTemple'
+import {ApiRequestError} from '../../services/authApi'
+import {templeApi, type TempleCounts, type TempleListResult, type TempleSummary} from '../../services/templeApi'
 
 type Filter = 'all' | TempleStatus
 
@@ -52,8 +46,22 @@ const FILTERS: { key: Filter; labelKey: string }[] = [
     {key: 'Deletion requested', labelKey: 'list.filterDeletion'},
 ]
 
-/** Four to a page - big rows are easier to read than a long scroll. */
+/** Four to a page - big rows are easier to read than a long scroll. The server does the slicing. */
 const PER_PAGE = 4
+/** Page buttons drawn at once; the rest collapse into the arrows, so 50+ records stay tidy. */
+const PAGES_SHOWN = 5
+
+/** One row as GET /api/temple-records returns it - the card is drawn from exactly these fields. */
+type TempleRow = TempleSummary
+
+/** Before the first answer arrives, so the chips and counters have something to read. */
+const NO_COUNTS: TempleCounts = {
+    all: 0,
+    'Active': 0,
+    'Pending approval': 0,
+    'Changes requested': 0,
+    'Deletion requested': 0,
+}
 
 /*
  * One colour story per status, used for the card's top ribbon, its emblem tile and the pill.
@@ -126,26 +134,29 @@ const Stat = ({icon: Icon, label, value, tone}: {
 const TempleCard = ({
                         record,
                         canManage,
+                        busy,
                         confirmDrop,
                         onDropRequest,
                         onDropCancel,
                         onDropConfirm,
                         onRequestDeletion,
                         onCancelDeletion,
-                        onFlash,
                     }: {
-    record: TempleRecord
+    record: TempleRow
     canManage: boolean
+    /** A write is in flight for this row - its buttons wait. */
+    busy: boolean
     confirmDrop: string | null
     onDropRequest: (id: string) => void
     onDropCancel: () => void
     onDropConfirm: (id: string) => void
     onRequestDeletion: (id: string) => void
     onCancelDeletion: (id: string) => void
-    onFlash: (message: string) => void
 }) => {
     const {t, i18n} = useTranslation()
-    const seats = record.capacity.reduce((total, row) => total + (Number(row.seats) || 0), 0)
+    /* The API sums the capacity rows for us, so the card does not need the rows themselves. */
+    const seats = record.seats
+    const place = [record.village, record.district].filter(Boolean).join(', ')
     const details = `${adminRoutes.templeInformation}/${record.id}`
     const tone = ROW_TONE[record.status]
 
@@ -170,12 +181,12 @@ const TempleCard = ({
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.95rem] text-ink-soft">
                             <span className="inline-flex items-center gap-1.5">
                                 <MapPin size={14} className="flex-none text-muted"/>
-                                {record.village}, {record.district}
+                                {place || t('list.placeUnknown')}
                             </span>
                             <span className="text-line">|</span>
                             <span className="inline-flex items-center gap-1.5">
                                 <Building2 size={14} className="flex-none text-muted"/>
-                                {record.type}
+                                {record.type ?? t('list.typeUnknown')}
                             </span>
                         </p>
                     </div>
@@ -236,20 +247,20 @@ const TempleCard = ({
                     {canDrop(record.status) && (
                         confirmDrop === record.id ? (
                             <span className="flex flex-wrap items-center gap-2">
-                                <button type="button"
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-rose px-3 text-[0.93rem] font-semibold text-white transition hover:brightness-95"
+                                <button type="button" disabled={busy}
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-rose px-3 text-[0.93rem] font-semibold text-white transition hover:brightness-95 disabled:cursor-wait disabled:opacity-70"
                                         onClick={() => onDropConfirm(record.id)}>
                                     {t('list.confirmRemove')}
                                 </button>
-                                <button type="button"
-                                        className="inline-flex min-h-9 items-center rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300"
+                                <button type="button" disabled={busy}
+                                        className="inline-flex min-h-9 items-center rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 disabled:opacity-70"
                                         onClick={onDropCancel}>
                                     {t('list.keepIt')}
                                 </button>
                             </span>
                         ) : (
-                            <button type="button"
-                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-status-rose/40 hover:text-status-rose"
+                            <button type="button" disabled={busy}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-status-rose/40 hover:text-status-rose disabled:cursor-wait disabled:opacity-70"
                                     onClick={() => onDropRequest(record.id)}>
                                 <Trash2 size={14}/> {t('list.remove')}
                             </button>
@@ -257,22 +268,16 @@ const TempleCard = ({
                     )}
 
                     {record.status === 'Active' && (
-                        <button type="button"
-                                className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-status-rose/40 hover:text-status-rose"
-                                onClick={() => {
-                                    onRequestDeletion(record.id)
-                                    onFlash('list.flashDeletion')
-                                }}>
+                        <button type="button" disabled={busy}
+                                className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-status-rose/40 hover:text-status-rose disabled:cursor-wait disabled:opacity-70"
+                                onClick={() => onRequestDeletion(record.id)}>
                             <Trash2 size={14}/> {t('list.askDelete')}
                         </button>
                     )}
                     {record.status === 'Deletion requested' && (
-                        <button type="button"
-                                className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 hover:text-ink"
-                                onClick={() => {
-                                    onCancelDeletion(record.id)
-                                    onFlash('list.flashCancelled')
-                                }}>
+                        <button type="button" disabled={busy}
+                                className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 hover:text-ink disabled:cursor-wait disabled:opacity-70"
+                                onClick={() => onCancelDeletion(record.id)}>
                             <Undo2 size={14}/> {t('list.keepIt')}
                         </button>
                     )}
@@ -300,46 +305,117 @@ const TempleCard = ({
 
 export const TempleListPage = () => {
     const {t} = useTranslation()
-    const {canEdit, levelLabel} = usePermissions()
+    const {canEdit, levelLabel, role} = usePermissions()
     /* "Limited" roles may read the register but not add temples (proposal 14.3). */
     const canManage = canEdit('manageTempleInformation')
-    const store = useTemples()
-    /* A chief incumbent works on their own temples; the platform administrator sees the register. */
-    const {temples: myTemples} = useActiveTemple()
-    const records = myTemples.length ? myTemples : store.records
-    const {dropRequest, requestDeletion, cancelDeletion} = store
+
+    /*
+     * Where the rows come from:
+     *   - the platform administrator (Super Administrator) reads the whole register;
+     *   - a Temple Admin reads only the temples they administer - GET /api/temple-records/mine,
+     *     which filters on the owner list server-side;
+     *   - every other role reads the register itself, read-only, as before.
+     * The server does the filtering, searching and paging, so the page never holds more than one page
+     * of rows.
+     */
+    const scope: 'all' | 'mine' = role === 'templeAdmin' ? 'mine' : 'all'
+
     const [filter, setFilter] = useState<Filter>('all')
     const [query, setQuery] = useState('')
+    /* What was typed, one pause later: the API is asked once per search, not once per keystroke. */
+    const [search, setSearch] = useState('')
     const [page, setPage] = useState(1)
     const [confirmDrop, setConfirmDrop] = useState<string | null>(null)
     /* Flash messages are stored as translation keys so they follow the language switch. */
     const [flash, setFlash] = useState<string | null>(null)
 
-    const counts = useMemo(() => ({
-        all: records.length,
-        Active: records.filter((r) => r.status === 'Active').length,
-        'Pending approval': records.filter((r) => r.status === 'Pending approval').length,
-        'Changes requested': records.filter((r) => r.status === 'Changes requested').length,
-        'Deletion requested': records.filter((r) => r.status === 'Deletion requested').length,
-    }), [records])
+    /*
+     * The request key names the exact question being asked - who, which status, which search, which
+     * page. The answer is stored with the key it belongs to, so "is a newer request still out?" is a
+     * comparison rather than another piece of state, and no effect ever sets state synchronously.
+     */
+    const [attempt, setAttempt] = useState(0)
+    const requestKey = `${scope}|${filter}|${search}|${page}|${attempt}`
+    /* A write in flight (its row's buttons wait), and a write the server refused. */
+    const [busyId, setBusyId] = useState<string | null>(null)
+    const [actionError, setActionError] = useState('')
+    const [result, setResult] = useState<{ key: string; data: TempleListResult | null; error: string } | null>(null)
 
-    const visible = useMemo(() => {
-        const needle = query.trim().toLowerCase()
-        return records
-            .filter((record) => filter === 'all' || record.status === filter)
-            .filter((record) => !needle
-                || record.name.toLowerCase().includes(needle)
-                || record.village.toLowerCase().includes(needle)
-                || record.district.toLowerCase().includes(needle)
-                || (record.registrationId ?? '').toLowerCase().includes(needle))
-    }, [records, filter, query])
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            setSearch(query.trim())
+            setPage(1)
+        }, 350)
+        return () => window.clearTimeout(timer)
+    }, [query])
 
-    /* A filter or search that shortens the list must not leave you on an empty page. */
-    const pageCount = Math.max(1, Math.ceil(visible.length / PER_PAGE))
-    const currentPage = Math.min(page, pageCount)
-    const pageRows = visible.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE)
-    const first = visible.length ? (currentPage - 1) * PER_PAGE + 1 : 0
-    const last = Math.min(currentPage * PER_PAGE, visible.length)
+    useEffect(() => {
+        let live = true
+        void (async () => {
+            const request = {status: filter, search, page, limit: PER_PAGE}
+            try {
+                const answer = scope === 'mine'
+                    ? await templeApi.mine(request)
+                    : await templeApi.list(request)
+                if (!live) return
+                setResult({key: requestKey, data: answer, error: ''})
+                /* A filter that shortens the list must not leave you on an empty page. */
+                if (answer.total > 0 && answer.page > answer.pages) setPage(answer.pages)
+            } catch (failure) {
+                if (!live) return
+                const message = failure instanceof ApiRequestError && failure.status === 0
+                    ? t('list.errOffline')
+                    : failure instanceof ApiRequestError && failure.status === 401
+                        ? t('list.errSignIn')
+                        : t('list.errLoad')
+                setResult({key: requestKey, data: null, error: message})
+            }
+        })()
+        /* Leaving the page (or asking a different question) throws away the late answer. */
+        return () => {
+            live = false
+        }
+    }, [filter, page, requestKey, scope, search, t])
+
+    /** Reading again is a new attempt, which is what the effect above listens for. */
+    const reload = () => setAttempt((current) => current + 1)
+
+    /* One write at a time: the row's buttons wait, then the list is read again from the server. */
+    const write = async (id: string, action: (id: string) => Promise<unknown>, flashKey: string) => {
+        setBusyId(id)
+        setActionError('')
+        setFlash(null)
+        try {
+            await action(id)
+            setFlash(flashKey)
+            reload()
+        } catch (failure) {
+            setActionError(failure instanceof ApiRequestError ? failure.message : t('list.errAction'))
+        } finally {
+            setBusyId(null)
+            setConfirmDrop(null)
+        }
+    }
+
+    const data = result?.data ?? null
+    const loading = result?.key !== requestKey
+    const error = result && result.key === requestKey ? result.error : ''
+    const rows = data?.temples ?? []
+    const counts = data?.counts ?? NO_COUNTS
+    const total = data?.total ?? 0
+    const isFiltered = filter !== 'all' || search !== ''
+    const pageCount = Math.max(data?.pages ?? 1, 1)
+    const currentPage = data?.page ?? 1
+    const first = total ? (currentPage - 1) * PER_PAGE + 1 : 0
+    const last = Math.min(currentPage * PER_PAGE, total)
+
+    /* A window of page numbers, so a 50-temple register does not draw 13 buttons. */
+    const pageWindow = useMemo(() => {
+        const half = Math.floor(PAGES_SHOWN / 2)
+        const start = Math.max(1, Math.min(currentPage - half, pageCount - PAGES_SHOWN + 1))
+        const end = Math.min(pageCount, start + PAGES_SHOWN - 1)
+        return Array.from({length: Math.max(end - start + 1, 1)}, (_, index) => start + index)
+    }, [currentPage, pageCount])
 
     const awaiting = counts['Pending approval'] + counts['Changes requested']
 
@@ -441,6 +517,32 @@ export const TempleListPage = () => {
                     </div>
                 )}
 
+                {/* The read failed - say so plainly and offer the same page again. */}
+                {error && (
+                    <div role="alert"
+                         className="flex flex-wrap items-center gap-2.5 rounded-xl border border-status-rose/30 bg-rose-50 px-4 py-3 text-[1rem] text-rose-800">
+                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
+                        <span className="flex-1">{error}</span>
+                        <button type="button" onClick={reload}
+                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-rose px-3 text-[0.93rem] font-semibold text-white transition hover:brightness-95">
+                            <RefreshCw size={14}/> {t('list.retry')}
+                        </button>
+                    </div>
+                )}
+
+                {/* A write the server refused (403, 409, or the temple moved on) - the list stays. */}
+                {actionError && (
+                    <div role="alert"
+                         className="flex items-start gap-2.5 rounded-xl border border-status-rose/30 bg-rose-50 px-4 py-2.5 text-[1rem] text-rose-800">
+                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
+                        <span className="flex-1">{actionError}</span>
+                        <button onClick={() => setActionError('')} aria-label={t('list.dismiss')}
+                                className="rounded p-0.5 text-rose-800/70 hover:bg-rose-100">
+                            <X size={14}/>
+                        </button>
+                    </div>
+                )}
+
                 {/* ------------------------------------------------------- toolbar */}
                 <div
                     className="rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-[0_2px_10px_-8px_rgba(8,47,73,.4)]">
@@ -503,37 +605,57 @@ export const TempleListPage = () => {
                 </div>
 
                 {/* ---------------------------------------------------------- cards */}
-                {pageRows.length > 0 ? (
-                    <ul className="grid list-none grid-cols-1 gap-3.5 p-0 xl:grid-cols-2">
-                        {pageRows.map((record) => (
+                {loading && !data ? (
+                    <div aria-busy="true" aria-live="polite"
+                         className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
+                        <p className="sr-only">{t('list.loading')}</p>
+                        {[0, 1].map((key) => (
+                            <div key={key}
+                                 className="animate-pulse rounded-2xl border border-line bg-paper p-4">
+                                <span className="block h-1.5 w-full rounded bg-cream"/>
+                                <div className="mt-4 flex items-start gap-3.5">
+                                    <span className="h-13 w-13 flex-none rounded-2xl bg-cream"/>
+                                    <div className="flex-1 space-y-2">
+                                        <span className="block h-4 w-2/3 rounded bg-cream"/>
+                                        <span className="block h-3 w-1/2 rounded bg-cream/80"/>
+                                    </div>
+                                </div>
+                                <div className="mt-4 grid grid-cols-2 gap-2">
+                                    <span className="h-11 rounded-xl bg-cream/70"/>
+                                    <span className="h-11 rounded-xl bg-cream/70"/>
+                                    <span className="col-span-2 h-11 rounded-xl bg-cream/70"/>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : rows.length > 0 ? (
+                    <ul className={`grid list-none grid-cols-1 gap-3.5 p-0 transition xl:grid-cols-2 ${loading ? 'opacity-60' : ''}`}
+                        aria-busy={loading || undefined}>
+                        {rows.map((record) => (
                             <li key={record.id}>
                                 <TempleCard
                                     record={record}
                                     canManage={canManage}
+                                    busy={busyId === record.id}
                                     confirmDrop={confirmDrop}
                                     onDropRequest={setConfirmDrop}
                                     onDropCancel={() => setConfirmDrop(null)}
-                                    onDropConfirm={(id) => {
-                                        dropRequest(id)
-                                        setConfirmDrop(null)
-                                        setFlash('list.flashDropped')
-                                    }}
-                                    onRequestDeletion={requestDeletion}
-                                    onCancelDeletion={cancelDeletion}
-                                    onFlash={setFlash}/>
+                                    onDropConfirm={(id) => void write(id, templeApi.drop, 'list.flashDropped')}
+                                    onRequestDeletion={(id) => void write(id, templeApi.requestDeletion, 'list.flashDeletion')}
+                                    onCancelDeletion={(id) => void write(id, templeApi.cancelDeletion, 'list.flashCancelled')}/>
                             </li>
                         ))}
                     </ul>
-                ) : (
+                ) : error ? null : (
                     <div className="rounded-2xl border border-dashed border-line bg-paper px-6 py-14 text-center">
                         <BadgeCheck size={30} className="mx-auto text-muted/50"/>
                         <p className="mt-3 text-[1.1rem] font-semibold text-ink">
-                            {records.length ? t('list.emptyFilteredTitle') : t('list.emptyTitle')}
+                            {isFiltered ? t('list.emptyFilteredTitle') : t('list.emptyTitle')}
                         </p>
                         <p className="mt-1 text-[1.02rem] text-muted">
-                            {records.length ? t('list.emptyFilteredBody') : t('list.emptyBody')}
+                            {isFiltered ? t('list.emptyFilteredBody') : t('list.emptyBody')}
                         </p>
-                        {!records.length && canManage && (
+                        {!isFiltered && canManage && (
                             <Link to={adminRoutes.templeAdd} className="btn btn-primary mt-4">
                                 <PlusCircle size={17}/> {t('temple.addNew')}
                             </Link>
@@ -542,12 +664,12 @@ export const TempleListPage = () => {
                 )}
 
                 {/* ----------------------------------------------------- pagination */}
-                {visible.length > 0 && (
+                {rows.length > 0 && (
                     <nav
                         className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-2.5 sm:flex-row sm:justify-between"
                         aria-label={t('list.pagesAria')}>
                         <p className="text-[0.9rem] text-ink-soft">
-                            {t('list.showing', {from: first, to: last, total: visible.length})}
+                            {t('list.showing', {from: first, to: last, total})}
                         </p>
                         <div className="flex items-center gap-1.5">
                             <button type="button"
@@ -556,7 +678,7 @@ export const TempleListPage = () => {
                                     onClick={() => setPage(currentPage - 1)}>
                                 <ChevronLeft size={15}/> {t('list.back')}
                             </button>
-                            {Array.from({length: pageCount}, (_, index) => index + 1).map((number) => (
+                            {pageWindow.map((number) => (
                                 <button key={number} type="button"
                                         aria-current={number === currentPage ? 'page' : undefined}
                                         onClick={() => setPage(number)}

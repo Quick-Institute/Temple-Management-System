@@ -6,7 +6,13 @@ import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
 import TempleFooterWave from '../../../components/TempleFooterWave.tsx';
 import { INITIAL_FAMILIES, SRI_LANKA_DISTRICTS, type FamilyMember } from '../../../data/seed';
-import { familiesApi } from '../../../services/api.ts';
+import {
+  familiesApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import {
   formatSriLankanPhone,
@@ -36,10 +42,10 @@ function loadFamilyRecord(targetId: string) {
         phone: (found.phone as string) || '',
         email: (found.email as string) || '',
         address: (found.address as string) || '',
-        village: (found.village as string) || 'Temple Road',
-        district: (found.district as string) || 'Hambantota',
-        postalCode: (found.postalCode as string) || '82200',
-        ward: (found.ward as string) || 'Meda Gama',
+        village: (found.village as string) || '',
+        district: (found.district as string) || '',
+        postalCode: (found.postalCode as string) || '',
+        ward: (found.ward as string) || '',
         status: ((found.status as string) || 'Active') as 'Active' | 'Transferred' | 'Deactivated',
         enrollmentMode: (found.enrollmentMode as string) || 'Manual Clerical Entry',
         enrollmentType: ((found.enrollmentType as string) || 'manual') as 'qr' | 'transfer' | 'manual',
@@ -60,14 +66,35 @@ function loadFamilyRecord(targetId: string) {
 export default function EditFamilyPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { temple } = useActiveTemple();
+  const { user } = useAuth();
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () =>
+      scopedTemple ??
+      (mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple),
+    [scopedTemple, mismatchedHook, user, hookTemple]
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple).then((resolved) => {
+      if (isMounted && resolved) setScopedTemple(resolved);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple]);
   const { id: routeId } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
   const targetId = routeId || searchParams.get('id') || 'FAM-2026-001';
 
   const initialRecord = useMemo(() => loadFamilyRecord(targetId), [targetId]);
-  const loading = false;
-  const familyNotFound = !initialRecord;
+  const [loading, setLoading] = useState(() => !initialRecord);
+  const [familyNotFound, setFamilyNotFound] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notificationMsg, setNotificationMsg] = useState<{ type: 'success' | 'warning' | 'error'; title: string; desc: string } | null>(null);
@@ -85,10 +112,10 @@ export default function EditFamilyPage() {
     phone: '',
     email: '',
     address: '',
-    village: 'Temple Road',
-    district: 'Hambantota',
-    postalCode: '82200',
-    ward: 'Meda Gama',
+    village: temple?.village || '',
+    district: temple?.district || '',
+    postalCode: temple?.postalCode || '',
+    ward: temple?.village ? temple.village.trim().toLowerCase().replace(/\s+/g, '-') : '',
     status: 'Active' as 'Active' | 'Transferred' | 'Deactivated',
     enrollmentMode: 'Manual Clerical Entry',
     enrollmentType: 'manual' as 'qr' | 'transfer' | 'manual',
@@ -114,34 +141,34 @@ export default function EditFamilyPage() {
     const errs: Record<string, string> = {};
 
     if (!formData.firstName?.trim()) {
-      errs.firstName = 'First Name is required';
+      errs.firstName = t('form.err.firstNameReq');
     }
     if (!formData.lastName?.trim()) {
-      errs.lastName = 'Last Name / Family Name is required';
+      errs.lastName = t('form.err.lastNameFamilyReq');
     }
     if (!formData.phone?.trim()) {
-      errs.phone = 'Primary Contact Phone is required';
+      errs.phone = t('form.err.phoneReq');
     } else if (!isValidSriLankanPhone(formData.phone)) {
-      errs.phone = 'Please enter a valid 10-digit Sri Lankan phone number (e.g. 071-2345678)';
+      errs.phone = t('form.err.phoneInvalid');
     }
     if (formData.nic?.trim()) {
       const nicCheck = getNicValidation(formData.nic);
       if (!nicCheck.isValid) {
-        errs.nic = nicCheck.message || 'Invalid Sri Lankan National ID (NIC)';
+        errs.nic = nicCheck.message || t('form.err.nicInvalid');
       }
     }
     if (formData.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-      errs.email = 'Please enter a valid email address (e.g. devotee@example.com)';
+      errs.email = t('form.err.emailInvalid');
     }
     if (!formData.address?.trim()) {
-      errs.address = 'Street Address is required';
+      errs.address = t('form.err.addressReq');
     }
     if (formData.status === 'Deactivated') {
       if (!formData.deactivateReason?.trim()) {
-        errs.deactivateReason = 'Deactivation reason is required';
+        errs.deactivateReason = t('form.err.deactivateReasonReq');
       }
       if (!formData.deactivateNotes?.trim() || formData.deactivateNotes.trim().length < 5) {
-        errs.deactivateNotes = 'Administrative notes / reference is required (minimum 5 characters)';
+        errs.deactivateNotes = t('form.err.deactivateNotesReq');
       }
     }
 
@@ -154,54 +181,69 @@ export default function EditFamilyPage() {
     return () => window.removeEventListener('toggle-temple-sidebar', handleToggle);
   }, []);
 
+  const [initialData, setInitialData] = useState(() => initialRecord);
+
   // Fetch updated record from PostgreSQL backend API
   useEffect(() => {
     if (!targetId) return;
+    let isMounted = true;
     familiesApi.getById(targetId)
       .then((res) => {
+        if (!isMounted) return;
         if (res.data) {
           const f = res.data;
           const first = f.firstName || f.name?.split(' ')[0] || '';
           const last = f.lastName || f.name?.split(' ').slice(1).join(' ') || '';
-          setFormData((prev) => ({
-            ...prev,
-            id: f.familyCode || f.id || prev.id,
-            templeName: f.templeName || prev.templeName,
-            templeCode: f.templeCode || prev.templeCode,
+          const mapped = {
+            id: f.familyCode || f.id || targetId,
+            templeName: f.templeName || temple?.name || '',
+            templeCode: f.templeCode || temple?.registrationId || temple?.id || '',
             name: f.name || `${first} ${last}`.trim(),
             firstName: first,
             lastName: last,
-            nic: f.nic || prev.nic,
-            phone: f.phone || prev.phone,
-            email: f.email || prev.email,
-            address: f.address || prev.address,
-            village: f.village || prev.village,
-            district: f.district || prev.district,
-            postalCode: f.postalCode || prev.postalCode,
-            ward: f.ward || prev.ward,
-            status: ((f.status as string) || prev.status) as 'Active' | 'Transferred' | 'Deactivated',
-            enrollmentMode: f.enrollmentMode || prev.enrollmentMode,
-            enrollmentType: (f.enrollmentType || prev.enrollmentType) as 'qr' | 'transfer' | 'manual',
-            certificateNumber: f.certificateNumber || prev.certificateNumber,
-            members: Array.isArray(f.members) && f.members.length > 0 ? f.members.map((m) => ({
+            nic: f.nic || 'Verified NIC (SL)',
+            phone: f.phone || '',
+            email: f.email || '',
+            address: f.address || '',
+            village: f.village || temple?.village || '',
+            district: f.district || temple?.district || '',
+            postalCode: f.postalCode || temple?.postalCode || '',
+            ward: f.ward || (f.village || temple?.village || '').trim().toLowerCase().replace(/\s+/g, '-'),
+            status: ((f.status as string) || 'Active') as 'Active' | 'Transferred' | 'Deactivated',
+            enrollmentMode: f.enrollmentMode || 'Manual Clerical Entry',
+            enrollmentType: ((f.enrollmentType as string) || 'manual') as 'qr' | 'transfer' | 'manual',
+            certificateNumber: f.certificateNumber || '',
+            members: Array.isArray(f.members) ? f.members.map((m) => ({
               name: m.name || '',
               role: m.role || 'Member',
               age: Number(m.age) || 25,
               gender: (m.gender || 'Male') as 'Male' | 'Female'
-            })) : prev.members,
-            deactivateReason: f.deactivateReason || prev.deactivateReason,
-            deactivateNotes: f.deactivateNotes || prev.deactivateNotes,
-            danaTurnNotes: f.danaTurnNotes || prev.danaTurnNotes,
-            clericalNotes: f.clericalNotes || prev.clericalNotes,
-          }));
+            })) : [],
+            deactivateReason: f.deactivateReason || 'Relocated outside parish boundary',
+            deactivateNotes: f.deactivateNotes || '',
+            danaTurnNotes: f.danaTurnNotes || 'Allocated for Vesak / Poson rotation',
+            clericalNotes: f.clericalNotes || '',
+          };
+          setFormData(mapped);
+          setInitialData((prev) => prev || mapped);
+          setFamilyNotFound(false);
+        } else if (!initialRecord) {
+          setFamilyNotFound(true);
         }
       })
       .catch((err) => {
         console.warn('Backend family fetch fallback to local:', err);
+        if (isMounted && !initialRecord) {
+          setFamilyNotFound(true);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
-  }, [targetId]);
-
-  const [initialData] = useState(() => initialRecord);
+    return () => {
+      isMounted = false;
+    };
+  }, [targetId, initialRecord, temple?.name, temple?.registrationId, temple?.id, temple?.village, temple?.district, temple?.postalCode]);
 
   // Family Members Management
   const handleAddMember = () => {
@@ -241,8 +283,8 @@ export default function EditFamilyPage() {
     if (isCrossTempleRestricted) {
       setNotificationMsg({
         type: 'error',
-        title: 'Access Denied',
-        desc: 'You do not have administrative permission to modify family records of another temple.'
+        title: t('form.err.accessDeniedTitle'),
+        desc: t('families.editPage.accessDeniedDesc')
       });
       return;
     }
@@ -252,8 +294,8 @@ export default function EditFamilyPage() {
       setFieldErrors(errs);
       setNotificationMsg({
         type: 'error',
-        title: 'Validation Error',
-        desc: `Please resolve the ${Object.keys(errs).length} highlighted error(s) in red before saving.`
+        title: t('form.err.validationTitle'),
+        desc: t('form.err.resolveCount', { count: Object.keys(errs).length })
       });
       const firstField = Object.keys(errs)[0];
       const el = document.getElementById(firstField);
@@ -294,13 +336,22 @@ export default function EditFamilyPage() {
         })),
       });
 
+      // Persist status / deactivation reason & notes if status changed or record is deactivated
+      if ((initialData && initialData.status !== formData.status) || formData.status === 'Deactivated') {
+        await familiesApi.updateStatus(formData.id, {
+          status: formData.status,
+          deactivateReason: formData.status === 'Deactivated' ? formData.deactivateReason : undefined,
+          deactivateNotes: formData.status === 'Deactivated' ? formData.deactivateNotes : undefined,
+        });
+      }
+
       // Update in-memory session cache without persisting unencrypted sensitive data to localStorage
       saveSessionFamily(updatedFamily);
 
       setNotificationMsg({
         type: 'success',
-        title: 'Family Ledger Record Updated',
-        desc: `Parish record for ${updatedFamily.name} (${updatedFamily.id}) updated successfully.`
+        title: t('families.editPage.updatedTitle'),
+        desc: t('families.editPage.updatedDesc', { name: updatedFamily.name, id: updatedFamily.id })
       });
 
       setTimeout(() => {
@@ -309,10 +360,10 @@ export default function EditFamilyPage() {
     } catch (err: unknown) {
       console.error(err);
       setIsSaving(false);
-      const msg = err instanceof Error ? err.message : 'Unable to save family record changes. Please try again.';
+      const msg = err instanceof Error ? err.message : t('families.editPage.saveError');
       setNotificationMsg({
         type: 'error',
-        title: 'Save Failed',
+        title: t('form.err.saveFailedTitle'),
         desc: msg
       });
     }
@@ -352,11 +403,11 @@ export default function EditFamilyPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold text-sky-900 bg-white hover:bg-sky-50 border border-sky-200 shadow-2xs transition-colors"
             >
               <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-              <span>Back to Families Directory</span>
+              <span>{t('families.editPage.back')}</span>
             </Link>
             <div className="hidden sm:flex items-center gap-2 text-[12px] text-sky-600">
               <span>/</span>
-              <span className="font-medium text-sky-800">Family Ledger</span>
+              <span className="font-medium text-sky-800">{t('families.editPage.breadcrumb')}</span>
               <span>/</span>
               <span className="font-mono text-[#0284C7] font-bold">{formData.id || targetId}</span>
             </div>
@@ -367,23 +418,23 @@ export default function EditFamilyPage() {
         {loading ? (
           <div className="p-12 text-center flex flex-col items-center justify-center">
             <div className="w-10 h-10 border-3 border-[#0284C7] border-t-transparent rounded-full animate-spin mb-3"></div>
-            <p className="text-[13px] text-sky-800 font-medium">Loading family ledger record...</p>
+            <p className="text-[13px] text-sky-800 font-medium">{t('families.editPage.loading')}</p>
           </div>
         ) : familyNotFound ? (
           <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-2xl border border-red-200 text-center shadow-lg">
             <div className="w-14 h-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3">
               <span className="material-symbols-outlined text-[28px]">family_restroom</span>
             </div>
-            <h3 className="text-[18px] font-bold text-gray-900">Family Ledger Record Not Found</h3>
+            <h3 className="text-[18px] font-bold text-gray-900">{t('families.editPage.notFoundTitle')}</h3>
             <p className="text-[12.5px] text-gray-600 mt-1 mb-5">
-              Could not find a registered devotee household with ID <span className="font-mono font-bold">{targetId}</span>.
+              {t('families.editPage.notFoundDesc')} <span className="font-mono font-bold">{targetId}</span>.
             </p>
             <Link
               to="/families"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[12.5px] font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] shadow-sm transition-colors"
             >
               <span className="material-symbols-outlined text-[17px]">arrow_back</span>
-              <span>Return to Families Directory</span>
+              <span>{t('families.editPage.returnBtn')}</span>
             </Link>
           </div>
         ) : (
@@ -409,21 +460,21 @@ export default function EditFamilyPage() {
                       {formData.status === 'Active' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/25 border border-emerald-400/40 text-emerald-200">
                           <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                          Active Parish Devotee
+                          {t('families.editPage.statusActive')}
                         </span>
                       ) : formData.status === 'Transferred' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-blue-500/25 border border-blue-400/40 text-blue-200">
                           <span className="material-symbols-outlined text-[13px]">swap_horiz</span>
-                          Parish Transferred
+                          {t('families.editPage.statusTransferred')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/25 border border-rose-400/40 text-rose-200">
                           <span className="material-symbols-outlined text-[13px]">person_off</span>
-                          Record Deactivated
+                          {t('families.editPage.statusDeactivated')}
                         </span>
                       )}
                       <span className="text-[11px] font-semibold text-emerald-200/90 bg-emerald-950/60 px-2.5 py-0.5 rounded-md border border-emerald-800/60">
-                        {formData.members?.length || 0} Registered Members
+                        {t('families.editPage.membersCountBadge', { count: formData.members?.length || 0 })}
                       </span>
                     </div>
 
@@ -445,7 +496,7 @@ export default function EditFamilyPage() {
                     to="/families"
                     className="px-4 py-2 rounded-xl text-[12px] font-medium bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </Link>
                   <button
                     type="button"
@@ -454,7 +505,7 @@ export default function EditFamilyPage() {
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-[#0C4A6E] bg-gradient-to-r from-[#FFE885] to-[#0284C7] hover:brightness-105 shadow-md transition-all cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[17px]">save</span>
-                    <span>{isSaving ? 'Saving Changes...' : 'Save Family Changes'}</span>
+                    <span>{isSaving ? t('common.saving') : t('common.save')}</span>
                   </button>
                 </div>
               </div>
@@ -484,9 +535,13 @@ export default function EditFamilyPage() {
               <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex items-start gap-3 shadow-xs">
                 <span className="material-symbols-outlined text-amber-600 text-[24px] shrink-0 mt-0.5">lock</span>
                 <div>
-                  <h4 className="font-bold text-[14px]">Restricted Cross-Temple Access</h4>
+                  <h4 className="font-bold text-[14px]">{t('families.editPage.restrictedTitle')}</h4>
                   <p className="text-[12.5px] text-amber-800 mt-0.5 leading-relaxed">
-                    This family record belongs to <strong>{formData.templeName}</strong> ({formData.templeCode}). You are currently logged in under <strong>{temple?.name}</strong>. Only administrators belonging to that temple are authorized to modify this ledger record.
+                    {t('families.editPage.restrictedDesc', {
+                      templeName: formData.templeName,
+                      templeCode: formData.templeCode,
+                      currentTemple: temple?.name || '',
+                    })}
                   </p>
                 </div>
               </div>
@@ -505,7 +560,7 @@ export default function EditFamilyPage() {
                       <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                         {t('families.form.templeDetails', '1. Temple Institution & Ledger ID')}
                       </h3>
-                      <p className="text-[11px] text-gray-500">Parish institution credentials and family ledger ID</p>
+                      <p className="text-[11px] text-gray-500">{t('families.editPage.sec1Desc')}</p>
                     </div>
                   </div>
                   <span className="text-[11px] font-mono font-bold text-gray-700 bg-gray-100 px-3 py-1 rounded-lg">
@@ -516,7 +571,7 @@ export default function EditFamilyPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      Family Ledger ID
+                      {t('families.editPage.ledgerId')}
                     </label>
                     <input
                       type="text"
@@ -560,7 +615,7 @@ export default function EditFamilyPage() {
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                       {t('families.form.householdHead', '2. Household Head & Contact Details')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">Primary household head credentials and contact numbers</p>
+                    <p className="text-[11px] text-gray-500">{t('families.editPage.sec2Desc')}</p>
                   </div>
                 </div>
 
@@ -634,10 +689,10 @@ export default function EditFamilyPage() {
                     ) : formData.nic && getNicValidation(formData.nic).isValid ? (
                       <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-1">
                         <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                        <span>{getNicValidation(formData.nic).type} Verified</span>
+                        <span>{t('form.hint.verifiedSuffix', { type: getNicValidation(formData.nic).type })}</span>
                       </p>
                     ) : (
-                      <p className="text-[11px] text-gray-500 mt-1">9 digits + V/X or 12 digits</p>
+                      <p className="text-[11px] text-gray-500 mt-1">{t('form.hint.nicFormat')}</p>
                     )}
                   </div>
 
@@ -665,10 +720,10 @@ export default function EditFamilyPage() {
                     ) : isValidSriLankanPhone(formData.phone) ? (
                       <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-1">
                         <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                        <span>Valid Sri Lankan Phone ({formData.phone})</span>
+                        <span>{t('form.hint.validSlPhone', { phone: formData.phone })}</span>
                       </p>
                     ) : (
-                      <p className="text-[11px] text-gray-500 mt-1">Auto-formats to 07X-XXXXXXX</p>
+                      <p className="text-[11px] text-gray-500 mt-1">{t('form.hint.phoneFormat')}</p>
                     )}
                   </div>
 
@@ -707,7 +762,7 @@ export default function EditFamilyPage() {
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                       {t('families.form.residential', '3. Residential Address & Parish Ward')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">Residential address, parish ward, and district</p>
+                    <p className="text-[11px] text-gray-500">{t('families.editPage.sec3Desc')}</p>
                   </div>
                 </div>
 
@@ -736,19 +791,24 @@ export default function EditFamilyPage() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      {t('families.form.village', 'Village / Parish Ward')}
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1" htmlFor="village">
+                      {t('families.form.village', 'Village / Area')}
                     </label>
-                    <select
+                    <input
+                      id="village"
+                      type="text"
                       value={formData.village}
-                      onChange={(e) => setFormData({ ...formData, village: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer"
-                    >
-                      <option value="Temple Road">Temple Road</option>
-                      <option value="Meda Gama">Meda Gama</option>
-                      <option value="North Ward">North Ward</option>
-                      <option value="Pahala Gama">Pahala Gama</option>
-                    </select>
+                      onChange={(e) => {
+                        const villageVal = e.target.value;
+                        setFormData({
+                          ...formData,
+                          village: villageVal,
+                          ward: villageVal.trim().toLowerCase().replace(/\s+/g, '-')
+                        });
+                      }}
+                      placeholder={temple?.village || t('families.form.villagePlaceholder', 'Enter village or area')}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs"
+                    />
                   </div>
 
                   <div>
@@ -779,7 +839,7 @@ export default function EditFamilyPage() {
                       <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
                         {t('families.form.dependents', '4. Registered Family Members')} ({formData.members.length})
                       </h3>
-                      <p className="text-[11px] text-gray-500">Household members and dependents roster</p>
+                      <p className="text-[11px] text-gray-500">{t('families.editPage.sec4Desc')}</p>
                     </div>
                   </div>
 
@@ -800,30 +860,30 @@ export default function EditFamilyPage() {
                       className="p-3.5 rounded-xl border border-gray-200/80 bg-gray-50/70 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center shadow-2xs"
                     >
                       <div className="sm:col-span-4">
-                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">Full Name</label>
+                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">{t('families.form.fullName')}</label>
                         <input
                           type="text"
                           required
                           value={m.name}
                           onChange={(e) => handleMemberChange(idx, 'name', e.target.value)}
-                          placeholder="Member Full Name"
+                          placeholder={t('families.editPage.memberNamePlaceholder')}
                           className="w-full px-3 py-2 rounded-lg text-[13px] border border-gray-300 bg-white text-gray-900 focus:outline-none focus:border-[#0C4A6E]"
                         />
                       </div>
 
                       <div className="sm:col-span-3">
-                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">Relationship</label>
+                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">{t('families.form.relationship')}</label>
                         <input
                           type="text"
                           value={m.role}
                           onChange={(e) => handleMemberChange(idx, 'role', e.target.value)}
-                          placeholder="Spouse, Son, Daughter, etc."
+                          placeholder={t('families.editPage.memberRelPlaceholder')}
                           className="w-full px-3 py-2 rounded-lg text-[13px] border border-gray-300 bg-white text-gray-900 focus:outline-none focus:border-[#0C4A6E]"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">Age</label>
+                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">{t('families.form.age')}</label>
                         <input
                           type="number"
                           value={m.age}
@@ -833,14 +893,14 @@ export default function EditFamilyPage() {
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">Gender</label>
+                        <label className="block text-[10.5px] font-semibold text-gray-500 uppercase mb-1">{t('families.form.gender')}</label>
                         <select
                           value={m.gender}
                           onChange={(e) => handleMemberChange(idx, 'gender', e.target.value as 'Male' | 'Female')}
                           className="w-full px-2.5 py-2 rounded-lg text-[13px] border border-gray-300 bg-white text-gray-900 cursor-pointer focus:outline-none focus:border-[#0C4A6E]"
                         >
-                          <option value="Male">Male</option>
-                          <option value="Female">Female</option>
+                          <option value="Male">{t('common.male')}</option>
+                          <option value="Female">{t('common.female')}</option>
                         </select>
                       </div>
 
@@ -849,7 +909,7 @@ export default function EditFamilyPage() {
                           type="button"
                           onClick={() => handleRemoveMember(idx)}
                           className="p-2 rounded-lg text-rose-600 hover:text-rose-800 hover:bg-rose-50 transition-colors"
-                          title="Remove Member"
+                          title={t('families.form.remove')}
                         >
                           <span className="material-symbols-outlined text-[20px]">delete</span>
                         </button>
@@ -859,14 +919,14 @@ export default function EditFamilyPage() {
 
                   {formData.members.length === 0 && (
                     <div className="p-6 text-center rounded-xl border border-dashed border-gray-300 bg-gray-50/50">
-                      <p className="text-[12.5px] text-gray-500 mb-2">No individual family members recorded yet.</p>
+                      <p className="text-[12.5px] text-gray-500 mb-2">{t('families.editPage.noMembers')}</p>
                       <button
                         type="button"
                         onClick={handleAddMember}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12px] font-semibold text-[#0284C7] bg-white border border-sky-200 hover:bg-sky-50 transition-colors cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[16px]">add</span>
-                        <span>+ Add First Member</span>
+                        <span>{t('families.editPage.addFirstMember')}</span>
                       </button>
                     </div>
                   )}
@@ -881,37 +941,37 @@ export default function EditFamilyPage() {
                   </div>
                   <div>
                     <h3 className="text-[14px] font-bold text-gray-900 uppercase tracking-wide">
-                      5. Dana Roster &amp; Parish Status
+                      {t('families.editPage.sec5Title')}
                     </h3>
-                    <p className="text-[11px] text-gray-500">Dana roster turn and ledger registration status</p>
+                    <p className="text-[11px] text-gray-500">{t('families.editPage.sec5Desc')}</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      Parish Ledger Status
+                      {t('families.editModal.ledgerStatus')}
                     </label>
                     <select
                       value={formData.status}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value as 'Active' | 'Transferred' | 'Deactivated' })}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs cursor-pointer"
                     >
-                      <option value="Active">Active</option>
-                      <option value="Transferred">Transferred</option>
-                      <option value="Deactivated">Deactivated</option>
+                      <option value="Active">{t('common.active')}</option>
+                      <option value="Transferred">{t('common.transferred')}</option>
+                      <option value="Deactivated">{t('common.deactivated')}</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      Dana Roster Schedule
+                      {t('families.editPage.danaSchedule')}
                     </label>
                     <input
                       type="text"
                       value={formData.danaTurnNotes}
                       onChange={(e) => setFormData({ ...formData, danaTurnNotes: e.target.value })}
-                      placeholder="e.g. Monthly 15th noon alms"
+                      placeholder={t('families.editPage.danaPlaceholder')}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs"
                     />
                   </div>
@@ -920,12 +980,12 @@ export default function EditFamilyPage() {
                     <div className="sm:col-span-2 p-4 rounded-xl bg-amber-50 border border-amber-200/90 space-y-3">
                       <div className="flex items-center gap-1.5 font-bold text-amber-950 text-[12px]">
                         <span className="material-symbols-outlined text-[17px] text-amber-700">warning</span>
-                        <span>Deactivation Specification</span>
+                        <span>{t('users.editModal.deactivateSpec')}</span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-950 mb-1.5">
-                            Primary Reason <span className="text-red-500">*</span>
+                            {t('users.editModal.primaryReason')} <span className="text-red-500">*</span>
                           </label>
                           <select
                             id="deactivateReason"
@@ -940,18 +1000,18 @@ export default function EditFamilyPage() {
                                 : 'border-amber-300 focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs'
                             }`}
                           >
-                            <option value="">-- Select Deactivation Reason (Required) --</option>
+                            <option value="">{t('families.editPage.deactivateSelect')}</option>
                             <option value="Relocated outside parish boundary">
-                              Relocated outside parish boundary
+                              {t('families.deactivateModal.reasonRelocated')}
                             </option>
                             <option value="Devotee voluntary withdrawal / Household request">
-                              Devotee voluntary withdrawal / Household request
+                              {t('families.deactivateModal.reasonWithdrawal')}
                             </option>
                             <option value="Deceased without living successors in household">
-                              Deceased without living successors in household
+                              {t('families.deactivateModal.reasonDeceased')}
                             </option>
                             <option value="Extended non-attendance / Clergy directive">
-                              Extended non-attendance / Clergy directive
+                              {t('families.deactivateModal.reasonNonAttendance')}
                             </option>
                           </select>
                           {fieldErrors.deactivateReason && (
@@ -963,7 +1023,7 @@ export default function EditFamilyPage() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-950 mb-1.5">
-                            Administrative Notes <span className="text-red-500">*</span>
+                            {t('families.editPage.adminNotes')} <span className="text-red-500">*</span>
                           </label>
                           <input
                             id="deactivateNotes"
@@ -973,7 +1033,7 @@ export default function EditFamilyPage() {
                               setFormData({ ...formData, deactivateNotes: e.target.value });
                               if (fieldErrors.deactivateNotes) setFieldErrors({ ...fieldErrors, deactivateNotes: '' });
                             }}
-                            placeholder="e.g. Approved in monthly Dayaka meeting"
+                            placeholder={t('families.editPage.deactivateNotesPlaceholder')}
                             className={`w-full px-3.5 py-2.5 rounded-xl text-[12.5px] border focus:outline-none transition-all ${
                               fieldErrors.deactivateNotes
                                 ? 'border-red-500 bg-red-50/20 text-red-950 focus:border-red-500'
@@ -993,13 +1053,13 @@ export default function EditFamilyPage() {
 
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                      Clerical Remarks &amp; Special Directives
+                      {t('families.editPage.clericalRemarks')}
                     </label>
                     <textarea
                       rows={2}
                       value={formData.clericalNotes}
                       onChange={(e) => setFormData({ ...formData, clericalNotes: e.target.value })}
-                      placeholder="e.g. Household served on Vihara renovation committee; eligible for special Katina Pinkama..."
+                      placeholder={t('families.editPage.clericalPlaceholder')}
                       className="w-full px-3.5 py-2.5 rounded-xl text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs resize-none"
                     />
                   </div>
@@ -1020,7 +1080,7 @@ export default function EditFamilyPage() {
                     onClick={handleReset}
                     className="hidden sm:inline-flex px-3.5 py-2.5 rounded-xl text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 transition-colors cursor-pointer justify-center"
                   >
-                    Reset Form
+                    {t('families.editPage.resetForm')}
                   </button>
                 </div>
 
