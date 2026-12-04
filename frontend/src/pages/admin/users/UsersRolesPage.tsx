@@ -4,27 +4,111 @@ import { useTranslation } from 'react-i18next';
 import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
 import TempleFooterWave, { GoldenLotusIcon } from '../../../components/TempleFooterWave.tsx';
-import { usersApi, type ApiUserRecord } from '../../../services/api.ts';
+import {
+  usersApi,
+  templesApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ApiUserRecord,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import { recordAuditAction } from '../../../services/auditLogger';
-import { updateSessionUsers, getSessionUsers } from '../../../utils/sessionCache';
+import { updateSessionUsers } from '../../../utils/sessionCache';
 import { INITIAL_ROSTER, type UserOfficial } from '../../../data/seed';
 
 export default function UsersRolesPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { temple } = useActiveTemple();
+  const { user } = useAuth();
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const [templeResolved, setTempleResolved] = useState(false);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () =>
+      scopedTemple ??
+      (mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple),
+    [scopedTemple, mismatchedHook, user, hookTemple]
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple)
+      .then((resolved) => {
+        if (isMounted) setScopedTemple(resolved);
+      })
+      .finally(() => {
+        if (isMounted) setTempleResolved(true);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple]);
+
+  const [dbChiefIncumbent, setDbChiefIncumbent] = useState<string>('');
   const currentTempleCode = temple?.registrationId || temple?.id || '-';
-  const currentTempleName = temple?.name || 'Temple';
-  const [users, setUsers] = useState<UserOfficial[]>(() => {
-    try {
-      const saved = getSessionUsers();
-      if (Array.isArray(saved) && saved.length > 0) return saved as unknown as UserOfficial[];
-      return INITIAL_ROSTER;
-    } catch {
-      return INITIAL_ROSTER;
+  const currentTempleName = temple?.name || t('temple.defaultName', 'Temple');
+  const currentChiefIncumbent = dbChiefIncumbent || temple?.chiefIncumbent || t('common.chiefIncumbent', 'Chief Incumbent');
+  const currentIssueDateLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const currentSealYear = String(new Date().getFullYear());
+
+  const getUserDeactivateReasonLabel = (reason?: string) => {
+    switch (reason) {
+      case 'Term Completed / Routine Committee Rotation':
+        return t('users.deactivateModal.reasonTerm', 'Term Completed / Routine Committee Rotation');
+      case 'Voluntary Resignation Requested':
+        return t('users.deactivateModal.reasonResign', 'Voluntary Resignation Requested');
+      case 'Relocation / Transferred from Parish':
+        return t('users.deactivateModal.reasonRelocation', 'Relocation / Transferred from Parish');
+      case 'Temporary Leave of Absence':
+        return t('users.deactivateModal.reasonLeave', 'Temporary Leave of Absence');
+      case 'Disciplinary / Governance Review':
+        return t('users.deactivateModal.reasonDisciplinary', 'Disciplinary / Governance Review');
+      case 'Other Administrative Decision':
+        return t('users.deactivateModal.reasonOther', 'Other Administrative Decision');
+      default:
+        return reason || t('users.details.defaultDeactivateReason', 'Administrative rotation / term completed');
     }
-  });
+  };
+
+  const getCommitteeLabel = (committee?: string) => {
+    switch (committee) {
+      case 'Dayaka Sabhawa':
+        return t('users.committee.dayaka', 'Dayaka Sabhawa');
+      case 'Event or Programme Committee':
+        return t('users.committee.event', 'Event or Programme Committee');
+      case 'Education & Youth Committee':
+        return t('users.committee.education', 'Education & Youth Committee');
+      case 'Finance & Development Board':
+        return t('users.committee.finance', 'Finance & Development Board');
+      default:
+        return committee || t('users.committee.dayaka', 'Dayaka Sabhawa');
+    }
+  };
+
+  const getDesignationLabel = (designation?: string) => {
+    switch (designation) {
+      case 'President':
+        return t('users.designation.president', 'President');
+      case 'Vice-President':
+        return t('users.designation.vicePresident', 'Vice-President');
+      case 'Secretary':
+        return t('users.designation.secretary', 'Secretary');
+      case 'Assistant Secretary':
+        return t('users.designation.assistantSecretary', 'Assistant Secretary');
+      case 'Treasurer':
+        return t('users.designation.treasurer', 'Treasurer');
+      case 'Committee Member':
+        return t('users.designation.member', 'Committee Member');
+      default:
+        return designation || t('users.designation.member', 'Committee Member');
+    }
+  };
+  const [users, setUsers] = useState<UserOfficial[]>([]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -34,87 +118,85 @@ export default function UsersRolesPage() {
     return () => window.removeEventListener('toggle-temple-sidebar', handleToggle);
   }, []);
 
+  // Fetch real-time users from PostgreSQL Backend API (FR-08, FR-09) strictly scoped to active temple
   useEffect(() => {
-    try {
-      const saved = getSessionUsers() as unknown as UserOfficial[];
-      let updated = false;
-      const sanitized = saved.map((u: UserOfficial) => {
-        if (u.avatar === 'MA') {
-          updated = true;
-          return { ...u, avatar: 'MA' };
-        }
-        return u;
-      });
-      if (updated) {
-        updateSessionUsers(sanitized as unknown as Record<string, unknown>[]);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  // Fetch real-time users from PostgreSQL Backend API (FR-08, FR-09) with smart seeds fallback
-  useEffect(() => {
+    if (!templeResolved && mismatchedHook) return;
     let isMounted = true;
     const queryParams = {
-      templeCode: temple?.registrationId,
-      templeName: temple?.name,
-      templeId: temple?.id,
+      templeCode: temple?.registrationId || undefined,
+      templeName: temple?.name || undefined,
+      templeId: temple?.id || undefined,
     };
     usersApi.getAll(queryParams)
       .then((res) => {
         if (isMounted) {
-          if (res.data && res.data.length > 0) {
-            // Live PostgreSQL Database Data
-            const mapped: UserOfficial[] = res.data.map((u: ApiUserRecord) => ({
-              id: Number(u.id),
-              firstName: u.firstName || '',
-              lastName: u.lastName || '',
-              name: u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim(),
-              alias: u.alias || '',
-              email: u.email,
-              phone: u.phone || '',
-              nic: u.nic || 'Verified NIC (SL)',
-              committeeName: u.committeeName || 'Dayaka Sabhawa',
-              designation: u.designation || 'Committee Member',
-              role: u.role || 'official',
-              roleDisplay: u.designation || 'Committee Member',
-              roleSubtitle: `${u.committeeName || 'Dayaka Sabhawa'} • ${u.templeName || currentTempleName}`,
-              templeName: u.templeName || currentTempleName,
-              templeCode: u.templeCode || currentTempleCode,
-              status: ((u.status as string) || 'active') as 'active' | 'deactivated' | 'permanent',
-              isPermanent: Boolean(u.isPermanent),
-              avatar: u.avatar || 'U',
-              avatarBg: u.avatarBg || 'bg-emerald-100',
-              avatarColor: u.avatarColor || 'text-emerald-800',
-              deactivateReason: u.deactivateReason,
-              deactivateNotes: u.deactivateNotes,
-              deactivatedAt: u.deactivatedAt,
-              permFamily: u.permFamily !== false,
-              permDana: u.permDana !== false,
-              permNotices: u.permNotices !== false,
-              permFinance: Boolean(u.permFinance),
-            }));
-            setUsers(mapped);
-            updateSessionUsers(mapped as unknown as Record<string, unknown>[]);
-          } else {
-            // DB is empty for this temple: gracefully show seed data so page is never empty for team demo
-            setUsers(INITIAL_ROSTER);
-          }
+          const rows = Array.isArray(res.data) ? res.data : [];
+          const mapped: UserOfficial[] = rows.map((u: ApiUserRecord) => ({
+            id: Number(u.id),
+            firstName: u.firstName || '',
+            lastName: u.lastName || '',
+            name: u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim(),
+            alias: u.alias || '',
+            email: u.email,
+            phone: u.phone || '',
+            nic: u.nic || 'Verified NIC (SL)',
+            committeeName: u.committeeName || 'Dayaka Sabhawa',
+            designation: u.designation || 'Committee Member',
+            role: u.role || 'official',
+            roleDisplay: u.designation || 'Committee Member',
+            roleSubtitle: `${u.committeeName || 'Dayaka Sabhawa'} • ${u.templeName || currentTempleName}`,
+            templeName: u.templeName || currentTempleName,
+            templeCode: u.templeCode || currentTempleCode,
+            status: ((u.status as string) || 'active') as 'active' | 'deactivated' | 'permanent',
+            isPermanent: Boolean(u.isPermanent),
+            avatar: u.avatar || 'U',
+            avatarBg: u.avatarBg || 'bg-emerald-100',
+            avatarColor: u.avatarColor || 'text-emerald-800',
+            deactivateReason: u.deactivateReason,
+            deactivateNotes: u.deactivateNotes,
+            deactivatedAt: u.deactivatedAt,
+            permFamily: u.permFamily !== false,
+            permDana: u.permDana !== false,
+            permNotices: u.permNotices !== false,
+            permFinance: Boolean(u.permFinance),
+          }));
+          setUsers(mapped);
+          updateSessionUsers(mapped as unknown as Record<string, unknown>[]);
         }
       })
       .catch((err) => {
         console.warn('Backend users API offline, using seed data fallback:', err);
         if (isMounted) setUsers(INITIAL_ROSTER);
       });
+    templesApi.getActiveList()
+      .then((apiTemples) => {
+        const curName = (temple?.name || '').trim().toLowerCase();
+        const curCode = (temple?.registrationId || temple?.id || '').trim().toLowerCase();
+        const match = apiTemples.find((item) => {
+          const candName = (item.name || '').trim().toLowerCase();
+          const candCode = (item.registrationId || item.id || '').trim().toLowerCase();
+          return Boolean((curCode && candCode && curCode === candCode) || (curName && candName && curName === candName));
+        });
+        const lookupId = match?.id || temple?.id;
+        if (!lookupId) return;
+        return templesApi.getById(lookupId).then((res) => {
+          if (isMounted) setDbChiefIncumbent(res.temple?.chiefIncumbent || '');
+        });
+      })
+      .catch(() => {
+        if (isMounted) setDbChiefIncumbent('');
+      });
+
     return () => {
       isMounted = false;
     };
-  }, [temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode]);
+  }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [committeeFilter, setCommitteeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 8;
 
   // Modals state
   const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
@@ -147,12 +229,13 @@ export default function UsersRolesPage() {
   // Multi-tenancy check helper
   const isTempleUser = useCallback((u: UserOfficial) => {
     if (!temple) return true;
-    return (
-      !u.templeName ||
-      u.templeName.toLowerCase() === temple.name.toLowerCase() ||
-      (Boolean(temple.registrationId) && Boolean(u.templeCode) && u.templeCode === temple.registrationId) ||
-      (temple.name.toLowerCase().includes('sambodhi') && u.templeName.toLowerCase().includes('sambodhi'))
-    );
+    const curName = (temple.name || '').trim().toLowerCase();
+    const curCode = (temple.registrationId || '').trim().toLowerCase();
+    const uName = (u.templeName || '').trim().toLowerCase();
+    const uCode = (u.templeCode || '').trim().toLowerCase();
+    if (curCode && uCode && curCode === uCode) return true;
+    if (curName && uName && curName === uName) return true;
+    return false;
   }, [temple]);
 
   // Filtered Users
@@ -187,6 +270,16 @@ export default function UsersRolesPage() {
     });
   }, [users, searchQuery, committeeFilter, statusFilter, isTempleUser]);
 
+  const templeUsersCount = useMemo(() => users.filter(isTempleUser).length, [users, isTempleUser]);
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalUserPages);
+  const paginatedUsers = useMemo(() => {
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredUsers.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredUsers, safeCurrentPage]);
+  const pageStartItem = filteredUsers.length === 0 ? 0 : (safeCurrentPage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEndItem = Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredUsers.length);
+
   // CSV Export Handler
   const exportUsersToCSV = () => {
     const targetList = filteredUsers.length > 0 ? filteredUsers : users.filter(isTempleUser);
@@ -204,17 +297,22 @@ export default function UsersRolesPage() {
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
+    const exportFilename = `Temple_Officials_Registry_${new Date().getFullYear()}.csv`;
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Temple_Officials_Registry_2026.csv`);
+    link.setAttribute('download', exportFilename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
     setNotificationMsg({
       type: 'success',
-      title: 'Registry Exported',
-      desc: `Exported ${targetList.length} official devotee records to Temple_Officials_Registry_2026.csv.`
+      title: t('users.toast.exportTitle', 'Registry Exported'),
+      desc: t('users.toast.exportDesc', {
+        count: targetList.length,
+        filename: exportFilename,
+        defaultValue: `Exported ${targetList.length} official devotee records to ${exportFilename}.`,
+      }),
     });
     setTimeout(() => setNotificationMsg(null), 4000);
   };
@@ -222,7 +320,7 @@ export default function UsersRolesPage() {
   // Deactivate & Reactivate Actions with Reason Support
   const handleOpenDeactivateUser = (user: UserOfficial) => {
     if (user.isPermanent) {
-      alert('Permanent Monastic Head records cannot be deactivated.');
+      alert(t('users.alert.permanentDeactivate', 'Permanent Monastic Head records cannot be deactivated.'));
       return;
     }
     setDeactivatingUser(user);
@@ -234,19 +332,19 @@ export default function UsersRolesPage() {
     setIsDeactivateUserOpen(true);
   };
 
-  const handleConfirmDeactivateUser = () => {
+  const handleConfirmDeactivateUser = async () => {
     if (!deactivatingUser) return;
 
     // Strict Required Validations for Deactivation
     const errors: { reason?: string; notes?: string; ack?: string } = {};
     if (!deactivateReason || !deactivateReason.trim()) {
-      errors.reason = 'Please select a primary reason for deactivating this official account.';
+      errors.reason = t('users.deactivateModal.errReason', 'Please select a primary reason for deactivating this official account.');
     }
     if (!deactivateNotes || deactivateNotes.trim().length < 5) {
-      errors.notes = 'Administrative notes / clergy minute reference is required (minimum 5 characters).';
+      errors.notes = t('users.deactivateModal.errNotes', 'Administrative notes / clergy minute reference is required (minimum 5 characters).');
     }
     if (!deactivateAcknowledged) {
-      errors.ack = 'You must confirm that this deactivation has been authorized by the Committee / Chief Incumbent.';
+      errors.ack = t('users.deactivateModal.errAck', 'You must confirm that this deactivation has been authorized by the Committee / Chief Incumbent.');
     }
 
     if (Object.keys(errors).length > 0) {
@@ -254,108 +352,135 @@ export default function UsersRolesPage() {
       return;
     }
 
-    const updatedUsers = users.map((u) => {
-      if (u.id === deactivatingUser.id) {
-        return {
-          ...u,
-          status: 'deactivated' as const,
+    try {
+      // Call Backend API Deactivate (FR-16)
+      await usersApi.updateStatus(deactivatingUser.id, {
+        status: 'deactivated',
+        deactivateReason,
+        deactivateNotes: deactivateNotes.trim(),
+      });
+
+      const updatedUsers = users.map((u) => {
+        if (u.id === deactivatingUser.id) {
+          return {
+            ...u,
+            status: 'deactivated' as const,
+            deactivateReason: deactivateReason,
+            deactivateNotes: deactivateNotes.trim(),
+            deactivatedAt: new Date().toISOString()
+          };
+        }
+        return u;
+      });
+
+      setUsers(updatedUsers);
+      updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
+
+      // Record into Audit Trail
+      recordAuditAction({
+        targetType: 'User',
+        targetName: deactivatingUser.name,
+        targetId: `USR-${deactivatingUser.id}`,
+        action: 'Deactivated',
+        reason: `${deactivateReason} ${deactivateNotes ? `• ${deactivateNotes.trim()}` : ''}`,
+        statusBadge: 'deactivated',
+      });
+
+      if (selectedUserForDetails && selectedUserForDetails.id === deactivatingUser.id) {
+        setSelectedUserForDetails((prev) => (prev ? {
+          ...prev,
+          status: 'deactivated',
           deactivateReason: deactivateReason,
           deactivateNotes: deactivateNotes.trim(),
           deactivatedAt: new Date().toISOString()
-        };
+        } : null));
       }
-      return u;
-    });
 
-    setUsers(updatedUsers);
-    updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
-
-    // Call Backend API Deactivate (FR-16)
-    usersApi.updateStatus(deactivatingUser.id, {
-      status: 'deactivated',
-      deactivateReason,
-      deactivateNotes: deactivateNotes.trim(),
-    }).catch(console.error);
-
-    // Record into Audit Trail
-    recordAuditAction({
-      targetType: 'User',
-      targetName: deactivatingUser.name,
-      targetId: `USR-${deactivatingUser.id}`,
-      action: 'Deactivated',
-      reason: `${deactivateReason} ${deactivateNotes ? `• ${deactivateNotes.trim()}` : ''}`,
-      statusBadge: 'deactivated',
-    });
-
-    if (selectedUserForDetails && selectedUserForDetails.id === deactivatingUser.id) {
-      setSelectedUserForDetails((prev) => (prev ? {
-        ...prev,
-        status: 'deactivated',
-        deactivateReason: deactivateReason,
-        deactivateNotes: deactivateNotes.trim(),
-        deactivatedAt: new Date().toISOString()
-      } : null));
+      setIsDeactivateUserOpen(false);
+      setNotificationMsg({
+        type: 'warning',
+        title: t('users.toast.deactivateTitle', 'User Account Deactivated'),
+        desc: t('users.toast.deactivateDesc', {
+          name: deactivatingUser.name,
+          reason: getUserDeactivateReasonLabel(deactivateReason),
+          defaultValue: `${deactivatingUser.name} has been suspended. Reason: "${deactivateReason}". Recorded in ledger audit trail.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 5000);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to deactivate official account';
+      setNotificationMsg({
+        type: 'error',
+        title: t('users.toast.deactivateErrorTitle', 'Failed to Deactivate User'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5500);
     }
-
-    setIsDeactivateUserOpen(false);
-    setNotificationMsg({
-      type: 'warning',
-      title: 'User Account Deactivated',
-      desc: `${deactivatingUser.name} has been suspended. Reason: "${deactivateReason}". Recorded in ledger audit trail.`
-    });
-    setTimeout(() => setNotificationMsg(null), 5000);
   };
 
-  const handleReactivateUser = (user: UserOfficial) => {
-    const updatedUsers = users.map((u) => {
-      if (u.id === user.id) {
-        return {
-          ...u,
-          status: 'active' as const,
-          deactivateReason: undefined,
-          deactivateNotes: undefined,
-          deactivatedAt: undefined
-        };
-      }
-      return u;
-    });
-
-    setUsers(updatedUsers);
-    updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
-
-    // Call Backend API Reactivate (FR-16)
-    usersApi.updateStatus(user.id, {
-      status: 'active',
-      deactivateReason: undefined,
-      deactivateNotes: undefined,
-    }).catch(console.error);
-
-    // Record into Audit Trail
-    recordAuditAction({
-      targetType: 'User',
-      targetName: user.name,
-      targetId: `USR-${user.id}`,
-      action: 'Reactivated',
-      reason: 'Official account restored to active committee duties',
-      statusBadge: 'active',
-    });
-
-    if (selectedUserForDetails && selectedUserForDetails.id === user.id) {
-      setSelectedUserForDetails((prev) => (prev ? {
-        ...prev,
+  const handleReactivateUser = async (user: UserOfficial) => {
+    try {
+      // Call Backend API Reactivate (FR-16)
+      await usersApi.updateStatus(user.id, {
         status: 'active',
         deactivateReason: undefined,
         deactivateNotes: undefined,
-        deactivatedAt: undefined
-      } : null));
-    }
+      });
 
-    setNotificationMsg({
-      type: 'success',
-      title: 'User Account Reactivated',
-      desc: `${user.name} has been restored with full active committee privileges.`
-    });
-    setTimeout(() => setNotificationMsg(null), 4500);
+      const updatedUsers = users.map((u) => {
+        if (u.id === user.id) {
+          return {
+            ...u,
+            status: 'active' as const,
+            deactivateReason: undefined,
+            deactivateNotes: undefined,
+            deactivatedAt: undefined
+          };
+        }
+        return u;
+      });
+
+      setUsers(updatedUsers);
+      updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
+
+      // Record into Audit Trail
+      recordAuditAction({
+        targetType: 'User',
+        targetName: user.name,
+        targetId: `USR-${user.id}`,
+        action: 'Reactivated',
+        reason: 'Official account restored to active committee duties',
+        statusBadge: 'active',
+      });
+
+      if (selectedUserForDetails && selectedUserForDetails.id === user.id) {
+        setSelectedUserForDetails((prev) => (prev ? {
+          ...prev,
+          status: 'active',
+          deactivateReason: undefined,
+          deactivateNotes: undefined,
+          deactivatedAt: undefined
+        } : null));
+      }
+
+      setNotificationMsg({
+        type: 'success',
+        title: t('users.toast.reactivateTitle', 'User Account Reactivated'),
+        desc: t('users.toast.reactivateDesc', {
+          name: user.name,
+          defaultValue: `${user.name} has been restored with full active committee privileges.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 4500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to reactivate official account';
+      setNotificationMsg({
+        type: 'error',
+        title: t('users.toast.reactivateErrorTitle', 'Failed to Reactivate User'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5500);
+    }
   };
 
   const handleOpenPermissions = (user: UserOfficial) => {
@@ -390,8 +515,11 @@ export default function UsersRolesPage() {
       );
       setNotificationMsg({
         type: 'success',
-        title: 'Permissions Saved',
-        desc: `Delegated privileges for ${selectedUserForPerms.name} updated in the database.`
+        title: t('users.toast.permsTitle', 'Permissions Saved'),
+        desc: t('users.toast.permsDesc', {
+          name: selectedUserForPerms.name,
+          defaultValue: `Delegated privileges for ${selectedUserForPerms.name} updated in the database.`,
+        }),
       });
     } catch (err: unknown) {
       console.error('Failed to update permissions in DB:', err);
@@ -440,11 +568,40 @@ export default function UsersRolesPage() {
       setSelectedUserForDetails(finalized);
     }
 
+    // Persist edits to PostgreSQL Backend API
+    usersApi.update(finalized.id, {
+      firstName: finalized.firstName,
+      lastName: finalized.lastName,
+      email: finalized.email,
+      phone: finalized.phone,
+      nic: finalized.nic,
+      committeeName: finalized.committeeName,
+      designation: finalized.designation,
+      role: finalized.role,
+      permFamily: finalized.permFamily,
+      permDana: finalized.permDana,
+      permNotices: finalized.permNotices,
+      permFinance: finalized.permFinance,
+    })
+      .then(() => {
+        if (originalUser && originalUser.status !== finalized.status) {
+          return usersApi.updateStatus(finalized.id, {
+            status: finalized.status,
+            deactivateReason: finalized.deactivateReason,
+            deactivateNotes: finalized.deactivateNotes,
+          });
+        }
+      })
+      .catch(console.error);
+
     setIsEditUserOpen(false);
     setNotificationMsg({
       type: 'success',
-      title: 'User Profile Updated',
-      desc: `Official record for ${finalized.name} updated successfully.`
+      title: t('users.toast.editTitle', 'User Profile Updated'),
+      desc: t('users.toast.editDesc', {
+        name: finalized.name,
+        defaultValue: `Official record for ${finalized.name} updated successfully.`,
+      }),
     });
     setTimeout(() => setNotificationMsg(null), 4000);
   };
@@ -455,44 +612,58 @@ export default function UsersRolesPage() {
     setIsDeleteUserOpen(true);
   };
 
-  const handleConfirmDeleteUser = () => {
+  const handleConfirmDeleteUser = async () => {
     if (!deletingUser) return;
 
     if (deletingUser.isPermanent) {
-      alert('Permanent Monastic Head records cannot be deleted.');
+      alert(t('users.alert.permanentDelete', 'Permanent Monastic Head records cannot be deleted.'));
       setIsDeleteUserOpen(false);
       return;
     }
 
-    const updatedUsers = users.filter((u) => u.id !== deletingUser.id);
-    setUsers(updatedUsers);
-    updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
+    try {
+      // Call Backend API Delete (FR-08, FR-14)
+      await usersApi.delete(deletingUser.id);
 
-    // Call Backend API Delete (FR-08, FR-14)
-    usersApi.delete(deletingUser.id).catch(console.error);
+      const updatedUsers = users.filter((u) => u.id !== deletingUser.id);
+      setUsers(updatedUsers);
+      updateSessionUsers(updatedUsers as unknown as Record<string, unknown>[]);
 
-    // Record into Audit Trail
-    recordAuditAction({
-      targetType: 'User',
-      targetName: deletingUser.name,
-      targetId: `USR-${deletingUser.id}`,
-      action: 'Deleted',
-      reason: 'Official account permanently removed from temple ledger by admin',
-      statusBadge: 'deleted',
-    });
+      // Record into Audit Trail
+      recordAuditAction({
+        targetType: 'User',
+        targetName: deletingUser.name,
+        targetId: `USR-${deletingUser.id}`,
+        action: 'Deleted',
+        reason: 'Official account permanently removed from temple ledger by admin',
+        statusBadge: 'deleted',
+      });
 
-    if (selectedUserForDetails && selectedUserForDetails.id === deletingUser.id) {
-      setIsDetailsOpen(false);
-      setSelectedUserForDetails(null);
+      if (selectedUserForDetails && selectedUserForDetails.id === deletingUser.id) {
+        setIsDetailsOpen(false);
+        setSelectedUserForDetails(null);
+      }
+
+      setIsDeleteUserOpen(false);
+      setNotificationMsg({
+        type: 'warning',
+        title: t('users.toast.deleteTitle', 'User Account Deleted'),
+        desc: t('users.toast.deleteDesc', {
+          name: deletingUser.name,
+          defaultValue: `${deletingUser.name} has been permanently removed from the ledger.`,
+        }),
+      });
+      setTimeout(() => setNotificationMsg(null), 4500);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Unable to delete official account';
+      setIsDeleteUserOpen(false);
+      setNotificationMsg({
+        type: 'error',
+        title: t('users.toast.deleteErrorTitle', 'Failed to Delete User'),
+        desc: reason,
+      });
+      setTimeout(() => setNotificationMsg(null), 5000);
     }
-
-    setIsDeleteUserOpen(false);
-    setNotificationMsg({
-      type: 'warning',
-      title: 'User Account Deleted',
-      desc: `${deletingUser.name} has been permanently removed from the ledger.`
-    });
-    setTimeout(() => setNotificationMsg(null), 4500);
   };
 
 
@@ -539,14 +710,6 @@ export default function UsersRolesPage() {
               />
             </div>
 
-            {/* Subtle Sacred Bodhi Leaf Watermark in background */}
-            <div className="absolute left-[36%] sm:left-[39%] top-1/2 -translate-y-1/2 pointer-events-none select-none opacity-20 text-sky-500">
-              <svg className="w-40 sm:w-56 h-40 sm:h-56" viewBox="0 0 100 100" fill="currentColor">
-                <path d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z" opacity="0.6" />
-                <path d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-              </svg>
-            </div>
-
             {/* Left Content Column */}
             <div className="relative z-10 flex flex-col max-w-xl">
               <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
@@ -561,22 +724,31 @@ export default function UsersRolesPage() {
                   <span>{temple?.address || 'Sri Lanka'}</span>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-[#0369A1] border border-sky-300/60 shadow-2xs">
-                  Temple Admin
+                  {t('common.templeAdmin', 'Temple Admin')}
                 </span>
               </div>
               <p className="text-[12px] sm:text-[13px] text-sky-900/80 font-normal leading-relaxed">
-                Together we preserve our heritage and serve the community.
+                {t('common.heroTagline', 'Together we preserve our heritage and serve the community.')}
               </p>
             </div>
 
             {/* Center Sacred Verse */}
-            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[280px] mx-auto flex-shrink-0 select-text">
-              <div className="mb-1 text-[#0284C7]">
-                <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
-              </div>
-              <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
-                “May all beings be happy,<br />healthy and at peace.”
+            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+              <img
+                src="/banner_lotus.svg"
+                alt=""
+                aria-hidden="true"
+                className="mb-2 h-7 w-14 object-contain"
+              />
+              <p className="font-serif italic font-normal text-[14px] text-[#2e434d] leading-normal">
+                “{t('common.heroBlessingLine1', 'May all beings be happy,')}<br />{t('common.heroBlessingLine2', 'healthy and at peace.')}”
               </p>
+              <img
+                src="/banner_lotus_divider.svg"
+                alt=""
+                aria-hidden="true"
+                className="mt-1 h-7 w-20 object-contain"
+              />
             </div>
 
             {/* Right Spacer to preserve the visual space for the White Stupa */}
@@ -598,7 +770,7 @@ export default function UsersRolesPage() {
                   <div className="text-[10px] sm:text-[11.5px] text-gray-500 font-medium">{t('users.kpi.total', 'Total Officials')}</div>
                   <div className="text-[17px] sm:text-[22px] font-bold text-gray-900 leading-tight mt-0.5">{users.filter(isTempleUser).length}</div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-[#16A34A] font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>↑ {users.filter(u => isTempleUser(u) && (u.status === 'active' || u.status === 'permanent')).length} active</span>
+                    <span>{t('users.kpi.activeCount', { count: users.filter(u => isTempleUser(u) && (u.status === 'active' || u.status === 'permanent')).length, defaultValue: `↑ ${users.filter(u => isTempleUser(u) && (u.status === 'active' || u.status === 'permanent')).length} active` })}</span>
                   </div>
                 </div>
               </div>
@@ -617,7 +789,7 @@ export default function UsersRolesPage() {
                     {users.filter(u => isTempleUser(u) && u.committeeName === 'Dayaka Sabhawa').length}
                   </div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-[#16A34A] font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>Executive Board</span>
+                    <span>{t('users.kpi.execBoard', 'Executive Board')}</span>
                   </div>
                 </div>
               </div>
@@ -636,7 +808,7 @@ export default function UsersRolesPage() {
                     {users.filter(u => isTempleUser(u) && u.committeeName === 'Event or Programme Committee').length}
                   </div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-[#16A34A] font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>Coordinating</span>
+                    <span>{t('users.kpi.coordinating', 'Coordinating')}</span>
                   </div>
                 </div>
               </div>
@@ -655,7 +827,7 @@ export default function UsersRolesPage() {
                     {users.filter(u => isTempleUser(u) && (u.status === 'active' || u.status === 'permanent')).length}
                   </div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-[#16A34A] font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>Verified Logins</span>
+                    <span>{t('users.kpi.verifiedLogins', 'Verified Logins')}</span>
                   </div>
                 </div>
               </div>
@@ -674,7 +846,7 @@ export default function UsersRolesPage() {
                     {users.filter(u => isTempleUser(u) && u.status === 'deactivated').length}
                   </div>
                   <div className="text-[9.5px] sm:text-[10.5px] text-rose-600 font-semibold flex items-center gap-0.5 mt-0.5">
-                    <span>Revoked Access</span>
+                    <span>{t('users.kpi.revokedAccess', 'Revoked Access')}</span>
                   </div>
                 </div>
               </div>
@@ -704,7 +876,7 @@ export default function UsersRolesPage() {
                   <option value="all">{t('users.filter.allCommittees', 'All Committees')}</option>
                   <option value="Dayaka Sabhawa">{t('users.kpi.dayaka', 'Dayaka Sabhawa')}</option>
                   <option value="Event or Programme Committee">{t('users.kpi.event', 'Event or Programme Committee')}</option>
-                  <option value="other">Other Committees</option>
+                  <option value="other">{t('users.filter.otherCommittees', 'Other Committees')}</option>
                 </select>
                 <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] pointer-events-none text-sky-500">expand_more</span>
               </div>
@@ -722,12 +894,12 @@ export default function UsersRolesPage() {
               </div>
             </div>
             <div className="flex items-center gap-2.5 flex-shrink-0 self-end md:self-auto">
-              <span className="text-[12px] font-medium text-sky-700 hidden sm:inline">{filteredUsers.length} Officials Listed</span>
+              <span className="text-[12px] font-medium text-sky-700 hidden sm:inline">{t('users.filter.officialsListed', { count: filteredUsers.length, defaultValue: `${filteredUsers.length} Officials Listed` })}</span>
               <button
                 type="button"
                 onClick={exportUsersToCSV}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-[12.5px] font-semibold transition-all hover:bg-sky-50 bg-white text-sky-800 border border-sky-200 shadow-2xs"
-                title="Download CSV spreadsheet"
+                title={t('families.btn.exportTitle', 'Download CSV spreadsheet')}
               >
                 <span className="material-symbols-outlined text-[17px] text-[#0284C7]">file_download</span>
                 <span>{t('families.btn.exportCsv', 'Export CSV')}</span>
@@ -749,13 +921,13 @@ export default function UsersRolesPage() {
                 <span className="material-symbols-outlined text-[22px] text-[#0284C7]">badge</span>
                 <h2 className="text-[15px] font-semibold text-[#0C4A6E]">{t('users.tab.officials', 'Registered Governance & Committee Officials')}</h2>
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sky-100 text-sky-800 border border-sky-200">
-                  {filteredUsers.length} Recorded
+                  {t('users.table.recordedCount', { count: filteredUsers.length, defaultValue: `${filteredUsers.length} Recorded` })}
                 </span>
               </div>
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2 text-[11px] text-sky-700">
                   <span className="w-2 h-2 rounded-full bg-[#0284C7] inline-block"></span>
-                  <span>Committee Ledger Synced</span>
+                  <span>{t('users.table.ledgerSynced', 'Committee Ledger Synced')}</span>
                 </div>
               </div>
             </div>
@@ -773,7 +945,7 @@ export default function UsersRolesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y text-[14px] border-slate-100">
-                  {filteredUsers.map((u) => {
+                  {paginatedUsers.map((u) => {
                     const isDeactivated = u.status === "deactivated";
                     return (
                       <tr key={u.id} className={`hover:bg-sky-50/40 transition-colors ${isDeactivated ? 'bg-slate-50/60' : ''}`}>
@@ -808,10 +980,10 @@ export default function UsersRolesPage() {
                                 : 'bg-amber-50 text-amber-800 border-amber-200'
                               }`}>
                               <span className="material-symbols-outlined text-[13px]">groups</span>
-                              {u.committeeName || 'Dayaka Sabhawa'}
+                              {getCommitteeLabel(u.committeeName)}
                             </span>
                             <span className="text-[13px] font-semibold text-[#0F172A]">
-                              {u.designation || u.roleDisplay || 'Committee Member'}
+                              {getDesignationLabel(u.designation || u.roleDisplay)}
                             </span>
                           </div>
                         </td>
@@ -824,7 +996,7 @@ export default function UsersRolesPage() {
                               {u.phone}
                             </span>
                             <span className="text-[11px] text-slate-500">
-                              Primary Contact
+                              {t('users.table.primaryContact', 'Primary Contact')}
                             </span>
                           </div>
                         </td>
@@ -834,11 +1006,11 @@ export default function UsersRolesPage() {
                           {u.status === 'permanent' || u.status === 'active' ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                              {u.status === 'permanent' ? 'Permanent' : 'Active'}
+                              {u.status === 'permanent' ? t('common.permanent', 'Permanent') : t('common.active', 'Active')}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Deactivated
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> {t('common.deactivated', 'Deactivated')}
                             </span>
                           )}
                         </td>
@@ -851,7 +1023,7 @@ export default function UsersRolesPage() {
                               type="button"
                               onClick={() => handleOpenDetails(u)}
                               className="p-1.5 rounded-lg transition-colors hover:bg-sky-100 text-[#0284C7] bg-sky-50 border border-sky-200 shadow-2xs cursor-pointer"
-                              title="View All Details"
+                              title={t('users.table.viewDetailsTitle', 'View All Details')}
                             >
                               <span className="material-symbols-outlined text-[18px]">visibility</span>
                             </button>
@@ -861,7 +1033,7 @@ export default function UsersRolesPage() {
                               type="button"
                               onClick={() => handleOpenEditUser(u)}
                               className="p-1.5 rounded-lg transition-colors hover:bg-slate-100 text-slate-700 bg-white border border-slate-200 shadow-2xs cursor-pointer"
-                              title="Edit User Profile"
+                              title={t('users.table.editProfileTitle', 'Edit User Profile')}
                             >
                               <span className="material-symbols-outlined text-[18px]">edit</span>
                             </button>
@@ -871,7 +1043,7 @@ export default function UsersRolesPage() {
                               type="button"
                               onClick={() => handleOpenPermissions(u)}
                               className="p-1.5 rounded-lg transition-colors hover:bg-amber-100 text-amber-700 bg-amber-50 border border-amber-200 shadow-2xs cursor-pointer"
-                              title="Edit Delegated Permissions"
+                              title={t('users.table.editPermsTitle', 'Edit Delegated Permissions')}
                             >
                               <span className="material-symbols-outlined text-[18px]">shield_person</span>
                             </button>
@@ -883,20 +1055,20 @@ export default function UsersRolesPage() {
                                     type="button"
                                     onClick={() => handleOpenDeactivateUser(u)}
                                     className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 shadow-2xs flex items-center gap-1 cursor-pointer"
-                                    title="Deactivate Account with Reason"
+                                    title={t('users.table.deactivateReasonTitle', 'Deactivate Account with Reason')}
                                   >
                                     <span className="material-symbols-outlined text-[13px]">person_off</span>
-                                    <span>Deactivate</span>
+                                    <span>{t('common.deactivate', 'Deactivate')}</span>
                                   </button>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => handleReactivateUser(u)}
                                     className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 shadow-2xs flex items-center gap-1 cursor-pointer"
-                                    title="Reactivate Account"
+                                    title={t('users.table.reactivateTitle', 'Reactivate Account')}
                                   >
                                     <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                                    <span>Reactivate</span>
+                                    <span>{t('common.reactivate', 'Reactivate')}</span>
                                   </button>
                                 )}
 
@@ -905,7 +1077,7 @@ export default function UsersRolesPage() {
                                   type="button"
                                   onClick={() => handleOpenDeleteUser(u)}
                                   className="p-1.5 rounded-lg transition-colors hover:bg-red-100 text-[#B91C1C] bg-[#FEE2E2] border border-red-200/80"
-                                  title="Delete User Record"
+                                  title={t('users.table.deleteTitle', 'Delete User Record')}
                                 >
                                   <span className="material-symbols-outlined text-[18px]">delete</span>
                                 </button>
@@ -919,7 +1091,7 @@ export default function UsersRolesPage() {
                   {filteredUsers.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-sm text-[#6B7280]">
-                        No committee officials match the selected search or filter criteria.
+                        {t('users.table.noMatchDesktop', 'No committee officials match the selected search or filter criteria.')}
                       </td>
                     </tr>
                   )}
@@ -936,9 +1108,11 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[32px]">person_search</span>
                   </div>
                   <div>
-                    <h4 className="text-[15px] font-bold text-slate-800">No Committee Officials Found</h4>
+                    <h4 className="text-[15px] font-bold text-slate-800">{t('users.table.noOfficialsTitle', 'No Committee Officials Found')}</h4>
                     <p className="text-[12px] text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
-                      {searchQuery ? `No records matching "${searchQuery}".` : 'No records match your active search filters.'}
+                      {searchQuery
+                        ? t('users.table.noOfficialsSearch', { query: searchQuery, defaultValue: `No records matching "${searchQuery}".` })
+                        : t('users.table.noOfficialsFilter', 'No records match your active search filters.')}
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 pt-1 max-w-xs mx-auto">
@@ -951,18 +1125,18 @@ export default function UsersRolesPage() {
                       }}
                       className="w-full py-2 px-4 rounded-xl text-xs font-semibold bg-white border border-sky-200 text-[#0284C7] hover:bg-sky-50 transition-all cursor-pointer"
                     >
-                      Reset All Filters
+                      {t('common.resetAllFilters', 'Reset All Filters')}
                     </button>
                     <Link
                       to="/users-roles/add"
                       className="w-full py-2 px-4 rounded-xl text-xs font-bold bg-[#0284C7] hover:bg-[#0369A1] text-white transition-all shadow-sm cursor-pointer text-center"
                     >
-                      + Register Official
+                      {t('users.table.registerOfficialBtn', '+ Register Official')}
                     </Link>
                   </div>
                 </div>
               ) : (
-                filteredUsers.map((u) => {
+                paginatedUsers.map((u) => {
                   const isDeactivated = u.status === 'deactivated';
                   return (
                     <div
@@ -1004,12 +1178,12 @@ export default function UsersRolesPage() {
                           {u.status === 'permanent' || u.status === 'active' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                              {u.status === 'permanent' ? 'Permanent' : 'Active'}
+                              {u.status === 'permanent' ? t('common.permanent', 'Permanent') : t('common.active', 'Active')}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                              Deactivated
+                              {t('common.deactivated', 'Deactivated')}
                             </span>
                           )}
                         </div>
@@ -1027,10 +1201,10 @@ export default function UsersRolesPage() {
                               }`}
                           >
                             <span className="material-symbols-outlined text-[12px]">groups</span>
-                            <span>{u.committeeName || 'Dayaka Sabhawa'}</span>
+                            <span>{getCommitteeLabel(u.committeeName)}</span>
                           </span>
                           <span className="text-[11.5px] font-semibold text-[#0F172A] truncate">
-                            {u.designation || u.roleDisplay || 'Committee Member'}
+                            {getDesignationLabel(u.designation || u.roleDisplay)}
                           </span>
                         </div>
 
@@ -1052,27 +1226,27 @@ export default function UsersRolesPage() {
                             className="flex-1 py-1.5 px-3 rounded-lg text-[11.5px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shadow-sky-600/30"
                           >
                             <span className="material-symbols-outlined text-[15px] text-white">visibility</span>
-                            <span>View Details</span>
+                            <span>{t('common.viewDetails', 'View Details')}</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleOpenEditUser(u)}
                             className="py-1.5 px-3 rounded-lg text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-[#92400E] border border-amber-200/80 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                            title="Edit User Profile"
+                            title={t('users.table.editProfileTitle', 'Edit User Profile')}
                           >
                             <span className="material-symbols-outlined text-[14px]">edit</span>
-                            <span>Edit</span>
+                            <span>{t('common.edit', 'Edit')}</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleOpenPermissions(u)}
                             className="py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-sky-50 hover:bg-sky-100 text-[#0284C7] border border-sky-200 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                            title="Edit Delegated Permissions"
+                            title={t('users.table.editPermsTitle', 'Edit Delegated Permissions')}
                           >
                             <span className="material-symbols-outlined text-[14px]">shield_person</span>
-                            <span>Perms</span>
+                            <span>{t('users.table.permsShort', 'Perms')}</span>
                           </button>
                         </div>
 
@@ -1084,20 +1258,20 @@ export default function UsersRolesPage() {
                                 type="button"
                                 onClick={() => handleOpenDeactivateUser(u)}
                                 className="flex-1 py-1 px-2.5 rounded-lg text-[10.5px] font-medium text-red-600 hover:bg-red-50 border border-red-200 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                                title="Deactivate Account"
+                                title={t('users.table.deactivateReasonTitle', 'Deactivate Account')}
                               >
                                 <span className="material-symbols-outlined text-[14px]">person_off</span>
-                                <span>Deactivate</span>
+                                <span>{t('common.deactivate', 'Deactivate')}</span>
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => handleReactivateUser(u)}
                                 className="flex-1 py-1 px-2.5 rounded-lg text-[10.5px] font-medium text-[#0284C7] hover:bg-sky-50 border border-sky-200 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                                title="Reactivate Account"
+                                title={t('users.table.reactivateTitle', 'Reactivate Account')}
                               >
                                 <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                                <span>Reactivate</span>
+                                <span>{t('common.reactivate', 'Reactivate')}</span>
                               </button>
                             )}
 
@@ -1105,7 +1279,7 @@ export default function UsersRolesPage() {
                               type="button"
                               onClick={() => handleOpenDeleteUser(u)}
                               className="p-1 px-2.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 border border-gray-200 hover:border-red-200 transition-colors cursor-pointer"
-                              title="Delete User Record"
+                              title={t('users.table.deleteTitle', 'Delete User Record')}
                             >
                               <span className="material-symbols-outlined text-[14px]">delete</span>
                             </button>
@@ -1119,12 +1293,54 @@ export default function UsersRolesPage() {
             </div>
 
             <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px] border-t bg-[#F0F9FF] border-sky-100 text-sky-800">
-              <span>Displaying <strong>1 - {filteredUsers.length}</strong> of <strong>{users.length}</strong> Committee Officials</span>
+              <span>
+                {t('users.pagination.displaying', {
+                  start: pageStartItem,
+                  end: pageEndItem,
+                  shown: filteredUsers.length,
+                  total: templeUsersCount,
+                  defaultValue: `Displaying ${pageStartItem} - ${pageEndItem} of ${templeUsersCount} Committee Officials`
+                })}
+              </span>
               <div className="flex items-center gap-1">
-                <button className="px-2.5 py-1 rounded opacity-50 cursor-not-allowed bg-white border border-sky-200 text-sky-400">Previous</button>
-                <button className="px-2.5 py-1 rounded font-semibold border bg-[#0284C7] text-white border-sky-400/50 shadow-xs">1</button>
-                <button className="px-2.5 py-1 rounded border bg-white border-sky-200 text-sky-800 hover:bg-sky-50 cursor-pointer">2</button>
-                <button className="px-2.5 py-1 rounded bg-sky-100 text-sky-800 hover:bg-sky-200 cursor-pointer">Next</button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safeCurrentPage <= 1}
+                  className={`px-2.5 py-1 rounded border bg-white border-sky-200 transition-colors ${
+                    safeCurrentPage <= 1
+                      ? 'opacity-50 cursor-not-allowed text-sky-400'
+                      : 'text-sky-800 hover:bg-sky-50 cursor-pointer'
+                  }`}
+                >
+                  {t('common.previous', 'Previous')}
+                </button>
+                {Array.from({ length: totalUserPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`px-2.5 py-1 rounded font-semibold border transition-colors cursor-pointer ${
+                      safeCurrentPage === pageNum
+                        ? 'bg-[#0284C7] text-white border-sky-400/50 shadow-xs'
+                        : 'bg-white border-sky-200 text-sky-800 hover:bg-sky-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalUserPages, p + 1))}
+                  disabled={safeCurrentPage >= totalUserPages}
+                  className={`px-2.5 py-1 rounded border transition-colors ${
+                    safeCurrentPage >= totalUserPages
+                      ? 'opacity-50 cursor-not-allowed bg-white border-sky-200 text-sky-400'
+                      : 'bg-sky-100 border-sky-200 text-sky-800 hover:bg-sky-200 cursor-pointer'
+                  }`}
+                >
+                  {t('common.next', 'Next')}
+                </button>
               </div>
             </div>
           </div>
@@ -1134,114 +1350,114 @@ export default function UsersRolesPage() {
             <div className="p-4 border-b bg-[#FAFAFA] border-[#E5E7EB]">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-[20px] text-[#1F2937]">security</span>
-                <h3 className="text-[14px] font-bold text-[#111827]">Canonical RBAC Governance Authority Matrix </h3>
+                <h3 className="text-[14px] font-bold text-[#111827]">{t('users.rbac.title', 'Canonical RBAC Governance Authority Matrix')}</h3>
               </div>
               <p className="text-[12px] mt-0.5 text-[#6B7280]">
-                Institutional role rights certified across Dayaka committee designations.
+                {t('users.rbac.subtitle', 'Institutional role rights certified across Dayaka committee designations.')}
               </p>
             </div>
             <div className="w-full overflow-x-auto">
               <table className="w-full text-left border-collapse text-[12px]">
                 <thead>
                   <tr className="border-b bg-[#F3F4F6] text-[#6B7280] border-[#E5E7EB]">
-                    <th className="py-3 px-4 font-semibold">Parish Operational Domain</th>
-                    <th className="py-3 px-4 font-semibold text-center">President / Nayaka Thero</th>
-                    <th className="py-3 px-4 font-semibold text-center">Vice-President / Co-Admin</th>
-                    <th className="py-3 px-4 font-semibold text-center">Secretary / Member</th>
-                    <th className="py-3 px-4 font-semibold text-center">Treasurer</th>
+                    <th className="py-3 px-4 font-semibold">{t('users.rbac.colDomain', 'Parish Operational Domain')}</th>
+                    <th className="py-3 px-4 font-semibold text-center">{t('users.rbac.colPresident', 'President / Nayaka Thero')}</th>
+                    <th className="py-3 px-4 font-semibold text-center">{t('users.rbac.colVicePresident', 'Vice-President / Co-Admin')}</th>
+                    <th className="py-3 px-4 font-semibold text-center">{t('users.rbac.colSecretary', 'Secretary / Member')}</th>
+                    <th className="py-3 px-4 font-semibold text-center">{t('users.rbac.colTreasurer', 'Treasurer')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y border-[#E5E7EB]">
                   <tr className="hover:bg-gray-50">
                     <td className="py-3.5 px-4">
-                      <span className="text-[13px] font-semibold block text-[#111827]">Dayaka Family Registry</span>
-                      <span className="text-[11px] text-[#6B7280]">Household census, inter-temple parish transfer approvals</span>
+                      <span className="text-[13px] font-semibold block text-[#111827]">{t('users.rbac.row1Title', 'Dayaka Family Registry')}</span>
+                      <span className="text-[11px] text-[#6B7280]">{t('users.rbac.row1Desc', 'Household census, inter-temple parish transfer approvals')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">done_all</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">Full Authority</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">{t('users.rbac.row1P1', 'Full Authority')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">check</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Edit &amp; Register</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row1P2', 'Edit & Register')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#F3F4F6] text-[#6B7280]">
                         <span className="material-symbols-outlined text-[18px]">visibility</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#6B7280]">Read Only</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#6B7280]">{t('users.rbac.row1P3', 'Read Only')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#F3F4F6] text-[#6B7280]">
                         <span className="material-symbols-outlined text-[18px]">visibility</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#6B7280]">View Dues</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#6B7280]">{t('users.rbac.row1P4', 'View Dues')}</span>
                     </td>
                   </tr>
 
                   <tr className="hover:bg-gray-50">
                     <td className="py-3.5 px-4">
-                      <span className="text-[13px] font-semibold block text-[#111827]">Dana &amp; Alms Scheduling Matrix</span>
-                      <span className="text-[11px] text-[#6B7280]">Heel &amp; Dawal Dana, Pirith chanting, Katina robes sponsorship</span>
+                      <span className="text-[13px] font-semibold block text-[#111827]">{t('users.rbac.row2Title', 'Dana & Alms Scheduling Matrix')}</span>
+                      <span className="text-[11px] text-[#6B7280]">{t('users.rbac.row2Desc', 'Heel & Dawal Dana, Pirith chanting, Katina robes sponsorship')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">done_all</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">Sole Blessing Override</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">{t('users.rbac.row2P1', 'Sole Blessing Override')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">check</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Manage Calendar</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row2P2', 'Manage Calendar')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">edit_calendar</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Record Allocation</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row2P3', 'Record Allocation')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">receipt_long</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Record Donations</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row2P4', 'Record Donations')}</span>
                     </td>
                   </tr>
 
                   <tr className="hover:bg-gray-50">
                     <td className="py-3.5 px-4">
-                      <span className="text-[13px] font-semibold block text-[#111827]">Religious Events &amp; Programmes </span>
-                      <span className="text-[11px] text-[#6B7280]">Poya days, Katina festival, Dhamma school assemblies</span>
+                      <span className="text-[13px] font-semibold block text-[#111827]">{t('users.rbac.row3Title', 'Religious Events & Programmes')}</span>
+                      <span className="text-[11px] text-[#6B7280]">{t('users.rbac.row3Desc', 'Poya days, Katina festival, Dhamma school assemblies')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">verified</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">Publish &amp; Broadcast</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#111827]">{t('users.rbac.row3P1', 'Publish & Broadcast')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">campaign</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Draft &amp; Broadcast</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row3P2', 'Draft & Broadcast')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">edit_note</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Coordinate Events</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row3P3', 'Coordinate Events')}</span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#D4F0DC] text-[#1E412D]">
                         <span className="material-symbols-outlined text-[18px]">payments</span>
                       </span>
-                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">Manage Budget</span>
+                      <span className="block text-[10px] font-medium mt-0.5 text-[#1F2937]">{t('users.rbac.row3P4', 'Manage Budget')}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -1276,12 +1492,12 @@ export default function UsersRolesPage() {
                     {selectedUserForDetails.status === 'deactivated' ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold tracking-wide bg-rose-950/70 border border-rose-400/30 text-rose-300">
                         <span className="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
-                        Deactivated Account
+                        {t('users.details.deactivatedAccount')}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold tracking-wide bg-white/20 border border-white/30 text-white">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Active Credential
+                        {t('users.details.activeCredential')}
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-sky-950/40 text-sky-200 border border-sky-300/40 tracking-wider">
@@ -1295,9 +1511,9 @@ export default function UsersRolesPage() {
                   <div className="text-[12px] mt-1 text-sky-100/90 flex items-center gap-1.5 flex-wrap">
                     <span className="font-medium text-white">{selectedUserForDetails.templeName || currentTempleName}</span>
                     <span className="text-sky-300/60">•</span>
-                    <span className="text-sky-100">{selectedUserForDetails.designation || selectedUserForDetails.roleDisplay}</span>
+                    <span className="text-sky-100">{getDesignationLabel(selectedUserForDetails.designation || selectedUserForDetails.roleDisplay)}</span>
                     <span className="text-sky-300/60">•</span>
-                    <span className="text-sky-100/80">{selectedUserForDetails.committeeName || 'Dayaka Sabhawa'}</span>
+                    <span className="text-sky-100/80">{getCommitteeLabel(selectedUserForDetails.committeeName || 'Dayaka Sabhawa')}</span>
                   </div>
                 </div>
               </div>
@@ -1319,15 +1535,15 @@ export default function UsersRolesPage() {
                   <div className="flex items-center justify-between mb-1.5">
                     <div className="flex items-center gap-2 font-bold text-[12.5px] text-amber-950">
                       <span className="material-symbols-outlined text-[18px] text-amber-700">person_off</span>
-                      <span>Account Suspended / Deactivated</span>
+                      <span>{t('users.details.suspendedBannerTitle')}</span>
                     </div>
                     <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 border border-amber-300">
-                      Suspended
+                      {t('common.suspended')}
                     </span>
                   </div>
                   <div className="text-[12px] text-amber-900 mt-1">
-                    <span className="font-semibold text-amber-950">Reason: </span>
-                    <span>{selectedUserForDetails.deactivateReason || 'Administrative rotation / term completed'}</span>
+                    <span className="font-semibold text-amber-950">{t('users.details.reasonLabel')} </span>
+                    <span>{getUserDeactivateReasonLabel(selectedUserForDetails.deactivateReason || 'Administrative rotation / term completed')}</span>
                   </div>
                   {selectedUserForDetails.deactivateNotes && (
                     <div className="text-[11.5px] text-amber-800 mt-1 pl-2 border-l-2 border-amber-400 italic">
@@ -1336,7 +1552,7 @@ export default function UsersRolesPage() {
                   )}
                   {selectedUserForDetails.deactivatedAt && (
                     <div className="text-[10.5px] text-amber-700 mt-1.5">
-                      Suspended on: {new Date(selectedUserForDetails.deactivatedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      {t('users.details.suspendedOn', { date: new Date(selectedUserForDetails.deactivatedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) })}
                     </div>
                   )}
                 </div>
@@ -1349,31 +1565,31 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">temple_buddhist</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Temple Institution
+                    {t('families.details.templeInstitution')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="p-3 rounded-lg bg-gray-50/70 border border-gray-200/60">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Temple Name
+                      {t('users.form.templeName')}
                     </span>
                     <span className="text-[13.5px] font-semibold text-gray-900 block">
                       {selectedUserForDetails.templeName || currentTempleName}
                     </span>
                     <span className="text-[11px] text-gray-500 mt-1 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                      Official Registered Viharaya
+                      {t('families.details.officialViharaya')}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-gray-50/70 border border-gray-200/60">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Temple Registration Code
+                      {t('families.details.templeRegCode')}
                     </span>
                     <span className="font-mono text-[13.5px] font-semibold text-[#0369A1] block">
                       {selectedUserForDetails.templeCode || currentTempleCode}
                     </span>
                     <span className="text-[11px] text-gray-500 mt-1 block">
-                      Department of Buddhist Affairs Code
+                      {t('families.details.dbaCode')}
                     </span>
                   </div>
                 </div>
@@ -1386,13 +1602,13 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">badge</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Member Identity &amp; Verification
+                    {t('users.details.memberIdentity')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Full Devotee / Monastic Name
+                      {t('users.details.fullName')}
                     </span>
                     <span className="text-[13.5px] font-semibold text-gray-900 block">
                       {selectedUserForDetails.name || `${selectedUserForDetails.firstName || ''} ${selectedUserForDetails.lastName || ''}`}
@@ -1400,28 +1616,28 @@ export default function UsersRolesPage() {
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Honorific Alias / Title
+                      {t('users.details.honorificAlias')}
                     </span>
                     <span className="text-[13px] font-medium text-gray-700 block">
-                      {selectedUserForDetails.alias ? `"${selectedUserForDetails.alias}"` : 'Devotee Official'}
+                      {selectedUserForDetails.alias ? `"${selectedUserForDetails.alias}"` : t('users.details.devoteeOfficial')}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      National Identity Card (NIC) / Monastic ID
+                      {t('users.details.nicLabel')}
                     </span>
                     <span className="font-mono text-[13px] font-semibold text-gray-900 flex items-center gap-1.5 mt-0.5">
                       <span className="material-symbols-outlined text-[16px] text-gray-400">verified_user</span>
-                      {selectedUserForDetails.nic || '197418900450'}
+                      {selectedUserForDetails.nic || '-'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Ordained / Enrolment Status
+                      {t('users.details.ordainedStatus')}
                     </span>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 mt-0.5">
                       <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                      {selectedUserForDetails.ordainedYear || 'Verified NIC (SL)'}
+                      {selectedUserForDetails.ordainedYear || t('families.details.verifiedNic')}
                     </span>
                   </div>
                 </div>
@@ -1434,33 +1650,33 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">account_tree</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Committee Governance &amp; Designation
+                    {t('users.details.committeeSection')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Assigned Committee
+                      {t('users.details.assignedCommittee')}
                     </span>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-emerald-50 text-[#0C4A6E] border border-emerald-200/80 mt-0.5">
                       <span className="material-symbols-outlined text-[14px]">groups</span>
-                      {selectedUserForDetails.committeeName || 'Dayaka Sabhawa'}
+                      {getCommitteeLabel(selectedUserForDetails.committeeName || 'Dayaka Sabhawa')}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Official Designation
+                      {t('users.details.officialDesignation')}
                     </span>
                     <span className="text-[13.5px] font-semibold text-gray-900 block mt-0.5">
-                      {selectedUserForDetails.designation || selectedUserForDetails.roleDisplay || 'Committee Member'}
+                      {getDesignationLabel(selectedUserForDetails.designation || selectedUserForDetails.roleDisplay || 'Committee Member')}
                     </span>
                   </div>
                   <div className="sm:col-span-2 pt-2 border-t border-gray-100">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block mb-1">
-                      Institutional Authority Scope
+                      {t('users.details.authorityScope')}
                     </span>
                     <p className="text-[12px] text-gray-600 leading-relaxed font-normal">
-                      {selectedUserForDetails.roleSubtitle || 'Dayaka Sabhawa • Parish Administration & Governance Oversight'}
+                      {selectedUserForDetails.roleSubtitle || t('users.details.defaultAuthorityScope')}
                     </p>
                   </div>
                 </div>
@@ -1473,7 +1689,7 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">contact_phone</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Direct Contact Coordinates
+                    {t('families.details.contactSection')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1483,12 +1699,12 @@ export default function UsersRolesPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                        Primary Email Address
+                        {t('families.details.primaryEmail')}
                       </span>
                       <span className="font-mono text-[12.5px] font-semibold text-gray-900 block truncate mt-0.5 select-all">
-                        {selectedUserForDetails.email || 'sunil.j@gmail.com'}
+                        {selectedUserForDetails.email || '-'}
                       </span>
-                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">Official Digital Notification Mail</span>
+                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">{t('families.details.officialMail')}</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-3 p-3 rounded-lg bg-gray-50/70 border border-gray-200/60 hover:border-gray-300 transition-colors">
@@ -1497,12 +1713,12 @@ export default function UsersRolesPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 block">
-                        Primary Contact Number
+                        {t('families.details.primaryPhone')}
                       </span>
                       <span className="font-mono text-[12.5px] font-semibold text-gray-900 block truncate mt-0.5 select-all">
-                        {selectedUserForDetails.phone || '+94 71 889 0012'}
+                        {selectedUserForDetails.phone || '-'}
                       </span>
-                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">Direct Mobile / Voice Line</span>
+                      <span className="text-[10.5px] text-gray-400 mt-0.5 block">{t('families.details.directVoice')}</span>
                     </div>
                   </div>
                 </div>
@@ -1522,10 +1738,10 @@ export default function UsersRolesPage() {
                         handleOpenDeleteUser(selectedUserForDetails);
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-red-600 hover:text-red-700 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
-                      title="Delete User Account"
+                      title={t('users.details.deleteUserTitle')}
                     >
                       <span className="material-symbols-outlined text-[16px]">delete</span>
-                      <span>Delete User</span>
+                      <span>{t('users.details.deleteUser')}</span>
                     </button>
 
                     {selectedUserForDetails.status === 'active' ? (
@@ -1535,10 +1751,10 @@ export default function UsersRolesPage() {
                           handleOpenDeactivateUser(selectedUserForDetails);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-amber-700 hover:text-amber-800 hover:bg-amber-50 border border-amber-200 transition-colors"
-                        title="Deactivate Account with Reason"
+                        title={t('users.table.deactivateReasonTitle')}
                       >
                         <span className="material-symbols-outlined text-[16px]">person_off</span>
-                        <span>Deactivate</span>
+                        <span>{t('common.deactivate')}</span>
                       </button>
                     ) : (
                       <button
@@ -1547,16 +1763,16 @@ export default function UsersRolesPage() {
                           handleReactivateUser(selectedUserForDetails);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-sky-700 hover:text-sky-800 hover:bg-sky-50 border border-sky-200 transition-colors"
-                        title="Reactivate Account"
+                        title={t('users.table.reactivateTitle')}
                       >
                         <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                        <span>Reactivate</span>
+                        <span>{t('common.reactivate')}</span>
                       </button>
                     )}
                   </>
                 ) : (
                   <span className="text-[11px] text-gray-400 italic">
-                    Institutional Sovereign Account · Immutable
+                    {t('users.details.immutableAccount')}
                   </span>
                 )}
               </div>
@@ -1568,7 +1784,7 @@ export default function UsersRolesPage() {
                   onClick={() => setIsDetailsOpen(false)}
                   className="px-4 py-2 rounded-lg text-[12px] font-medium text-sky-800 hover:text-sky-950 bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors cursor-pointer"
                 >
-                  Close
+                  {t('common.close')}
                 </button>
                 <button
                   type="button"
@@ -1576,10 +1792,10 @@ export default function UsersRolesPage() {
                     handleOpenEditUser(selectedUserForDetails);
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12px] font-medium text-sky-900 bg-white hover:bg-sky-50 border border-sky-200 transition-colors cursor-pointer"
-                  title="Edit Official Profile"
+                  title={t('users.table.editProfileTitle')}
                 >
                   <span className="material-symbols-outlined text-[16px] text-[#0284C7]">edit</span>
-                  <span>Edit User</span>
+                  <span>{t('users.details.editUser')}</span>
                 </button>
                 <button
                   type="button"
@@ -1587,7 +1803,7 @@ export default function UsersRolesPage() {
                   className="inline-flex items-center gap-1.5 px-4.5 py-2 rounded-lg text-[12px] font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/40 shadow-sm shadow-sky-600/30 transition-colors cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px] text-white">badge</span>
-                  <span>Print Devotee Card</span>
+                  <span>{t('users.details.printCard')}</span>
                 </button>
               </div>
             </div>
@@ -1604,9 +1820,13 @@ export default function UsersRolesPage() {
           <div className="bg-white w-full max-w-lg rounded-xl shadow-xl overflow-hidden flex flex-col animate-fade-up">
             <div className="px-5 py-4 flex items-center justify-between border-b bg-[#FAFAFA] border-[#E5E7EB]">
               <div>
-                <h3 className="text-[15px] font-semibold text-[#111827]">Edit Delegated Permissions</h3>
+                <h3 className="text-[15px] font-semibold text-[#111827]">{t('users.permsModal.title')}</h3>
                 <p className="text-[12px] text-[#6B7280]">
-                  User: {selectedUserForPerms.name} • {selectedUserForPerms.designation || selectedUserForPerms.roleDisplay} ({selectedUserForPerms.committeeName || 'Dayaka Sabhawa'})
+                  {t('users.permsModal.userSubtitle', {
+                    name: selectedUserForPerms.name,
+                    designation: getDesignationLabel(selectedUserForPerms.designation || selectedUserForPerms.roleDisplay),
+                    committee: getCommitteeLabel(selectedUserForPerms.committeeName || 'Dayaka Sabhawa'),
+                  })}
                 </p>
               </div>
               <button
@@ -1618,12 +1838,12 @@ export default function UsersRolesPage() {
               </button>
             </div>
             <div className="p-5 flex flex-col gap-4">
-              <p className="text-[12px] text-[#6B7280]">Toggle module entitlements permitted under Canonical Governance Rule :</p>
+              <p className="text-[12px] text-[#6B7280]">{t('users.permsModal.intro')}</p>
               <div className="flex flex-col divide-y divide-[#E5E7EB]">
                 <label className="py-3 flex items-center justify-between cursor-pointer">
                   <div className="flex flex-col">
-                    <span className="text-[13px] font-semibold text-[#111827]">Dayaka Registry &amp; Family Trees</span>
-                    <span className="text-[11px] text-[#6B7280]">Manage donor households, addresses, and village wards.</span>
+                    <span className="text-[13px] font-semibold text-[#111827]">{t('users.permsModal.familyTitle')}</span>
+                    <span className="text-[11px] text-[#6B7280]">{t('users.permsModal.familyDesc')}</span>
                   </div>
                   <input
                     checked={modalPerms.permFamily}
@@ -1634,8 +1854,8 @@ export default function UsersRolesPage() {
                 </label>
                 <label className="py-3 flex items-center justify-between cursor-pointer">
                   <div className="flex flex-col">
-                    <span className="text-[13px] font-semibold text-[#111827]">Dana Calendar &amp; Heel Dana Approvals</span>
-                    <span className="text-[11px] text-[#6B7280]">Assign morning and midday monastic offerings to sponsors.</span>
+                    <span className="text-[13px] font-semibold text-[#111827]">{t('users.permsModal.danaTitle')}</span>
+                    <span className="text-[11px] text-[#6B7280]">{t('users.permsModal.danaDesc')}</span>
                   </div>
                   <input
                     checked={modalPerms.permDana}
@@ -1646,8 +1866,8 @@ export default function UsersRolesPage() {
                 </label>
                 <label className="py-3 flex items-center justify-between cursor-pointer">
                   <div className="flex flex-col">
-                    <span className="text-[13px] font-semibold text-[#111827]">Broadcast Notices &amp; Poya Circulars</span>
-                    <span className="text-[11px] text-[#6B7280]">Issue announcements on the temple web bulletin.</span>
+                    <span className="text-[13px] font-semibold text-[#111827]">{t('users.permsModal.noticesTitle')}</span>
+                    <span className="text-[11px] text-[#6B7280]">{t('users.permsModal.noticesDesc')}</span>
                   </div>
                   <input
                     checked={modalPerms.permNotices}
@@ -1658,8 +1878,8 @@ export default function UsersRolesPage() {
                 </label>
                 <label className="py-3 flex items-center justify-between cursor-pointer opacity-50 cursor-not-allowed">
                   <div className="flex flex-col">
-                    <span className="text-[13px] font-semibold text-[#6B7280]">Security Audits &amp; Incumbent Governance</span>
-                    <span className="text-[11px] text-[#6B7280]">Exclusive to Chief Monk (Immutable  lock).</span>
+                    <span className="text-[13px] font-semibold text-[#6B7280]">{t('users.permsModal.auditTitle')}</span>
+                    <span className="text-[11px] text-[#6B7280]">{t('users.permsModal.auditDesc')}</span>
                   </div>
                   <input className="w-4 h-4 rounded cursor-not-allowed" disabled type="checkbox" />
                 </label>
@@ -1670,14 +1890,14 @@ export default function UsersRolesPage() {
                   onClick={() => setIsPermissionsOpen(false)}
                   className="px-4 py-2 rounded-lg text-[12px] font-semibold bg-[#F3F4F6] text-[#6B7280] hover:bg-gray-200"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveRolePermissions}
                   className="btn-primary px-4 py-2 rounded-lg text-[12px] font-semibold"
                 >
-                  Save Role Permissions
+                  {t('users.permsModal.saveBtn')}
                 </button>
               </div>
             </div>
@@ -1702,9 +1922,9 @@ export default function UsersRolesPage() {
                   <span className="material-symbols-outlined text-[20px]">edit</span>
                 </div>
                 <div>
-                  <h3 className="text-[19px] font-bold text-white tracking-tight leading-snug">Edit Official Profile</h3>
+                  <h3 className="text-[19px] font-bold text-white tracking-tight leading-snug">{t('users.editModal.title', 'Edit Official Profile')}</h3>
                   <p className="text-[12px] text-sky-100/90 mt-0.5">
-                    Official Devotee Record
+                    {t('users.editModal.subtitle', 'Official Devotee Record')}
                   </p>
                 </div>
               </div>
@@ -1712,7 +1932,7 @@ export default function UsersRolesPage() {
                 type="button"
                 onClick={() => setIsEditUserOpen(false)}
                 className="relative z-10 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -1728,13 +1948,13 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">temple_buddhist</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Temple Institution
+                    {t('users.editModal.sec1', 'Temple Institution')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Temple Name
+                      {t('users.form.templeName', 'Temple Name')}
                     </label>
                     <input
                       type="text"
@@ -1745,7 +1965,7 @@ export default function UsersRolesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Registration Code
+                      {t('users.editModal.regCode', 'Registration Code')}
                     </label>
                     <input
                       type="text"
@@ -1764,13 +1984,13 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">person</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Official Devotee Identity
+                    {t('users.editModal.sec2', 'Official Devotee Identity')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      First Name <span className="text-red-500">*</span>
+                      {t('users.form.firstName', 'First Name')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -1782,7 +2002,7 @@ export default function UsersRolesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Last Name <span className="text-red-500">*</span>
+                      {t('users.form.lastName', 'Last Name')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -1794,19 +2014,19 @@ export default function UsersRolesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Honorific Title / Alias
+                      {t('users.editModal.aliasLabel', 'Honorific Title / Alias')}
                     </label>
                     <input
                       type="text"
                       value={editingUser.alias || ''}
                       onChange={(e) => setEditingUser({ ...editingUser, alias: e.target.value })}
-                      placeholder='e.g. "Sunil Aiya" or "Chief Dayaka"'
+                      placeholder={t('users.editModal.aliasPlaceholder', 'e.g. "Sunil Aiya" or "Chief Dayaka"')}
                       className="w-full px-3.5 py-2.5 rounded-lg text-[13px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] focus:ring-2 focus:ring-[#0C4A6E]/10 bg-white text-gray-900 shadow-2xs transition-all"
                     />
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      National Identity Card (NIC) / Monastic ID
+                      {t('users.details.nicLabel', 'National Identity Card (NIC) / Monastic ID')}
                     </label>
                     <input
                       type="text"
@@ -1825,13 +2045,13 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">contact_phone</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Contact Coordinates
+                    {t('users.editModal.sec3', 'Contact Coordinates')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Email Address <span className="text-red-500">*</span>
+                      {t('users.form.email', 'Email Address')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="email"
@@ -1843,7 +2063,7 @@ export default function UsersRolesPage() {
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Contact Phone Number <span className="text-red-500">*</span>
+                      {t('users.editModal.contactPhone', 'Contact Phone Number')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="tel"
@@ -1863,53 +2083,53 @@ export default function UsersRolesPage() {
                     <span className="material-symbols-outlined text-[15px]">account_tree</span>
                   </div>
                   <h4 className="text-[11.5px] font-bold uppercase tracking-wider text-gray-800">
-                    Governance &amp; Committee Assignment
+                    {t('users.editModal.sec4', 'Governance & Committee Assignment')}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Committee Name
+                      {t('users.form.committeeName', 'Committee Name')}
                     </label>
                     <select
                       value={editingUser.committeeName}
                       onChange={(e) => setEditingUser({ ...editingUser, committeeName: e.target.value })}
                       className="w-full px-3 py-2.5 rounded-lg text-[12.5px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 cursor-pointer shadow-2xs transition-all"
                     >
-                      <option value="Dayaka Sabhawa">Dayaka Sabhawa</option>
-                      <option value="Event or Programme Committee">Event or Programme Committee</option>
-                      <option value="Education & Youth Committee">Education &amp; Youth Committee</option>
-                      <option value="Finance & Development Board">Finance &amp; Development Board</option>
+                      <option value="Dayaka Sabhawa">{t('users.committee.dayaka', 'Dayaka Sabhawa')}</option>
+                      <option value="Event or Programme Committee">{t('users.committee.event', 'Event or Programme Committee')}</option>
+                      <option value="Education & Youth Committee">{t('users.committee.education', 'Education & Youth Committee')}</option>
+                      <option value="Finance & Development Board">{t('users.committee.finance', 'Finance & Development Board')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Official Designation
+                      {t('users.details.officialDesignation', 'Official Designation')}
                     </label>
                     <select
                       value={editingUser.designation}
                       onChange={(e) => setEditingUser({ ...editingUser, designation: e.target.value })}
                       className="w-full px-3 py-2.5 rounded-lg text-[12.5px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 cursor-pointer shadow-2xs transition-all"
                     >
-                      <option value="President">President</option>
-                      <option value="Vice-President">Vice-President</option>
-                      <option value="Secretary">Secretary</option>
-                      <option value="Treasurer">Treasurer</option>
-                      <option value="Committee Member">Committee Member</option>
+                      <option value="President">{t('users.designation.president', 'President')}</option>
+                      <option value="Vice-President">{t('users.designation.vicePresident', 'Vice-President')}</option>
+                      <option value="Secretary">{t('users.designation.secretary', 'Secretary')}</option>
+                      <option value="Treasurer">{t('users.designation.treasurer', 'Treasurer')}</option>
+                      <option value="Committee Member">{t('users.designation.member', 'Committee Member')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                      Account Status
+                      {t('users.editModal.accountStatus', 'Account Status')}
                     </label>
                     <select
                       value={editingUser.status}
                       onChange={(e) => setEditingUser(editingUser ? { ...editingUser, status: e.target.value as 'active' | 'deactivated' | 'permanent' } : null)}
                       className="w-full px-3 py-2.5 rounded-lg text-[12.5px] border border-gray-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 cursor-pointer shadow-2xs transition-all"
                     >
-                      <option value="active">Active</option>
-                      <option value="deactivated">Deactivated</option>
-                      {editingUser.isPermanent && <option value="permanent">Permanent</option>}
+                      <option value="active">{t('common.active', 'Active')}</option>
+                      <option value="deactivated">{t('common.deactivated', 'Deactivated')}</option>
+                      {editingUser.isPermanent && <option value="permanent">{t('common.permanent', 'Permanent')}</option>}
                     </select>
                   </div>
                 </div>
@@ -1919,35 +2139,35 @@ export default function UsersRolesPage() {
                   <div className="mt-3.5 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-3">
                     <div className="flex items-center gap-1.5 text-amber-900 font-bold text-[11.5px]">
                       <span className="material-symbols-outlined text-[16px] text-amber-700">info</span>
-                      <span>Deactivation Specification</span>
+                      <span>{t('users.editModal.deactivateSpec', 'Deactivation Specification')}</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-amber-900/80 mb-1">
-                          Primary Reason <span className="text-red-500">*</span>
+                          {t('users.editModal.primaryReason', 'Primary Reason')} <span className="text-red-500">*</span>
                         </label>
                         <select
                           value={editingUser.deactivateReason || 'Term Completed / Routine Committee Rotation'}
                           onChange={(e) => setEditingUser(editingUser ? { ...editingUser, deactivateReason: e.target.value } : null)}
                           className="w-full px-3 py-2 rounded-lg text-[12px] border border-amber-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 cursor-pointer shadow-2xs"
                         >
-                          <option value="Term Completed / Routine Committee Rotation">Term Completed / Routine Committee Rotation</option>
-                          <option value="Voluntary Resignation Requested">Voluntary Resignation Requested</option>
-                          <option value="Relocation / Transferred from Parish">Relocation / Transferred from Parish</option>
-                          <option value="Temporary Leave of Absence">Temporary Leave of Absence</option>
-                          <option value="Disciplinary / Governance Review">Disciplinary / Governance Review</option>
-                          <option value="Other Administrative Decision">Other Administrative Decision</option>
+                          <option value="Term Completed / Routine Committee Rotation">{t('users.deactivateModal.reasonTerm', 'Term Completed / Routine Committee Rotation')}</option>
+                          <option value="Voluntary Resignation Requested">{t('users.deactivateModal.reasonResign', 'Voluntary Resignation Requested')}</option>
+                          <option value="Relocation / Transferred from Parish">{t('users.deactivateModal.reasonRelocation', 'Relocation / Transferred from Parish')}</option>
+                          <option value="Temporary Leave of Absence">{t('users.deactivateModal.reasonLeave', 'Temporary Leave of Absence')}</option>
+                          <option value="Disciplinary / Governance Review">{t('users.deactivateModal.reasonDisciplinary', 'Disciplinary / Governance Review')}</option>
+                          <option value="Other Administrative Decision">{t('users.deactivateModal.reasonOther', 'Other Administrative Decision')}</option>
                         </select>
                       </div>
                       <div>
                         <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-amber-900/80 mb-1">
-                          Reference Notes / Clergy Minute
+                          {t('users.editModal.refNotes', 'Reference Notes / Clergy Minute')}
                         </label>
                         <input
                           type="text"
                           value={editingUser.deactivateNotes || ''}
                           onChange={(e) => setEditingUser(editingUser ? { ...editingUser, deactivateNotes: e.target.value } : null)}
-                          placeholder="e.g. Committee Minute #14/2026"
+                          placeholder={t('users.editModal.refNotesPlaceholder', 'e.g. Committee Minute #14/2026')}
                           className="w-full px-3 py-2 rounded-lg text-[12px] border border-amber-300 focus:outline-none focus:border-[#0C4A6E] bg-white text-gray-900 shadow-2xs"
                         />
                       </div>
@@ -1963,14 +2183,14 @@ export default function UsersRolesPage() {
                   onClick={() => setIsEditUserOpen(false)}
                   className="px-4 py-2 rounded-lg text-[12px] font-medium text-gray-600 hover:text-gray-900 bg-white hover:bg-gray-100 border border-gray-300 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-[12px] font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-xs transition-colors"
                 >
                   <span className="material-symbols-outlined text-[16px] text-[#FFE885]">save</span>
-                  <span>Save Profile Changes</span>
+                  <span>{t('users.editModal.saveBtn', 'Save Profile Changes')}</span>
                 </button>
               </div>
 
@@ -1994,8 +2214,8 @@ export default function UsersRolesPage() {
                   <span className="material-symbols-outlined text-[24px]">person_remove</span>
                 </div>
                 <div>
-                  <h3 className="text-[17px] font-bold text-white">Delete User Account</h3>
-                  <p className="text-[11px] text-red-100">Permanently Remove Governance Official</p>
+                  <h3 className="text-[17px] font-bold text-white">{t('users.deleteModal.title', 'Delete User Account')}</h3>
+                  <p className="text-[11px] text-red-100">{t('users.deleteModal.subtitle', 'Permanently Remove Governance Official')}</p>
                 </div>
               </div>
               <button
@@ -2017,21 +2237,21 @@ export default function UsersRolesPage() {
                   <div className="flex items-center gap-2">
                     <h4 className="text-[14px] font-bold text-gray-900 truncate">{deletingUser.name}</h4>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-200 text-red-700">
-                      {deletingUser.designation || 'Official'}
+                      {getDesignationLabel(deletingUser.designation)}
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-600 truncate mt-0.5">
-                    {deletingUser.committeeName} • {deletingUser.email}
+                    {getCommitteeLabel(deletingUser.committeeName)} • {deletingUser.email}
                   </p>
                 </div>
               </div>
 
               <p className="text-[13px] text-gray-600 leading-relaxed">
-                Are you sure you want to permanently delete this user account? All administrative privileges, committee assignments, and login credentials will be revoked immediately.
+                {t('users.deleteModal.confirmText', 'Are you sure you want to permanently delete this user account? All administrative privileges, committee assignments, and login credentials will be revoked immediately.')}
               </p>
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[18px] text-amber-600 flex-shrink-0">warning</span>
-                <span>This action is permanent and cannot be undone.</span>
+                <span>{t('users.deleteModal.warning', 'This action is permanent and cannot be undone.')}</span>
               </div>
             </div>
 
@@ -2042,7 +2262,7 @@ export default function UsersRolesPage() {
                 onClick={() => setIsDeleteUserOpen(false)}
                 className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-gray-200 bg-white text-gray-700 border border-gray-300"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -2050,7 +2270,7 @@ export default function UsersRolesPage() {
                 className="px-5 py-2.5 rounded-xl text-[12px] font-semibold text-white bg-red-600 hover:bg-red-700 transition-all flex items-center gap-1.5 shadow-sm shadow-red-900/20"
               >
                 <span className="material-symbols-outlined text-[17px]">delete</span>
-                <span>Yes, Permanently Delete</span>
+                <span>{t('users.deleteModal.confirmBtn', 'Yes, Permanently Delete')}</span>
               </button>
             </div>
           </div>
@@ -2071,9 +2291,9 @@ export default function UsersRolesPage() {
                   <span className="material-symbols-outlined text-[22px]">person_off</span>
                 </div>
                 <div>
-                  <h3 className="font-serif text-[17.5px] font-bold text-white tracking-tight leading-snug">Deactivate Official Account</h3>
+                  <h3 className="font-serif text-[17.5px] font-bold text-white tracking-tight leading-snug">{t('users.deactivateModal.title', 'Deactivate Official Account')}</h3>
                   <p className="text-[12px] text-sky-100/80 mt-0.5">
-                    Committee Governance Clearance
+                    {t('users.deactivateModal.subtitle', 'Committee Governance Clearance')}
                   </p>
                 </div>
               </div>
@@ -2081,7 +2301,7 @@ export default function UsersRolesPage() {
                 type="button"
                 onClick={() => setIsDeactivateUserOpen(false)}
                 className="relative z-10 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2099,11 +2319,11 @@ export default function UsersRolesPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="text-[14.5px] font-bold text-[#0F172A] truncate">{deactivatingUser.name}</h4>
                     <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0284C7]">
-                      {deactivatingUser.designation || 'Official'}
+                      {getDesignationLabel(deactivatingUser.designation)}
                     </span>
                   </div>
                   <p className="text-[11.5px] text-slate-600 truncate mt-0.5">
-                    {deactivatingUser.committeeName} • <span className="font-mono">{deactivatingUser.email}</span>
+                    {getCommitteeLabel(deactivatingUser.committeeName)} • <span className="font-mono">{deactivatingUser.email}</span>
                   </p>
                   <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-1">
                     <span className="inline-flex items-center gap-1 font-mono font-medium">
@@ -2113,7 +2333,7 @@ export default function UsersRolesPage() {
                     <span>•</span>
                     <span className="inline-flex items-center gap-1 font-mono">
                       <span className="material-symbols-outlined text-[13px] text-slate-400">phone</span>
-                      {deactivatingUser.phone || '077 123 4567'}
+                      {deactivatingUser.phone || '-'}
                     </span>
                   </div>
                 </div>
@@ -2122,7 +2342,7 @@ export default function UsersRolesPage() {
               {/* Primary Deactivation Reason Selector */}
               <div className={`bg-white p-4 rounded-xl border transition-colors ${deactivateErrors.reason ? 'border-rose-300 ring-2 ring-rose-100 bg-rose-50/10' : 'border-slate-200'}`}>
                 <label className="block text-[11.5px] font-bold uppercase tracking-wider text-[#0F172A] mb-1.5">
-                  Deactivation Reason <span className="text-red-500">*</span>
+                  {t('users.deactivateModal.reasonLabel', 'Deactivation Reason')} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <select
@@ -2139,24 +2359,24 @@ export default function UsersRolesPage() {
                         : 'border-slate-300 bg-white text-[#0F172A] focus:border-[#0284C7] focus:ring-2 focus:ring-sky-100'
                     }`}
                   >
-                    <option value="">-- Select Deactivation Reason (Required) --</option>
+                    <option value="">{t('users.deactivateModal.reasonPlaceholder', '-- Select Deactivation Reason (Required) --')}</option>
                     <option value="Term Completed / Routine Committee Rotation">
-                      Term Completed / Routine Committee Rotation
+                      {t('users.deactivateModal.reasonTerm', 'Term Completed / Routine Committee Rotation')}
                     </option>
                     <option value="Voluntary Resignation Requested">
-                      Voluntary Resignation Requested
+                      {t('users.deactivateModal.reasonResign', 'Voluntary Resignation Requested')}
                     </option>
                     <option value="Relocation / Transferred from Parish">
-                      Relocation / Transferred from Parish
+                      {t('users.deactivateModal.reasonRelocation', 'Relocation / Transferred from Parish')}
                     </option>
                     <option value="Temporary Leave of Absence">
-                      Temporary Leave of Absence
+                      {t('users.deactivateModal.reasonLeave', 'Temporary Leave of Absence')}
                     </option>
                     <option value="Disciplinary / Governance Review">
-                      Disciplinary / Governance Review
+                      {t('users.deactivateModal.reasonDisciplinary', 'Disciplinary / Governance Review')}
                     </option>
                     <option value="Other Administrative Decision">
-                      Other Administrative Decision
+                      {t('users.deactivateModal.reasonOther', 'Other Administrative Decision')}
                     </option>
                   </select>
                 </div>
@@ -2167,7 +2387,7 @@ export default function UsersRolesPage() {
                   </p>
                 ) : (
                   <p className="text-[11px] text-slate-500 mt-1.5">
-                    This canonical reason will be permanently archived into the Viharaya ledger audit trail.
+                    {t('users.deactivateModal.reasonArchiveHint', 'This canonical reason will be permanently archived into the Viharaya ledger audit trail.')}
                   </p>
                 )}
               </div>
@@ -2175,7 +2395,7 @@ export default function UsersRolesPage() {
               {/* Administrative Notes / Clergy Minute Reference */}
               <div className={`bg-white p-4 rounded-xl border transition-colors ${deactivateErrors.notes ? 'border-rose-300 ring-2 ring-rose-100 bg-rose-50/10' : 'border-slate-200'}`}>
                 <label className="block text-[11.5px] font-bold uppercase tracking-wider text-[#0F172A] mb-1.5">
-                  Reference Minute / Clergy Notes <span className="text-red-500">*</span>
+                  {t('users.deactivateModal.notesLabel', 'Reference Minute / Clergy Notes')} <span className="text-red-500">*</span>
                 </label>
                 <textarea
                   rows={2}
@@ -2186,7 +2406,7 @@ export default function UsersRolesPage() {
                       setDeactivateErrors((prev) => ({ ...prev, notes: undefined }));
                     }
                   }}
-                  placeholder="e.g. Dayaka Sabhawa Meeting Minute #14/2026. Suspension confirmed by Chief Incumbent..."
+                  placeholder={t('users.deactivateModal.notesPlaceholder', 'e.g. Dayaka Sabhawa Meeting Minute #14/2026. Suspension confirmed by Chief Incumbent...')}
                   className={`w-full px-3.5 py-2.5 rounded-xl text-[12.5px] border focus:outline-none transition-all resize-none placeholder:text-slate-400 ${
                     deactivateErrors.notes
                       ? 'border-rose-500 bg-rose-50/20 text-rose-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-200'
@@ -2205,12 +2425,12 @@ export default function UsersRolesPage() {
               <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2">
                 <div className="flex items-center gap-1.5 font-bold text-amber-900 text-[12px]">
                   <span className="material-symbols-outlined text-[17px] text-amber-600">shield</span>
-                  <span>Governance &amp; Access Impact</span>
+                  <span>{t('users.deactivateModal.impactTitle', 'Governance & Access Impact')}</span>
                 </div>
                 <ul className="list-disc list-inside space-y-1 text-amber-950/80 pl-0.5 text-[11.5px] leading-relaxed">
-                  <li>Portal login credentials and administrative privileges will be suspended immediately.</li>
-                  <li>Historical contributions, dana ledger approvals, and merit records remain preserved.</li>
-                  <li>This user account can be reactivated at any time by an authorized administrator.</li>
+                  <li>{t('users.deactivateModal.impact1', 'Portal login credentials and administrative privileges will be suspended immediately.')}</li>
+                  <li>{t('users.deactivateModal.impact2', 'Historical contributions, dana ledger approvals, and merit records remain preserved.')}</li>
+                  <li>{t('users.deactivateModal.impact3', 'This user account can be reactivated at any time by an authorized administrator.')}</li>
                 </ul>
               </div>
 
@@ -2229,7 +2449,7 @@ export default function UsersRolesPage() {
                     className="mt-0.5 w-4 h-4 rounded text-[#0284C7] border-slate-300 focus:ring-sky-500 cursor-pointer"
                   />
                   <span className="text-[12px] text-slate-700 leading-snug">
-                    I confirm this official account deactivation has been authorized by the Committee / Chief Incumbent in accordance with Temple Governance rules. <span className="text-red-500">*</span>
+                    {t('users.deactivateModal.ackText', 'I confirm this official account deactivation has been authorized by the Committee / Chief Incumbent in accordance with Temple Governance rules.')} <span className="text-red-500">*</span>
                   </span>
                 </label>
                 {deactivateErrors.ack && (
@@ -2251,10 +2471,10 @@ export default function UsersRolesPage() {
                 <div className="min-w-0 flex-1">
                   <div className="text-[12px] font-bold text-[#0F172A] flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[16px] text-[#0284C7]">mail</span>
-                    <span>Send Official Formal Notification</span>
+                    <span>{t('users.deactivateModal.notifyTitle', 'Send Official Formal Notification')}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Dispatch an official system notice to <span className="font-mono text-slate-800 font-semibold">{deactivatingUser.email}</span> detailing the reason for suspension.
+                    {t('users.deactivateModal.notifyDesc', { email: deactivatingUser.email, defaultValue: `Dispatch an official system notice to ${deactivatingUser.email} detailing the reason for suspension.` })}
                   </div>
                 </div>
               </label>
@@ -2268,7 +2488,7 @@ export default function UsersRolesPage() {
                 onClick={() => setIsDeactivateUserOpen(false)}
                 className="px-4 py-2.5 rounded-xl text-[12px] font-semibold transition-colors hover:bg-slate-200 bg-slate-100 text-slate-700 cursor-pointer"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -2276,7 +2496,7 @@ export default function UsersRolesPage() {
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-[12px] font-bold text-white bg-[#EF4444] hover:bg-[#DC2626] shadow-sm shadow-red-500/25 active:scale-95 transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[17px] text-white">person_off</span>
-                <span>Confirm Deactivation</span>
+                <span>{t('users.deactivateModal.confirmBtn', 'Confirm Deactivation')}</span>
               </button>
             </div>
 
@@ -2298,15 +2518,15 @@ export default function UsersRolesPage() {
                   <span className="material-symbols-outlined text-[19px]">badge</span>
                 </div>
                 <div>
-                  <h3 className="text-[15px] font-bold text-white tracking-tight">Official Devotee Identity Card</h3>
-                  <p className="text-[11px] text-sky-200/80">Official Devotee Identity Card • Printable View</p>
+                  <h3 className="text-[15px] font-bold text-white tracking-tight">{t('users.cardModal.title', 'Official Devotee Identity Card')}</h3>
+                  <p className="text-[11px] text-sky-200/80">{t('users.cardModal.subtitle', 'Official Devotee Identity Card • Printable View')}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsUserCardModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                title="Close"
+                title={t('common.close', 'Close')}
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2328,7 +2548,7 @@ export default function UsersRolesPage() {
                   <div className="flex items-center justify-center gap-2 mb-1">
                     <GoldenLotusIcon className="w-6 h-5 text-[#0369A1]" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#0C4A6E]">
-                      Democratic Socialist Republic of Sri Lanka
+                      {t('common.sriLankaGov', 'Democratic Socialist Republic of Sri Lanka')}
                     </span>
                     <GoldenLotusIcon className="w-6 h-5 text-[#0369A1]" />
                   </div>
@@ -2336,7 +2556,7 @@ export default function UsersRolesPage() {
                     {selectedUserForCard.templeName || currentTempleName}
                   </h4>
                   <p className="text-[10px] text-gray-600 font-mono mt-0.5">
-                    Registration No: <span className="font-bold text-[#0369A1]">{selectedUserForCard.templeCode || currentTempleCode}</span> • Department of Buddhist Affairs
+                    {t('families.cardModal.regNo', 'Registration No:')} <span className="font-bold text-[#0369A1]">{selectedUserForCard.templeCode || currentTempleCode}</span> • {t('common.deptBuddhistAffairs', 'Department of Buddhist Affairs')}
                   </p>
                 </div>
 
@@ -2354,12 +2574,12 @@ export default function UsersRolesPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        {selectedUserForCard.designation || 'Committee Official'}
+                        {getDesignationLabel(selectedUserForCard.designation)}
                       </span>
                       {selectedUserForCard.status === 'deactivated' ? (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800">Suspended</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800">{t('common.suspended', 'Suspended')}</span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#DCFCE7] text-[#166534]">Active</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#DCFCE7] text-[#166534]">{t('common.active', 'Active')}</span>
                       )}
                     </div>
 
@@ -2372,9 +2592,9 @@ export default function UsersRolesPage() {
                     )}
 
                     <div className="text-[11px] text-gray-700 mt-1 space-y-0.5 font-sans">
-                      <div className="truncate"><span className="text-gray-500 font-medium">Committee:</span> <strong>{selectedUserForCard.committeeName}</strong></div>
-                      <div><span className="text-gray-500 font-medium">NIC:</span> <span className="font-mono">{selectedUserForCard.nic || 'Verified SL'}</span></div>
-                      <div><span className="text-gray-500 font-medium">Phone:</span> <span className="font-mono">{selectedUserForCard.phone || '077 123 4567'}</span></div>
+                      <div className="truncate"><span className="text-gray-500 font-medium">{t('users.cardModal.committee', 'Committee:')}</span> <strong>{getCommitteeLabel(selectedUserForCard.committeeName)}</strong></div>
+                      <div><span className="text-gray-500 font-medium">{t('users.cardModal.nic', 'NIC:')}</span> <span className="font-mono">{selectedUserForCard.nic || '-'}</span></div>
+                      <div><span className="text-gray-500 font-medium">{t('users.cardModal.phone', 'Phone:')}</span> <span className="font-mono">{selectedUserForCard.phone || '-'}</span></div>
                     </div>
                   </div>
                 </div>
@@ -2383,22 +2603,22 @@ export default function UsersRolesPage() {
                 <div className="pt-3 border-t-2 border-[#0284C7]/40 flex items-end justify-between relative z-10">
                   <div className="flex items-center gap-2">
                     <div className="w-11 h-11 rounded-full border-2 border-red-700/80 bg-red-50 text-red-800 flex flex-col items-center justify-center text-[7.5px] font-bold uppercase leading-none shadow-xs">
-                      <span>SEAL</span>
-                      <span className="text-[9px] font-mono">2026</span>
-                      <span>VIHARA</span>
+                      <span>{t('common.seal', 'SEAL')}</span>
+                      <span className="text-[9px] font-mono">{currentSealYear}</span>
+                      <span>{t('common.vihara', 'VIHARA')}</span>
                     </div>
                     <div className="text-[9px] text-gray-500 leading-tight">
-                      <div>Issued: 28 Oct 2026</div>
-                      <div>Valid: Indefinite</div>
+                      <div>{t('common.issued', 'Issued')}: {currentIssueDateLabel}</div>
+                      <div>{t('common.validIndefinite', 'Valid: Indefinite')}</div>
                     </div>
                   </div>
 
                   <div className="text-center">
                     <div className="text-[12px] font-serif text-[#0C4A6E] italic leading-tight underline decoration-[#0284C7]">
-                      Ven. Dr. Medhananda Thero
+                      {currentChiefIncumbent}
                     </div>
                     <div className="text-[8.5px] font-bold uppercase tracking-wider text-gray-500 mt-0.5">
-                      Chief Incumbent
+                      {t('common.chiefIncumbent', 'Chief Incumbent')}
                     </div>
                   </div>
                 </div>
@@ -2410,7 +2630,7 @@ export default function UsersRolesPage() {
             <div className="p-4 px-6 border-t border-gray-200 bg-white flex items-center justify-between">
               <span className="text-[11px] text-gray-500 flex items-center gap-1">
                 <span className="material-symbols-outlined text-[15px] text-emerald-700">verified</span>
-                Verified Ecclesiastical Identity Credential
+                {t('users.cardModal.footerNote', 'Verified Ecclesiastical Identity Credential')}
               </span>
               <div className="flex items-center gap-2.5">
                 <button
@@ -2418,7 +2638,7 @@ export default function UsersRolesPage() {
                   onClick={() => setIsUserCardModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-[12px] font-semibold transition-colors hover:bg-sky-50 bg-white text-sky-800 border border-sky-200 cursor-pointer"
                 >
-                  Close
+                  {t('common.close', 'Close')}
                 </button>
                 <button
                   type="button"
@@ -2426,7 +2646,7 @@ export default function UsersRolesPage() {
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-[12px] font-bold text-white bg-[#0284C7] hover:bg-[#0369A1] border border-sky-400/50 shadow-md shadow-sky-600/30 transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[17px] text-white">print</span>
-                  <span>Print ID Card</span>
+                  <span>{t('users.cardModal.printBtn', 'Print ID Card')}</span>
                 </button>
               </div>
             </div>

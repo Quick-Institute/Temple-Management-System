@@ -141,7 +141,7 @@ Example SQL:
 
 ```sql
 CREATE
-DATABASE temple_management;
+    DATABASE temple_management;
 ```
 
 ### 4. Set Up the Backend
@@ -205,29 +205,83 @@ Open the following endpoints in your browser:
 
 The health-check endpoint verifies the API and PostgreSQL connection.
 
+### 8. Create the demo sign-in accounts
+
+```bash
+cd backend
+npm run seed:demo
+```
+
+Six verified, active accounts - one per role the screens are built around - are written to
+`registration.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
+[login-credentials.md](login-credentials.md); the script prints the emails and roles only.
+Idempotent: run it again after changing a name or password and the rows are updated in place.
+
+### 9. Start the frontend
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open `http://localhost:5173`. Sign-in and registration now call the API for real: the sign-in screen
+posts to `/api/auth/login`, the registration form to `/api/auth/register`, the emailed link to
+`/api/auth/verify-email`, "send a new link" to `/api/auth/resend-verification`, "Forgot password" to
+`/api/auth/forgot-password`, and the new-password form to `/api/auth/reset-password`.
+
+The dev server proxies `/api` to `http://localhost:5000` (`vite.config.ts`), so the browser only
+talks to its own origin and no CORS setup is needed in development. `VITE_API_URL` is optional - set
+it only when the API lives elsewhere (see `frontend/.env.example`). Keep `CORS_ORIGIN` in
+`backend/.env` in step with the frontend's origin if you do.
+
 ## Registration API
 
 Backend for the three registration forms in `frontend/src/pages/auth/auth.register.tsx` and for the
-email-verification screens. These endpoints can be tested on their own with Postman while the frontend
-stays on demo data - they need nothing but PostgreSQL.
+email-verification screens. The sign-in and registration screens call these endpoints directly
+(`frontend/src/services/authApi.ts`), and every one of them can still be tested on its own with
+Postman - they need nothing but PostgreSQL.
 
 `GET /api/temples` exists only so the registration form can offer real temple codes, and
 `GET /api/auth/me` only so you can confirm the account you just registered.
 
+`npm run seed` also creates the **Super Administrator** (`SUPER_ADMIN_EMAIL`, default
+`superadmin@quicksolution.lk`, password `SUPER_ADMIN_PASSWORD`, default `super@2026`). Its token is
+what the approve / request-changes endpoints require, so the approval actions no longer need a
+hand-signed JWT:
+
+```text
+POST http://localhost:5000/api/auth/login
+Content-Type: application/json
+
+{ "email": "superadmin@quicksolution.lk", "password": "super@2026" }
+```
+
+Re-running `npm run seed` resets that password and puts the account back to `active` + verified.
+`npm run seed:admin` does just that part, without re-seeding the temples.
+
 The admin module shares the same app and port and owns the rest of the surface - `/api/health`,
 `/api/users`, `/api/families`, `/api/audit-logs` - backed by the `public` schema.
 
-| Method & path                        | Purpose                                                                                   |
-|--------------------------------------|-------------------------------------------------------------------------------------------|
-| `POST /api/auth/register`            | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email) |
-| `GET/POST /api/auth/verify-email`    | Confirm an email address with the emailed token                                           |
-| `POST /api/auth/resend-verification` | Send a fresh confirmation link                                                            |
-| `GET /api/auth/me`                   | Current user (Bearer JWT returned by register)                                            |
-| `GET /api/auth/mail-status`          | Whether SMTP is configured                                                                |
-| `GET /api/temples`                   | Seeded temples + codes                                                                    |
-| `GET /api/temples/:code`             | One temple by code                                                                        |
-| `GET /api/registration/options`      | Roles, designations, committees, 25 districts (EN/SI), password policy, temples           |
-| `GET /api/registration/districts`    | The 25 districts in English and Sinhala                                                   |
+| Method & path                                   | Purpose                                                                                     |
+|-------------------------------------------------|---------------------------------------------------------------------------------------------|
+| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)   |
+| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator) |
+| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                             |
+| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                              |
+| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)        |
+| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                           |
+| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                     |
+| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                              |
+| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                  |
+| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries      |
+| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                  |
+| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                      |
+| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                    |
+| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                      |
+| `GET /api/temples`                              | Seeded temples + codes                                                                      |
+| `GET /api/temples/:code`                        | One temple by code                                                                          |
+| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples             |
+| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                     |
 
 Owned by the admin module and documented by its authors (not part of registration testing):
 `GET /api/health`, `/api/users` (CRUD), `/api/families`, `/api/audit-logs` - all mounted on the same
@@ -238,12 +292,17 @@ app in `backend/src/app.ts`.
 - **[PGADMIN.md](PGADMIN.md)** - how to set up the database, written in plain words: install PostgreSQL, connect
   **pgAdmin 4** or **JetBrains DataGrip** (both shown at every step), create `temple_management`, create the tables,
   point `backend/.env` at it, look at the rows, copy-ready queries, reset, and a table of common errors.
-- **[POSTMAN.md](POSTMAN.md)** - import `POSTMAN-COLLECTION.json` and test every endpoint: run order, payloads, expected
-  responses, email verification without a mailbox, deliberate failures, endpoint reference.
-- **[POSTMAN-COLLECTION.json](POSTMAN-COLLECTION.json)** - 19 ready-to-run requests with assertions.
+- **[POSTMAN.md](POSTMAN.md)** - import `POSTMAN-COLLECTION.json` and test every endpoint: the requests grouped by
+  role (Common, Super Administrator, Temple Admin, Committee Member, Family User), payloads, expected responses,
+  email verification without a mailbox, deliberate failures, endpoint reference.
+- **[POSTMAN-COLLECTION.json](POSTMAN-COLLECTION.json)** - 40 ready-to-run requests with assertions, in five
+  role folders: Common, Super Administrator, Temple Admin, Committee Member, Family User.
 
-**Postman collection:** [`POSTMAN-COLLECTION.json`](POSTMAN-COLLECTION.json) - import it, then run Health → Temples →
-Register → Verify email → Me. A successful registration stores the JWT (`token`) and the verification token for the
+**Postman collection:** [`POSTMAN-COLLECTION.json`](POSTMAN-COLLECTION.json) - import it and work folder by folder:
+**Common** (Sign in → Health → Temples → Verify email → Me) first, then the folder for the role you are
+testing (**Super Administrator** for the review queue, **Temple Admin** for the temple records, **Committee Member** /
+**Family User** for the other two sign-up forms). A successful registration stores the JWT (`token`) and the
+verification token for the
 following requests. Step-by-step: [POSTMAN.md](POSTMAN.md).
 
 ```text
@@ -269,13 +328,14 @@ Registration sends a calm, single-button confirmation email through Nodemailer a
 `emailVerified: false` until the link is opened. The emailed link is a single URL -
 `FRONTEND_URL/auth/verify-email?token=…` - and the API knows no other verification paths.
 
-> The frontend's `/auth/verify-email/success`, `/expired` and `/invalid` screens are **demo screens**
-> for walkthroughs, not part of the API. They are English and Sinhala, and the frontend does not call
-> the backend yet.
+> The frontend now uses that same single URL. `/auth/verify-email?token=…` calls
+> `GET /api/auth/verify-email` and renders the outcome on the page itself - confirmed, already
+> confirmed, lapsed, not valid, incomplete, or "could not reach the server" with a retry - so there
+> are no `/success`, `/expired` or `/invalid` routes to keep in step. English and Sinhala.
 
 - Mail is SMTP only: set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` in `backend/.env` (Gmail needs an App Password). Without
   them registration still works and the response says `sent: false` with the reason.
-- Testing the whole flow: [POSTMAN.md](POSTMAN.md) sections 5-6
+- Testing the whole flow: [POSTMAN.md](POSTMAN.md) sections 5–6
 - The emailed link is always `FRONTEND_URL/auth/verify-email?token=…` - one URL; the API uses no `/success`, `/expired`
   or `/invalid` paths
 
@@ -290,13 +350,110 @@ SMTP_PASS=your_app_password
 
 `GET /api/auth/mail-status` answers `{ "smtpConfigured": true|false }`.
 
+### Forgot and reset password
+
+"Forgot password" on the sign-in screen asks `/api/auth/forgot-password` for a link, and the email it
+sends opens `FRONTEND_URL/auth/reset-password?token=…` - again a single URL, with the token in the
+query string. The page posts the new password to `/api/auth/reset-password` and then points at
+"Sign in".
+
+- **Nothing is revealed.** The answer is one sentence - *"If that address has an account, a link to
+  reset the password is on its way."* - for an address with an account, without one, and for a
+  suspended one. Only the last two skip the email.
+- **Thirty minutes, once.** `PASSWORD_RESET_TTL_MINUTES` (default 30) sets the life of the link;
+  asking for another invalidates the previous one, and a used link answers `400 TOKEN_USED`.
+- **Checked before it is used.** The page asks `GET /api/auth/reset-password/validate?token=…` the
+  moment it opens, so pressing the same email a second time says **This link has already been used**
+  straight away - it does not wait for a submit, and the check never spends the token (only the POST
+  does). A lapsed link, an unknown token, a missing one and a suspended account each get their own
+  panel; password rules appear under the field they belong to; anything else is a banner. English and
+  Sinhala.
+- **Same rules as registration:** 8+ characters with upper and lower case, a number and a symbol.
+  Signing in afterwards works with the new password only.
+- Limit: 10 reset emails per 15 minutes per IP (`RESET_RATE_LIMIT_MAX`). Testing without a mailbox:
+  `EXPOSE_VERIFICATION_LINK=true` adds `reset.token` and `reset.resetUrl` to the response.
+- Code: `models/PasswordResetToken.ts`, `EmailTemplates/PasswordResetEmail.ts`,
+  `controllers/auth.ts` (`forgotPassword`, `resetPassword`), table `registration.password_reset_tokens`.
+
+```env
+PASSWORD_RESET_TTL_MINUTES=30
+RESET_RATE_LIMIT_MAX=10
+FRONTEND_URL=http://localhost:5173
+```
+
+### Temple information - the All Temples screen
+
+`frontend/src/pages/temple/temple.list.tsx` (route `/temple`) is wired to the API through
+`frontend/src/services/templeApi.ts`: it asks the server for one page at a time and never holds the
+whole register in the browser.
+
+- **Who sees what.** A Super Administrator reads `GET /api/temple-records` (the whole register, 54
+  records after `npm run seed:temples`); a Temple Admin reads `GET /api/temple-records/mine`, so only
+  the temples they administer; every other role reads the register read-only.
+- **Filter, search, page - on the server.** The status chips send `status`, the search box sends
+  `search` (name, village, district or registration ID), and the pager sends `page` with `limit=4`.
+  Typing waits 350 ms before asking, so a search is one request rather than one per keystroke. The
+  chip numbers come from the API's `counts`, which describe the whole search - selecting a tab
+  narrows the rows, not the badges.
+- **Row actions are real writes.** *Remove* → `DELETE /api/temple-records/:id` (only a request that was
+  never approved), *Ask to delete* → `…/request-deletion`, *Keep it* → `…/cancel-deletion`. Each waits
+  for the server, then re-reads the page; a refusal (`403`, `409`, or the temple having moved on)
+  appears as a banner without throwing the list away.
+- **States.** A skeleton while the first page loads, the previous page dimmed while the next arrives, an
+  empty panel that distinguishes "no temples yet" from "nothing matches this filter", and a red banner
+  with **Try again** when the API cannot be reached or the session has ended.
+
+### Temple information - the add/edit form and the temple details page
+
+Both screens now read and write the API too, so a temple created in the form is the same record the
+list, the details page and Postman see.
+
+- **Create.** `frontend/src/pages/temple/temple.add.tsx` builds the body in `writePayload()` (empty
+  text becomes `null`, a capacity row without a label is dropped) and posts it with
+  `POST /api/temple-records`. The caller becomes the owner, the status is *Pending approval*, and
+  the page moves to the new record's details with a "sent for approval" line.
+- **Edit.** `?mode=edit&id=<id>` reads the record with `GET /api/temple-records/:id`, fills the form
+  from `fromRecord()`, and saves with `PATCH` - only the fields the form sends are written, so the
+  committee and document lists the form does not edit are left alone. While the record loads the page
+  shows a spinner; if it cannot be read (deleted, or not yours) it shows the reason with **Try again**.
+- **District picks the province.** `PROVINCE_BY_DISTRICT` in `data/templeOptions.ts` maps all 25
+  districts to their province, so choosing a district fills the province in (`Kandy` → *Central*,
+  `Galle` → *Southern*, …). The province list stays editable for a record whose paperwork says
+  otherwise, and the note under it says where the value came from.
+- **Edit opens any record.** `/temple/add?mode=edit&id=<id>` is decided by the form itself, from the
+  record the API returns - the route guard no longer consults the demo store, which is why an edit
+  link for a temple that was not one of the seeded five used to land back on All Temples.
+- **Server validation on the form.** A `400` from the API carries `errors` keyed by the form's own
+  field names, so every invalid field is highlighted in one pass and the save button waits (`Saving...`) until the
+  answer arrives. The browser checks run first only to save a round trip.
+- **Co-Administrators** are saved after the record exists: new rows are appointed with
+  `POST …/:id/co-admins`, changed rows with `PATCH …/:id/co-admins/:coAdminId`, and rows removed from
+  the form with `DELETE`. A refusal there (for example the same email appointed twice) does not lose
+  the temple - it travels to the details page as a warning.
+- **Details page actions are real writes.** Ask to delete / keep it / remove the request, suspend or
+  resume a Co-Administrator, and appoint or edit one - each waits for the server, then re-reads the
+  record so the status on the page is the status in the database.
+- **The "Other" temple type** is kept in its own column, `typeOther`: choosing *Other* in the form
+  asks for the wording, stores it with the record, and the details page shows `Other - <text>`.
+  Bodies that only send a `description` (written before that column existed) still validate.
+
+Re-run `npm run seed:temples` after pulling this change: it applies
+`ALTER TABLE public."temples" ADD COLUMN IF NOT EXISTS "typeOther" TEXT;` along with the rest of
+`db/temple-records.sql`, and re-seeds the five demo records.
+
+Still on the local demo store (next to integrate): the family-transfer card.
+
 ### Database scripts
 
 | Script                  | What it does                                                                               |
 |-------------------------|--------------------------------------------------------------------------------------------|
 | `npm run seed`          | Apply `script/schema.sql` (the `registration` schema) and seed the 15 temples - idempotent |
-| `npm run reset`         | Drop the three registration tables, then re-run `seed`                                     |
+| `npm run seed:demo`     | Create the six demo sign-in accounts (verified + active) - idempotent                      |
+| `npm run seed:admin`    | Create or refresh the Super Administrator only - idempotent                                |
+| `npm run reset`         | Drop the four registration tables, then re-run `seed`                                      |
 | `backend/db/schema.sql` | Admin module tables in the `public` schema - apply once in pgAdmin (not idempotent)        |
 | `npm run dev`           | Start API with auto-reload (port 5000)                                                     |
 
-The frontend is intentionally **not** connected yet - the registration form still uses its demo submit handler.
+The frontend is connected to the API: `frontend/src/services/authApi.ts` holds the calls,
+`authService.tsx` keeps the session and its JWT, and `src/context/AuthContext.tsx` exposes both to
+the screens. `src/data/demoUsers.ts` now only describes the session shape and the sample records.

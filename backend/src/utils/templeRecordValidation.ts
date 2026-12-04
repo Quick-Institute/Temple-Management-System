@@ -13,6 +13,7 @@
 export type TempleRecordInput = {
     name?: unknown;
     type?: unknown;
+    typeOther?: unknown;
     established?: unknown;
     chiefIncumbent?: unknown;
     description?: unknown;
@@ -39,6 +40,8 @@ export type CapacityInput = { id?: string; label?: string; seats?: string };
 export type CleanTempleRecord = {
     name: string;
     type: string;
+    /** The free text typed when `type` is "Other"; null for every other type. */
+    typeOther: string | null;
     established: string | null;
     chiefIncumbent: string;
     description: string | null;
@@ -137,6 +140,8 @@ export const validateTempleRecord = (
         else value.name = name;
     }
 
+    const other = sent("type") && text(body.type) === "Other";
+
     if (sent("type")) {
         const type = text(body.type);
         if (!type) errors.type = "Temple type is required.";
@@ -145,18 +150,26 @@ export const validateTempleRecord = (
         else value.type = type;
     }
 
-    if (sent("description")) {
-        const description = nullable(body.description);
-        if (text(body.type) === "Other" && !description && sent("type")) {
-            errors.description = "Describe the temple type when you choose Other.";
-        } else if (!partial || "description" in body) {
-            value.description = description;
-        }
-        /* A partial update that only sends `type: Other` still needs a description somewhere. */
-        if (partial && sent("type") && text(body.type) === "Other" && !description && !("description" in body)) {
-            errors.description = "Send a description when the type is Other.";
+    /* Any type other than "Other" keeps no custom text, so an old value cannot linger. */
+    if (sent("type") && text(body.type) !== "Other") {
+        value.typeOther = null;
+    } else if (sent("typeOther")) {
+        const typeOther = text(body.typeOther);
+        if (typeOther.length > 60) errors.typeOther = "Temple type must be 60 characters or fewer.";
+        else value.typeOther = nullable(typeOther);
+    }
+
+    /* "Other" needs its own wording. A description also counts, so bodies written before
+       `typeOther` existed still validate. */
+    if (other) {
+        const typeOther = "typeOther" in body ? text(body.typeOther) : "";
+        const description = "description" in body ? text(body.description) : "";
+        if (!typeOther && !description) {
+            errors.typeOther = "Describe the temple type when you choose Other.";
         }
     }
+
+    if (sent("description")) value.description = nullable(body.description);
 
     if (sent("chiefIncumbent")) {
         const chiefIncumbent = text(body.chiefIncumbent);
@@ -250,6 +263,65 @@ export type CleanCoAdmin = {
 };
 
 export const CO_ADMIN_STATUSES = ["Active", "Invited", "Suspended"] as const;
+
+/**
+ * PATCH body for a Co-Administrator: only the keys that are sent are validated and written, so
+ * `{ "status": "Suspended" }` changes the status and leaves the name, role and email alone.
+ */
+export const validateCoAdminPatch = (
+    body: Record<string, unknown>
+): ValidationResult<Partial<CleanCoAdmin>> & { keys: string[] } => {
+    const errors: Record<string, string> = {};
+    const value: Partial<CleanCoAdmin> = {};
+    const sent = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+    const keys: string[] = [];
+
+    if (sent("role")) {
+        keys.push("role");
+        const role = text(body.role);
+        if (!role) errors.role = "Designation is required.";
+        else value.role = role;
+    }
+
+    if (sent("name")) {
+        keys.push("name");
+        const name = text(body.name);
+        if (!name) errors.name = "Name is required.";
+        else value.name = name;
+    }
+
+    if (sent("email")) {
+        keys.push("email");
+        const email = text(body.email).toLowerCase();
+        if (!email) errors.email = "Email is required.";
+        else if (!isValidEmail(email)) errors.email = "Enter a valid email address.";
+        else value.email = email;
+    }
+
+    if (sent("phone")) {
+        keys.push("phone");
+        const phone = text(body.phone);
+        if (phone && !PHONE_PATTERN.test(phone))
+            errors.phone = "Phone number must be at least 9 digits, and may start with +.";
+        else value.phone = nullable(phone);
+    }
+
+    if (sent("reference")) {
+        keys.push("reference");
+        value.reference = nullable(body.reference);
+    }
+
+    if (sent("status")) {
+        keys.push("status");
+        const status = text(body.status);
+        if (!CO_ADMIN_STATUSES.includes(status as never))
+            errors.status = `Status must be one of: ${CO_ADMIN_STATUSES.join(", ")}.`;
+        else value.status = status as CleanCoAdmin["status"];
+    }
+
+    if (Object.keys(errors).length > 0) return {ok: false, errors, keys};
+    return {ok: true, value, keys};
+};
 
 export const validateCoAdmin = (body: Record<string, unknown>): ValidationResult<CleanCoAdmin> => {
     const errors: Record<string, string> = {};

@@ -3,8 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from '../../../components/Sidebar';
 import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
-import TempleFooterWave, { GoldenLotusIcon } from '../../../components/TempleFooterWave.tsx';
-import { usersApi } from '../../../services/api.ts';
+import TempleFooterWave from '../../../components/TempleFooterWave.tsx';
+import {
+  usersApi,
+  resolveScopedTempleForUser,
+  isHookTempleMismatched,
+  type ScopedTempleInfo,
+} from '../../../services/api.ts';
+import { useAuth } from '../../../context/AuthContext';
 import { useActiveTemple } from '../../../hooks/useActiveTemple';
 import {
   formatSriLankanPhone,
@@ -18,7 +24,19 @@ import { saveSessionUser } from '../../../utils/sessionCache';
 export default function AddUserPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { temple } = useActiveTemple();
+  const { user } = useAuth();
+  const { temple: hookTemple } = useActiveTemple();
+  const [scopedTemple, setScopedTemple] = useState<ScopedTempleInfo | null>(null);
+  const mismatchedHook = isHookTempleMismatched(user, hookTemple);
+  const temple = useMemo(
+    () =>
+      scopedTemple ??
+      (mismatchedHook
+        ? (user?.templeName ? { id: '', registrationId: '', name: user.templeName } : null)
+        : hookTemple),
+    [scopedTemple, mismatchedHook, user, hookTemple]
+  );
+
   const currentTempleName = temple?.name || '';
   const currentTempleCode = temple?.registrationId || temple?.id || '';
 
@@ -38,6 +56,22 @@ export default function AddUserPage() {
     confirmPassword: '',
     nic_id: '',
   });
+
+  useEffect(() => {
+    let isMounted = true;
+    resolveScopedTempleForUser(user, hookTemple).then((resolved) => {
+      if (!isMounted || !resolved) return;
+      setScopedTemple(resolved);
+      setFormData((prev) => ({
+        ...prev,
+        templeName: resolved.name || prev.templeName,
+        templeCode: resolved.registrationId || resolved.id || prev.templeCode,
+      }));
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, hookTemple]);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -127,52 +161,52 @@ export default function AddUserPage() {
     const errs: Record<string, string> = {};
 
     if (!data.templeName.trim()) {
-      errs.templeName = 'Temple Name is required';
+      errs.templeName = t('form.err.templeNameReq');
     }
     if (!data.templeCode.trim()) {
-      errs.templeCode = 'Temple Code is required';
+      errs.templeCode = t('form.err.templeCodeReq');
     }
     if (!data.firstName.trim()) {
-      errs.firstName = 'First Name is required';
+      errs.firstName = t('form.err.firstNameReq');
     }
     if (!data.lastName.trim()) {
-      errs.lastName = 'Last Name is required';
+      errs.lastName = t('form.err.lastNameReq');
     }
     if (!data.email.trim()) {
-      errs.email = 'Email Address is required';
+      errs.email = t('form.err.emailReq');
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
-      errs.email = 'Please enter a valid email address (e.g. name@domain.com)';
+      errs.email = t('form.err.emailInvalid');
     }
     if (!data.phoneNumber.trim()) {
-      errs.phoneNumber = 'Phone Number is required';
+      errs.phoneNumber = t('form.err.mobileReq');
     } else if (!isValidSriLankanPhone(data.phoneNumber)) {
-      errs.phoneNumber = 'Please enter a valid 10-digit Sri Lankan phone number (e.g. 071-2345678)';
+      errs.phoneNumber = t('form.err.phoneInvalid');
     }
     if (data.nic_id && data.nic_id.trim()) {
       const nicCheck = getNicValidation(data.nic_id);
       if (!nicCheck.isValid) {
-        errs.nic_id = nicCheck.message || 'Invalid Sri Lankan National ID (NIC)';
+        errs.nic_id = nicCheck.message || t('form.err.nicInvalid');
       }
     }
     if (!data.committeeName) {
-      errs.committeeName = 'Committee selection is required';
+      errs.committeeName = t('form.err.committeeReq');
     } else if (data.committeeName === 'Other..' && !data.customCommitteeName.trim()) {
-      errs.customCommitteeName = 'Please specify the Committee Name';
+      errs.customCommitteeName = t('form.err.customCommitteeReq');
     }
     if (!data.designation) {
-      errs.designation = 'Designation selection is required';
+      errs.designation = t('form.err.designationReq');
     } else if (data.designation === 'Other' && !data.customDesignation.trim()) {
-      errs.customDesignation = 'Please specify the Designation';
+      errs.customDesignation = t('form.err.customDesignationReq');
     }
     if (!data.password) {
-      errs.password = 'Password is required';
+      errs.password = t('form.err.passwordReq');
     } else if (data.password.length < 6) {
-      errs.password = 'Password must be at least 6 characters';
+      errs.password = t('form.err.passwordMin');
     }
     if (!data.confirmPassword) {
-      errs.confirmPassword = 'Confirm Password is required';
+      errs.confirmPassword = t('form.err.confirmPasswordReq');
     } else if (data.password !== data.confirmPassword) {
-      errs.confirmPassword = 'Passwords do not match';
+      errs.confirmPassword = t('form.err.passwordMismatch');
     }
 
     return errs;
@@ -185,7 +219,7 @@ export default function AddUserPage() {
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       const count = Object.keys(errs).length;
-      setErrorMessage(`Please fill in all ${count} mandatory fields highlighted below.`);
+      setErrorMessage(t('form.err.fillMandatoryCount', { count }));
 
       const firstField = Object.keys(errs)[0];
       if (['templeName', 'templeCode'].includes(firstField)) {
@@ -265,19 +299,19 @@ export default function AddUserPage() {
       // Save to session cache without storing unencrypted sensitive data in localStorage
       saveSessionUser(newUser);
 
-      setNotificationMsg(`User "${newUser.name}" (${effectiveDesignation} - ${effectiveCommittee}) registered successfully!`);
+      setNotificationMsg(t('users.addPage.createdSuccess', { name: newUser.name, designation: effectiveDesignation, committee: effectiveCommittee }));
       setTimeout(() => {
         navigate('/users-roles');
       }, 1200);
     } catch (err: unknown) {
       console.error('Failed to create user:', err);
-      const msg = err instanceof Error ? err.message : 'Error registering official. Please check fields.';
+      const msg = err instanceof Error ? err.message : t('users.addPage.createError');
       setErrorMessage(msg);
     }
   };
 
   const handleSaveDraft = () => {
-    setNotificationMsg('User registration draft saved successfully.');
+    setNotificationMsg(t('users.addPage.draftSaved'));
     setTimeout(() => setNotificationMsg(null), 4000);
   };
 
@@ -368,14 +402,6 @@ export default function AddUserPage() {
               />
             </div>
 
-            {/* Subtle Sacred Bodhi Leaf Watermark in background */}
-            <div className="absolute left-[36%] sm:left-[39%] top-1/2 -translate-y-1/2 pointer-events-none select-none opacity-20 text-sky-500">
-              <svg className="w-40 sm:w-56 h-40 sm:h-56" viewBox="0 0 100 100" fill="currentColor">
-                <path d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z" opacity="0.6" />
-                <path d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-              </svg>
-            </div>
-
             {/* Left Content Column */}
             <div className="relative z-10 flex flex-col max-w-xl">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -384,18 +410,18 @@ export default function AddUserPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] uppercase tracking-wider font-bold transition-all hover:bg-white bg-white/80 text-sky-900 border border-sky-300 shadow-xs"
                 >
                   <span className="material-symbols-outlined text-[14px]">arrow_back</span>
-                  <span>Back to Users &amp; Roles</span>
+                  <span>{t('users.addPage.back')}</span>
                 </Link>
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-[#0369A1] border border-sky-300/60 shadow-2xs">
-                  Temple Admin
+                  {t('common.templeAdmin')}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
-                  Audit Trail
+                  {t('users.addPage.auditTrail')}
                 </span>
               </div>
 
               <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
-                Register New Member / User,
+                {t('users.addPage.heroLead')}
               </span>
               <h1 className="font-serif text-[22px] sm:text-[27px] font-bold text-[#0C4A6E] tracking-tight leading-tight">
                 {temple?.name || t('temple.defaultName', 'Temple')}!
@@ -407,18 +433,27 @@ export default function AddUserPage() {
                 </div>
               </div>
               <p className="text-[12px] sm:text-[13px] text-sky-900/80 font-normal leading-relaxed">
-                Together we preserve our heritage and serve the community.
+                {t('common.heroTagline')}
               </p>
             </div>
 
             {/* Center Sacred Verse */}
-            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[280px] mx-auto flex-shrink-0 select-text">
-              <div className="mb-1 text-[#0284C7]">
-                <GoldenLotusIcon className="w-8 h-7 text-[#0284C7]" />
-              </div>
-              <p className="font-serif italic font-normal text-[13.5px] sm:text-[14.5px] text-[#0C4A6E] leading-snug">
-                “May all beings be happy,<br />healthy and at peace.”
+            <div className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+              <img
+                src="/banner_lotus.svg"
+                alt=""
+                aria-hidden="true"
+                className="mb-2 h-7 w-14 object-contain"
+              />
+              <p className="font-serif italic font-normal text-[14px] text-[#2e434d] leading-normal">
+                “{t('common.heroBlessingLine1')}<br />{t('common.heroBlessingLine2')}”
               </p>
+              <img
+                src="/banner_lotus_divider.svg"
+                alt=""
+                aria-hidden="true"
+                className="mt-1 h-7 w-20 object-contain"
+              />
             </div>
 
             {/* Right Spacer to preserve the visual space for the White Stupa */}
@@ -441,7 +476,7 @@ export default function AddUserPage() {
                   <span className="material-symbols-outlined text-[17px]">temple_buddhist</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7]">Step 1</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7]">{t('common.step', { num: 1 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.temple', 'Temple Details')}</div>
                 </div>
               </button>
@@ -456,7 +491,7 @@ export default function AddUserPage() {
                   <span className="material-symbols-outlined text-[17px]">person</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#059669]">Step 2</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#059669]">{t('common.step', { num: 2 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.personal', 'Personal Info')}</div>
                 </div>
               </button>
@@ -471,7 +506,7 @@ export default function AddUserPage() {
                   <span className="material-symbols-outlined text-[17px]">diversity_3</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#D97706]">Step 3</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#D97706]">{t('common.step', { num: 3 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.committee', 'Committee & Role')}</div>
                 </div>
               </button>
@@ -486,7 +521,7 @@ export default function AddUserPage() {
                   <span className="material-symbols-outlined text-[17px]">lock</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#4F46E5]">Step 4</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#4F46E5]">{t('common.step', { num: 4 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.password', 'Password')}</div>
                 </div>
               </button>
@@ -501,7 +536,7 @@ export default function AddUserPage() {
                   <span className="material-symbols-outlined text-[17px]">verified_user</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7E22CE]">Step 5</div>
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7E22CE]">{t('common.step', { num: 5 })}</div>
                   <div className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.permissions', 'Permissions')}</div>
                 </div>
               </button>
@@ -511,8 +546,8 @@ export default function AddUserPage() {
             {/* Live Progress Bar */}
             <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="font-semibold text-[#0C4A6E]">Form Completion:</span>
-                <span>{formProgress} of 5 sections complete</span>
+                <span className="font-semibold text-[#0C4A6E]">{t('families.addPage.formCompletion')}</span>
+                <span>{t('families.addPage.sectionsComplete', { done: formProgress })}</span>
               </div>
               <div className="w-36 sm:w-48 h-2 rounded-full bg-gray-100 overflow-hidden">
                 <div
@@ -537,15 +572,15 @@ export default function AddUserPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700">Institutional Official Ledger</span>
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700">{t('users.addPage.ledgerBadge')}</span>
                   <span className="text-[10px] text-sky-300">•</span>
-                  <span className="text-[10px] font-mono text-sky-700 font-semibold">Form ID: ADM-2026-USR</span>
+                  <span className="text-[10px] font-mono text-sky-700 font-semibold">Form ID: ADM-{new Date().getFullYear()}-USR</span>
                 </div>
                 <h2 className="text-[17px] sm:text-[19px] font-bold leading-tight text-[#0C4A6E]">
-                  Member Registration Form
+                  {t('users.addPage.formHeading')}
                 </h2>
                 <p className="text-[13px] mt-1 text-sky-800/80">
-                  Complete temple details, committee assignments, personal contact information, security password, and access permissions.
+                  {t('users.addPage.formDesc')}
                 </p>
               </div>
             </div>
@@ -566,7 +601,7 @@ export default function AddUserPage() {
                     </h3>
                   </div>
                   <span className="self-start sm:self-auto px-2.5 py-0.5 sm:py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-200">
-                    Institutional Seal
+                    {t('users.addPage.instSeal')}
                   </span>
                 </div>
 
@@ -822,7 +857,7 @@ export default function AddUserPage() {
                       >
                         {committeeOptions.map((opt) => (
                           <option key={opt} value={opt}>
-                            {opt}
+                            {opt === 'Dayaka Sabhawa' ? t('users.committee.dayaka') : opt === 'Event or Programme Committee' ? t('users.committee.event') : opt === 'Other..' ? t('users.committee.other') : opt}
                           </option>
                         ))}
                       </select>
@@ -836,14 +871,14 @@ export default function AddUserPage() {
                         <span>{fieldErrors.committeeName}</span>
                       </p>
                     ) : (
-                      <p className="form-hint">Select parish committee assignment</p>
+                      <p className="form-hint">{t('users.addPage.committeeHint')}</p>
                     )}
 
                     {/* Custom Committee Name (If 'Other..' selected) */}
                     {formData.committeeName === 'Other..' && (
                       <div className="mt-3">
                         <label className="form-label text-[11px] text-[#0284C7]" htmlFor="customCommitteeName">
-                          Specify Other Committee Name <span className="text-[#8C2F2F] font-bold">*</span>
+                          {t('users.addPage.specifyCommittee')} <span className="text-[#8C2F2F] font-bold">*</span>
                         </label>
                         <input
                           className={`form-input text-sm ${fieldErrors.customCommitteeName ? 'has-error' : ''}`}
@@ -880,7 +915,14 @@ export default function AddUserPage() {
                       >
                         {designationOptions.map((desig) => (
                           <option key={desig} value={desig}>
-                            {desig}
+                            {desig === 'President' ? t('users.designation.president')
+                              : desig === 'Vice-President' ? t('users.designation.vicePresident')
+                              : desig === 'Secretary' ? t('users.designation.secretary')
+                              : desig === 'Assistant Secretary' ? t('users.designation.assistantSecretary')
+                              : desig === 'Treasurer' ? t('users.designation.treasurer')
+                              : desig === 'Committee Member' ? t('users.designation.member')
+                              : desig === 'Other' ? t('users.designation.other')
+                              : desig}
                           </option>
                         ))}
                       </select>
@@ -894,14 +936,14 @@ export default function AddUserPage() {
                         <span>{fieldErrors.designation}</span>
                       </p>
                     ) : (
-                      <p className="form-hint">Official executive rank or board membership</p>
+                      <p className="form-hint">{t('users.addPage.designationHint')}</p>
                     )}
 
                     {/* Custom Designation (If 'Other' selected) */}
                     {formData.designation === 'Other' && (
                       <div className="mt-3">
                         <label className="form-label text-[11px] text-[#0284C7]" htmlFor="customDesignation">
-                          Specify Other Designation <span className="text-[#8C2F2F] font-bold">*</span>
+                          {t('users.addPage.specifyDesignation')} <span className="text-[#8C2F2F] font-bold">*</span>
                         </label>
                         <input
                           className={`form-input text-sm ${fieldErrors.customDesignation ? 'has-error' : ''}`}
@@ -1046,8 +1088,8 @@ export default function AddUserPage() {
 
                     </h3>
                   </div>
-                  <span className="self-start sm:self-auto px-2.5 py-0.5 sm:py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">
-                    System Authorization
+                    <span className="self-start sm:self-auto px-2.5 py-0.5 sm:py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">
+                    {t('users.addPage.sysAuth')}
                   </span>
                 </div>
 
@@ -1062,14 +1104,14 @@ export default function AddUserPage() {
                     />
                     <div className="flex-1 min-w-0">
                       <span className="text-[13.5px] font-bold block leading-tight text-[#0F172A]">
-                        Manage Dayaka Family Accounts &amp; Registry
+                        {t('users.addPage.permFamilyTitle')}
                       </span>
                       <span className="text-[12px] block mt-1 text-[#64748B]">
-                        Permits registering households, updating contacts, and monitoring parish transfers.
+                        {t('users.addPage.permFamilyDesc')}
                       </span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold self-start bg-[#DCFCE7] text-[#166534] border border-[#86EFAC]">
-                      Active
+                      {t('common.active')}
                     </span>
                   </label>
 
@@ -1083,14 +1125,14 @@ export default function AddUserPage() {
                     />
                     <div className="flex-1 min-w-0">
                       <span className="text-[13.5px] font-bold block leading-tight text-[#0F172A]">
-                        Schedule Dana almsgiving slots &amp; Poya Ceremonies
+                        {t('users.addPage.permDanaTitle')}
                       </span>
                       <span className="text-[12px] block mt-1 text-[#64748B]">
-                        Assign morning (Heel) &amp; midday (Dawal) alms and religious program bookings.
+                        {t('users.addPage.permDanaDesc')}
                       </span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold self-start bg-[#DCFCE7] text-[#166534] border border-[#86EFAC]">
-                      Active
+                      {t('common.active')}
                     </span>
                   </label>
 
@@ -1104,14 +1146,14 @@ export default function AddUserPage() {
                     />
                     <div className="flex-1 min-w-0">
                       <span className="text-[13.5px] font-bold block leading-tight text-[#0F172A]">
-                        Broadcast parish notices via SMS &amp; WhatsApp
+                        {t('users.addPage.permNoticesTitle')}
                       </span>
                       <span className="text-[12px] block mt-1 text-[#64748B]">
-                        Post community circulars, Dhamma school updates, and festival announcements.
+                        {t('users.addPage.permNoticesDesc')}
                       </span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold self-start bg-[#DCFCE7] text-[#166534] border border-[#86EFAC]">
-                      Active
+                      {t('common.active')}
                     </span>
                   </label>
                 </div>
@@ -1124,10 +1166,10 @@ export default function AddUserPage() {
                     <span className="material-symbols-outlined text-[24px] text-red-600 flex-shrink-0 mt-0.5">error</span>
                     <div className="flex-1">
                       <h4 className="text-[14px] font-bold text-red-950">
-                        Mandatory Fields Missing ({Object.keys(fieldErrors).length} fields required)
+                        {t('families.addPage.missingTitle', { count: Object.keys(fieldErrors).length })}
                       </h4>
                       <p className="text-[12.5px] text-red-800 mt-0.5 leading-relaxed">
-                        Please complete all highlighted mandatory fields above before submitting.
+                        {t('families.addPage.missingDesc')}
                       </p>
                     </div>
                   </div>
@@ -1169,11 +1211,11 @@ export default function AddUserPage() {
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-between px-2 text-[11px] gap-2 text-[#64748B]">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px] text-[#0C4A6E]">history_edu</span>
-              <span>Every user creation is permanently timestamped in the Temple Immutable Audit Vault.</span>
+              <span>{t('users.addPage.auditFootnote')}</span>
             </div>
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#CBD5E1] shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-[#166534] inline-block"></span>
-              <span className="font-semibold text-[#0F172A]">AES-256 Encrypted</span>
+              <span className="font-semibold text-[#0F172A]">{t('users.addPage.encryptedBadge')}</span>
             </div>
           </div>
 

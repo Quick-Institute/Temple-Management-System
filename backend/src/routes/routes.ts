@@ -28,6 +28,21 @@ const registerLimit = limiter(
     "Too many registration attempts. Please try again later."
 );
 const confirmLimit = limiter(30, 15, "Too many attempts. Please wait a few minutes and try again.");
+/*
+ * Two limits, because the two halves are not equally worth abusing: sending the email is what costs
+ * money and can be used to pester somebody, so it is tight; submitting a token is not, so it matches
+ * the other write limits.
+ */
+const resetMailLimit = limiter(
+    Number(process.env.RESET_RATE_LIMIT_MAX ?? 10),
+    15,
+    "A few reset emails were already sent. Please wait 15 minutes."
+);
+const resetSubmitLimit = limiter(
+    30,
+    15,
+    "Too many reset attempts. Please wait a few minutes and try again."
+);
 const resendLimit = limiter(
     Number(process.env.RESEND_RATE_LIMIT_MAX ?? 10),
     15,
@@ -53,6 +68,9 @@ r.post("/auth/login", loginLimit, authController.login);
 r.get("/auth/verify-email", confirmLimit, authController.verify);
 r.post("/auth/verify-email", confirmLimit, authController.verify);
 r.post("/auth/resend-verification", resendLimit, authController.resendVerification);
+r.post("/auth/forgot-password", resetMailLimit, authController.forgotPassword);
+r.get("/auth/reset-password/validate", resetSubmitLimit, authController.validateResetToken);
+r.post("/auth/reset-password", resetSubmitLimit, authController.resetPassword);
 r.get("/auth/mail-status", readLimit, authController.mailStatus);
 
 r.get("/auth/me", readLimit, auth, authController.me);

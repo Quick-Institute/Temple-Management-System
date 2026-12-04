@@ -1,8 +1,14 @@
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import pool from "../config/database.js";
-import { logAuditTrail } from "../services/audit.service.js";
-import { getOrCreateTemple } from "../services/temple.service.js";
+import { logAuditTrail, resolveAuditActor } from "../services/audit.service.js";
+import {
+  getOrCreateTemple,
+  syncRegistrationUser,
+  updateRegistrationUserByEmail,
+  syncRegistrationUserStatus,
+  deleteRegistrationUser,
+} from "../services/temple.service.js";
 
 // GET /api/users - List users with search & filters (FR-08, FR-09)
 export async function getUsers(req: Request, res: Response) {
@@ -170,8 +176,6 @@ export async function createUser(req: Request, res: Response) {
       permDana = true,
       permNotices = true,
       permFinance = false,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     // Validation
@@ -268,11 +272,29 @@ export async function createUser(req: Request, res: Response) {
     const newUser = insertResult.rows[0];
     delete newUser.passwordHash;
 
+    await syncRegistrationUser({
+      role: role === "temple_admin" ? "temple-admin" : "committee-member",
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: cleanEmail,
+      phone: cleanPhone,
+      passwordHash,
+      templeId,
+      templeCode: templeCode || null,
+      templeName: templeName || null,
+      designation: designation || "Committee Member",
+      committee: committeeName || "Dayaka Sabhawa",
+      nic: cleanNic || null,
+      status: "active",
+    });
+
+    const actor = await resolveAuditActor(req);
+
     // Log Audit Trail (FR-14)
     await logAuditTrail({
       templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "User",
       targetName: fullName,
       targetId: `USR-${newUser.id}`,
@@ -316,8 +338,6 @@ export async function updateUser(req: Request, res: Response) {
       permNotices,
       permFinance,
       newPassword,
-      adminName = "Nimal Perera",
-      adminRole = "Co-Administrator",
     } = req.body;
 
     const existingRes = await pool.query(`SELECT * FROM users WHERE "id" = $1 LIMIT 1`, [userId]);
@@ -391,11 +411,23 @@ export async function updateUser(req: Request, res: Response) {
     const updatedUser = updatedRes.rows[0];
     delete updatedUser.passwordHash;
 
+    await updateRegistrationUserByEmail(current.email, {
+      firstName: updatedUser.firstName,
+      lastName: updatedUser.lastName,
+      email: updatedUser.email,
+      phone: updatedUser.phone,
+      passwordHash: newPassword && newPassword.trim().length >= 6 ? passwordHash : undefined,
+      designation: updatedUser.designation,
+      committee: updatedUser.committeeName,
+    });
+
+    const actor = await resolveAuditActor(req);
+
     // Log Audit Trail (FR-14)
     await logAuditTrail({
       templeId: updatedUser.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "User",
       targetName: fullName,
       targetId: `USR-${userId}`,
@@ -419,7 +451,7 @@ export async function updateUser(req: Request, res: Response) {
 export async function updateUserStatus(req: Request, res: Response) {
   try {
     const userId = Number(req.params.id);
-    const { status, deactivateReason, deactivateNotes, adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body;
+    const { status, deactivateReason, deactivateNotes } = req.body;
 
     if (!["active", "deactivated"].includes(status)) {
       return res.status(400).json({ success: false, message: "Status must be 'active' or 'deactivated'." });
@@ -465,11 +497,15 @@ export async function updateUserStatus(req: Request, res: Response) {
     const user = updateRes.rows[0];
     delete user.passwordHash;
 
+    await syncRegistrationUserStatus(user.email, status === "active");
+
+    const actor = await resolveAuditActor(req);
+
     // Log Audit (FR-14)
     await logAuditTrail({
       templeId: user.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "User",
       targetName: user.name,
       targetId: `USR-${userId}`,
@@ -493,7 +529,6 @@ export async function updateUserStatus(req: Request, res: Response) {
 export async function deleteUser(req: Request, res: Response) {
   try {
     const userId = Number(req.params.id);
-    const { adminName = "Nimal Perera", adminRole = "Co-Administrator" } = req.body || {};
 
     const checkRes = await pool.query(`SELECT * FROM users WHERE "id" = $1 LIMIT 1`, [userId]);
     if (checkRes.rows.length === 0) {
@@ -506,12 +541,15 @@ export async function deleteUser(req: Request, res: Response) {
     }
 
     await pool.query(`DELETE FROM users WHERE "id" = $1`, [userId]);
+    await deleteRegistrationUser(user.email);
+
+    const actor = await resolveAuditActor(req);
 
     // Audit log
     await logAuditTrail({
       templeId: user.templeId,
-      adminName,
-      adminRole,
+      adminName: actor.adminName,
+      adminRole: actor.adminRole,
       targetType: "User",
       targetName: user.name,
       targetId: `USR-${userId}`,
