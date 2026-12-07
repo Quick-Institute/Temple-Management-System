@@ -1,6 +1,7 @@
 
 import type { NextFunction, Request, Response } from "express";
 import ApiError from "../utils/errors.js";
+import { isValidEmail } from "../utils/validation.js";
 import * as Event from "../models/Event.js";
 import * as Attendance from "../models/EventAttendance.js";
 import type { AttendanceStatus } from "../models/EventAttendance.js";
@@ -160,7 +161,7 @@ export const createAttendance = async (
             data.participantEmail !== undefined &&
             data.participantEmail !== null &&
             (typeof data.participantEmail !== "string" ||
-                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.participantEmail))
+                !isValidEmail(data.participantEmail))
         ) {
             throw ApiError.badRequest("Please provide a valid participant email.");
         }
