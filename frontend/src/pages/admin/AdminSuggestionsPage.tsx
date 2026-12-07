@@ -9,22 +9,30 @@ export default function AdminSuggestionsPage() {
 const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
 const [filter, setFilter] = useState<FilterStatus>('All');
 
-// Load suggestions from localStorage
-const load = () => {
+// Load suggestions from backend
+const load = async () => {
     try {
-        const data: unknown = JSON.parse(
-            localStorage.getItem('temple_suggestions') || '[]'
-        );
+        const res = await fetch('http://localhost:5000/api/suggestions');
+        const data = await res.json();
 
-        if (!Array.isArray(data)) {
-            setSuggestions([]);
-            return;
-        }
-
-        setSuggestions(
-            [...data as Suggestion[]].reverse()
-        );
-
+        //Backend sends status as 'pending' (lowercase), Admin needs 'Pending'
+        const mapped = (Array.isArray(data) ? data : []).map((s: any) => ({
+            id: String(s.id),
+            name: s.is_anonymous ? 'Anonymous' : s.name,
+            email: s.email,
+            category: s.category,
+            suggestion_text: s.suggestion_text,
+            text: s.suggestion_text,
+            is_anonymous: s.is_anonymous,
+            anonymous: s.is_anonymous,
+            status: s.status === 'pending' ? 'Pending'
+            : s.status === 'approved' ? 'Approved'
+            : s.status === 'rejected' ? 'Rejected'
+            : 'Pending' as SuggestionStatus,
+            createdAt: s.created_at,
+            date: s.created_at,
+        }));
+    setSuggestions(mapped.reverse());
     } catch (error) {
         console.error('Unable to load suggestions:', error);
         setSuggestions([]);
@@ -38,28 +46,14 @@ useEffect(() => {
 }, []);
 
 // Update suggestion status
-const updateStatus = (
-    id: string,
-    status: SuggestionStatus
-) => {
+const updateStatus = async (id: string, status: SuggestionStatus) => {
     try {
-        const all: Suggestion[] = JSON.parse(
-            localStorage.getItem('temple_suggestions') || '[]'
-        );
-
-        const updated = all.map((suggestion) =>
-            suggestion.id === id
-                ? { ...suggestion, status }
-                : suggestion
-        );
-
-        localStorage.setItem(
-            'temple_suggestions',
-            JSON.stringify(updated)
-        );
-
+        await fetch(`http://localhost:5000/api/suggestions/${id}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type':'application/json' },
+            body: JSON.stringify({ status: status.toLowerCase() }),
+        });
         load();
-
     } catch (error) {
         console.error('Unable to update suggestion:', error);
         alert('Unable to update suggestion status.');
@@ -83,8 +77,8 @@ const filtered = filter === 'All'
 const filterButtonStyle = (status: FilterStatus): React.CSSProperties => ({
     padding: '10px 17px',
     borderRadius: '8px',
-    border: filter === status ? '1px solid #18382D' : '1px solid #E2E5DF',
-    background: filter === status ? '#18382D' : '#FFFFFF',
+    border: filter === status ? '1px solid #0ea5e9' : '1px solid #bae6fd',
+    background: filter === status ? '#0ea5e9' : '#FFFFFF',
     color: filter === status ? '#FFFFFF' : '#526057',
     fontSize: '13px',
     fontWeight: 'bold',
@@ -99,8 +93,8 @@ const getStatusStyle = (status: SuggestionStatus): React.CSSProperties => {
             color: '#956B13',
         },
         Approved: {
-            background: '#E5F4E9',
-            color: '#267044',
+            background: '#e0f2fe',
+            color: '#0369a1',
         },
         Rejected: {
             background: '#FCE8E7',
@@ -127,7 +121,7 @@ const summaryCard = (
 ) => (
     <div style={{
         background: '#FFFFFF',
-        border: '1px solid #EAE7DC',
+        border: '1px solid #bae6fd',
         borderRadius: '13px',
         padding: '22px',
         boxShadow: '0 5px 18px rgba(0,0,0,0.03)',
@@ -162,7 +156,7 @@ const summaryCard = (
         </div>
 
         <h2 style={{
-            color: '#18382D',
+            color: '#0c4a6e',
             fontSize: '30px',
             margin: '0 0 5px',
         }}>
@@ -182,7 +176,7 @@ const summaryCard = (
 return (
     <div style={{
         minHeight: '100vh',
-        background: '#F8F7F2',
+        background: '#F0f9ff',
         padding: '45px 20px',
         fontFamily: 'Arial, sans-serif',
         boxSizing: 'border-box',
@@ -205,7 +199,7 @@ return (
 
                 <div>
                     <div style={{
-                        color: '#A0803F',
+                        color: '#0284c7',
                         fontSize: '12px',
                         fontWeight: 'bold',
                         letterSpacing: '1.5px',
@@ -215,7 +209,7 @@ return (
                     </div>
 
                     <h1 style={{
-                        color: '#18382D',
+                        color: '#0c4a68',
                         fontSize: '30px',
                         margin: '0 0 9px',
                     }}>
@@ -234,7 +228,7 @@ return (
                 <Link
                     to="/suggestions"
                     style={{
-                        background: '#18382D',
+                        background: '#0ea5e9',
                         color: '#FFFFFF',
                         padding: '12px 18px',
                         borderRadius: '8px',
@@ -260,7 +254,7 @@ return (
                     'Total Suggestions',
                     totalCount,
                     'All submitted suggestions',
-                    '#18382D',
+                    '#0ea5e9',
                     '▤'
                 )}
 
@@ -276,7 +270,7 @@ return (
                     'Approved',
                     approvedCount,
                     'Accepted suggestions',
-                    '#267044',
+                    '#0284c7',
                     '✓'
                 )}
 
@@ -293,7 +287,7 @@ return (
             {/* Suggestions Section */}
             <div style={{
                 background: '#FFFFFF',
-                border: '1px solid #EAE7DC',
+                border: '1px solid #bae6fd',
                 borderRadius: '15px',
                 padding: '25px',
                 boxShadow: '0 5px 20px rgba(0,0,0,0.03)',
@@ -303,7 +297,7 @@ return (
                     marginBottom: '22px',
                 }}>
                     <h2 style={{
-                        color: '#18382D',
+                        color: '#0c4a6e',
                         fontSize: '20px',
                         margin: '0 0 7px',
                     }}>
@@ -362,9 +356,9 @@ return (
                     <div style={{
                         textAlign: 'center',
                         padding: '55px 20px',
-                        background: '#FAFAF7',
+                        background: '#f0f9ff',
                         borderRadius: '12px',
-                        border: '1px dashed #DDE2DA',
+                        border: '1px dashed #bae6fd',
                     }}>
                         <div style={{
                             fontSize: '35px',
@@ -374,7 +368,7 @@ return (
                         </div>
 
                         <h3 style={{
-                            color: '#34483B',
+                            color: '#0c4a6e',
                             fontSize: '17px',
                             marginBottom: '8px',
                         }}>
@@ -402,7 +396,7 @@ return (
                         <div
                             key={s.id}
                             style={{
-                                border: '1px solid #E8EBE5',
+                                border: '1px solid #bae6fd',
                                 borderRadius: '12px',
                                 padding: '22px',
                                 background: '#FFFFFF',
@@ -420,7 +414,7 @@ return (
 
                                 <div>
                                     <h3 style={{
-                                        color: '#18382D',
+                                        color: '#0c4a6e',
                                         fontSize: '17px',
                                         margin: '0 0 8px',
                                     }}>
@@ -428,8 +422,8 @@ return (
                                     </h3>
 
                                     <span style={{
-                                        background: '#F0E8D5',
-                                        color: '#92702F',
+                                        background: '#e0f2fe',
+                                        color: '#0369a1',
                                         padding: '5px 10px',
                                         borderRadius: '5px',
                                         fontSize: '11px',
@@ -466,13 +460,13 @@ return (
 
                             {/* Suggestion Text */}
                             <div style={{
-                                background: '#F8F7F2',
+                                background: '#f0f9ff',
                                 padding: '17px',
                                 borderRadius: '9px',
                                 marginBottom: '15px',
                             }}>
                                 <p style={{
-                                    color: '#455349',
+                                    color: '#0c4a6e',
                                     fontSize: '14px',
                                     lineHeight: '1.7',
                                     margin: '0',
@@ -510,7 +504,7 @@ return (
                                         <button
                                             onClick={() => updateStatus(s.id, 'Approved')}
                                             style={{
-                                                background: '#267044',
+                                                background: '#0ea5e9',
                                                 color: '#FFFFFF',
                                                 padding: '9px 17px',
                                                 border: 'none',
