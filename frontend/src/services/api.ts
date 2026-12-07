@@ -1,0 +1,541 @@
+// Centralized API Client for Temple Management System
+//
+// Relative by default so the browser talks to its own origin: the Vite dev server proxies `/api`
+// to the Express app (vite.config.ts). Set VITE_API_URL only when the API lives elsewhere.
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+
+/* The JWT kept by the sign-in flow, so these calls are made as the signed-in user. */
+const authToken = () => {
+    try {
+        return window.localStorage.getItem('tms.session.token') ?? window.sessionStorage.getItem('tms.session.token');
+    } catch {
+        return null;
+    }
+};
+
+export interface ApiFamilyRecord {
+    id: string;
+    familyCode: string;
+    templeId: string;
+    templeName?: string;
+    templeCode?: string;
+    firstName: string;
+    lastName: string;
+    name: string;
+    alias?: string;
+    nic: string;
+    email?: string;
+    phone: string;
+    address: string;
+    village: string;
+    district: string;
+    postalCode?: string;
+    ward: string;
+    status: string;
+    enrollmentMode: string;
+    enrollmentType: string;
+    certificateNumber?: string;
+    familyQrPass?: string;
+    deactivateReason?: string;
+    deactivateNotes?: string;
+    danaTurnNotes?: string;
+    clericalNotes?: string;
+    members?: Array<{ id?: string; name: string; role: string; age?: number; gender?: string }>;
+    createdAt?: string;
+    updatedAt?: string;
+}
+
+export interface ApiUserRecord {
+    id: number;
+    templeId?: string;
+    templeName?: string;
+    templeCode?: string;
+    firstName: string;
+    lastName: string;
+    name: string;
+    alias?: string;
+    email: string;
+    phone?: string;
+    nic?: string;
+    committeeName: string;
+    customCommitteeName?: string;
+    designation: string;
+    customDesignation?: string;
+    role: string;
+    status: string;
+    isPermanent: boolean;
+    avatar?: string;
+    avatarBg?: string;
+    avatarColor?: string;
+    permFamily: boolean;
+    permDana: boolean;
+    permNotices: boolean;
+    permFinance: boolean;
+    deactivateReason?: string;
+    deactivateNotes?: string;
+    deactivatedAt?: string;
+}
+
+export interface DuplicateCheckResult {
+    duplicate: boolean;
+    matchType?: string;
+    name?: string;
+    familyCode?: string;
+    phone?: string;
+    templeName?: string;
+    templeCode?: string;
+    village?: string;
+    message?: string;
+}
+
+export interface ApiIncomingTransferRecord {
+  id: string;
+  familyId?: string;
+  name: string;
+  firstName: string;
+  lastName: string;
+  nic: string;
+  email: string;
+  phone: string;
+  originTempleName: string;
+  originTempleCode: string;
+  dispatchedBy: string;
+  dispatchedDate: string;
+  certificateNumber: string;
+  transferReason: string;
+  clergyRemarks?: string;
+  newAddress: string;
+  newVillage: string;
+  district: string;
+  postalCode: string;
+  ward: string;
+  danaSeniority: string;
+  members: Array<{ id?: string; name: string; role: string; age: number; gender: 'Male' | 'Female' }>;
+}
+
+// Generic Fetch Wrapper
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const url = `${API_BASE_URL}${endpoint}`;
+    const token = authToken();
+    const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+        ...(options.headers || {}),
+    };
+
+    const response = await fetch(url, {
+        ...options,
+        headers,
+    });
+
+    const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+
+    if (!response.ok) {
+        const errorMsg = (data?.message as string) || `Request failed with status ${response.status}`;
+        const error = new Error(errorMsg);
+        throw error;
+    }
+
+    return data as T;
+}
+
+// ==========================================
+// FAMILIES API (FR-23, FR-31, FR-37, FR-16, FR-35, FR-36)
+// ==========================================
+export const familiesApi = {
+    checkDuplicate: (params: { nic?: string; phone?: string; email?: string }) => {
+        const searchParams = new URLSearchParams();
+        if (params.nic) searchParams.append('nic', params.nic);
+        if (params.phone) searchParams.append('phone', params.phone);
+        if (params.email) searchParams.append('email', params.email);
+        return request<DuplicateCheckResult>(`/families/check-duplicate?${searchParams.toString()}`);
+    },
+
+    getAll: (params?: {
+        q?: string;
+        ward?: string;
+        status?: string;
+        templeCode?: string;
+        templeName?: string;
+        templeId?: string
+    }) => {
+        const searchParams = new URLSearchParams();
+        if (params?.q) searchParams.append('q', params.q);
+        if (params?.ward) searchParams.append('ward', params.ward);
+        if (params?.status) searchParams.append('status', params.status);
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        return request<{
+            success: boolean;
+            count: number;
+            data: ApiFamilyRecord[]
+        }>(`/families?${searchParams.toString()}`);
+    },
+
+    getById: (id: string) => {
+        return request<{ success: boolean; data: ApiFamilyRecord }>(`/families/${encodeURIComponent(id)}`);
+    },
+
+    create: (data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiFamilyRecord }>('/families', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+    update: (id: string, data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string }>(`/families/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        });
+    },
+
+    updateStatus: (id: string, data: { status: string; deactivateReason?: string; deactivateNotes?: string }) => {
+        return request<{ success: boolean; message: string }>(`/families/${encodeURIComponent(id)}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+    transfer: (id: string, data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; certificateNumber?: string }>(
+            `/families/${encodeURIComponent(id)}/transfer`,
+            {
+                method: 'POST',
+                body: JSON.stringify(data),
+            }
+        );
+    },
+
+    getIncomingTransfers: (params?: { templeCode?: string; templeName?: string; templeId?: string }) => {
+        const searchParams = new URLSearchParams();
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        return request<{ success: boolean; count: number; data: ApiIncomingTransferRecord[] }>(
+            `/families/incoming-transfers?${searchParams.toString()}`
+        );
+    },
+
+    acceptIncomingTransfer: (transferId: string, data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiFamilyRecord }>(
+            `/families/incoming-transfers/${encodeURIComponent(transferId)}/accept`,
+            {
+                method: 'POST',
+                body: JSON.stringify(data),
+            }
+        );
+    },
+
+    rejectIncomingTransfer: (transferId: string, data: Record<string, unknown> = {}) => {
+        return request<{ success: boolean; message: string }>(
+            `/families/incoming-transfers/${encodeURIComponent(transferId)}/reject`,
+            {
+                method: 'POST',
+                body: JSON.stringify(data),
+            }
+        );
+    },
+
+    delete: (id: string) => {
+        return request<{ success: boolean; message: string }>(`/families/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+        });
+    },
+
+    getTempleQr: (templeCode: string) => {
+        return request<{ success: boolean; templeCode: string; templeName: string; qrUrl: string; flyerTitle: string }>(
+            `/families/temple-qr/${encodeURIComponent(templeCode)}`
+        );
+    },
+};
+
+// ==========================================
+// USERS & ROLES API (FR-01, FR-08, FR-09, FR-16)
+// ==========================================
+export const usersApi = {
+    getAll: (params?: {
+        q?: string;
+        committee?: string;
+        status?: string;
+        templeCode?: string;
+        templeName?: string;
+        templeId?: string
+    }) => {
+        const searchParams = new URLSearchParams();
+        if (params?.q) searchParams.append('q', params.q);
+        if (params?.committee) searchParams.append('committee', params.committee);
+        if (params?.status) searchParams.append('status', params.status);
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        return request<{ success: boolean; count: number; data: ApiUserRecord[] }>(`/users?${searchParams.toString()}`);
+    },
+
+    getById: (id: number | string) => {
+        return request<{ success: boolean; data: ApiUserRecord }>(`/users/${id}`);
+    },
+
+    create: (data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiUserRecord }>('/users', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+    update: (id: number | string, data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiUserRecord }>(`/users/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        });
+    },
+
+    updateStatus: (id: number | string, data: {
+        status: string;
+        deactivateReason?: string;
+        deactivateNotes?: string
+    }) => {
+        return request<{ success: boolean; message: string; data: ApiUserRecord }>(`/users/${id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+    delete: (id: number | string) => {
+        return request<{ success: boolean; message: string }>(`/users/${id}`, {
+            method: 'DELETE',
+        });
+    },
+};
+
+// ==========================================
+// AUDIT LOGS API (FR-14)
+// ==========================================
+export const auditApi = {
+    getAll: (params?: {
+        targetType?: string;
+        action?: string;
+        templeId?: string;
+        templeCode?: string;
+        templeName?: string;
+        q?: string;
+        limit?: number;
+    }) => {
+        const searchParams = new URLSearchParams();
+        if (params?.targetType) searchParams.append('targetType', params.targetType);
+        if (params?.action) searchParams.append('action', params.action);
+        if (params?.templeId) searchParams.append('templeId', params.templeId);
+        if (params?.templeCode) searchParams.append('templeCode', params.templeCode);
+        if (params?.templeName) searchParams.append('templeName', params.templeName);
+        if (params?.q) searchParams.append('q', params.q);
+        if (params?.limit) searchParams.append('limit', String(params.limit));
+        const qs = searchParams.toString();
+        return request<{
+            success: boolean;
+            count: number;
+            data: Record<string, unknown>[]
+        }>(`/audit-logs${qs ? `?${qs}` : ''}`);
+    },
+};
+
+// ==========================================
+// REGISTERED TEMPLES API (Transfer Destination Lookup)
+// ==========================================
+export interface ApiTempleSummary {
+    id: string;
+    registrationId?: string | null;
+    name: string;
+    type?: string | null;
+    status: string;
+    village?: string | null;
+    district?: string | null;
+}
+
+export interface ApiTempleDetail extends ApiTempleSummary {
+    address?: string | null;
+    chiefIncumbent?: string | null;
+    postalCode?: string | null;
+    committee?: Array<{ role: string; name: string; phone?: string | null }>;
+}
+
+interface TempleRecordsListResponse {
+    success: boolean;
+    count: number;
+    total: number;
+    page: number;
+    limit: number;
+    pages: number;
+    temples: ApiTempleSummary[];
+}
+
+export const templesApi = {
+    /** Fetches all Active registered temples from /api/temple-records (handling backend pagination). */
+    getActiveList: async (): Promise<ApiTempleSummary[]> => {
+        const firstPage = await request<TempleRecordsListResponse>('/temple-records?status=Active&limit=50&page=1');
+        const allTemples = [...(firstPage.temples || [])];
+        const totalPages = Math.max(firstPage.pages || 1, 1);
+
+        if (totalPages > 1) {
+            const restPromises: Promise<TempleRecordsListResponse>[] = [];
+            for (let page = 2; page <= totalPages; page++) {
+                restPromises.push(request<TempleRecordsListResponse>(`/temple-records?status=Active&limit=50&page=${page}`));
+            }
+            const restPages = await Promise.all(restPromises);
+            for (const res of restPages) {
+                if (res.temples?.length) {
+                    allTemples.push(...res.temples);
+                }
+            }
+        }
+
+        return allTemples;
+    },
+
+    /** Fetches a single temple record with chiefIncumbent and committee details. */
+    getById: (id: string) => {
+        return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`);
+    },
+
+    /** Fetches temples owned by the currently authenticated temple-admin user. */
+    getMyTemples: async (): Promise<ApiTempleSummary[]> => {
+        if (!authToken()) return [];
+        const firstPage = await request<TempleRecordsListResponse>('/temple-records/mine?limit=50&page=1');
+        return firstPage.temples || [];
+    },
+};
+
+export interface ScopedTempleInfo {
+    id: string;
+    registrationId?: string | null;
+    name: string;
+    status?: string;
+    address?: string | null;
+    village?: string | null;
+    district?: string | null;
+    postalCode?: string | null;
+    chiefIncumbent?: string | null;
+    committee?: Array<{ role: string; name: string; phone?: string | null }>;
+}
+
+/**
+ * Checks whether the frontend seed-based `useActiveTemple()` hook fell back to an unrelated
+ * seeded temple because the signed-in user's DB temple is missing from the local seed array.
+ */
+export function isHookTempleMismatched(
+    authUser: { role?: string; templeName?: string | null } | null | undefined,
+    hookTemple: { name?: string | null } | null | undefined
+): boolean {
+    if (!authUser || authUser.role === 'superAdmin') return false;
+    const expectedName = (authUser.templeName || '').trim().toLowerCase();
+    if (!expectedName || expectedName === 'temple not set') return false;
+    const hookName = (hookTemple?.name || '').trim().toLowerCase();
+    return Boolean(hookName && hookName !== expectedName);
+}
+
+/**
+ * Resolves the authoritative temple for the signed-in user from the PostgreSQL backend API
+ * (`/api/temple-records/mine` or `/api/temple-records`), preventing fallback to unrelated
+ * hardcoded demo temples while still respecting multi-temple switching when owned.
+ */
+export async function resolveScopedTempleForUser(
+    authUser: { role?: string; templeName?: string | null } | null | undefined,
+    hookTemple: ScopedTempleInfo | null | undefined,
+    explicitTempleCode?: string | null
+): Promise<ScopedTempleInfo | null> {
+    const cleanExplicitCode = (explicitTempleCode || '').trim();
+
+    const loadDetail = async (summary: ApiTempleSummary): Promise<ScopedTempleInfo> => {
+        try {
+            const detailRes = await templesApi.getById(summary.id);
+            if (detailRes.temple) return detailRes.temple;
+        } catch {
+            // Fall back to summary row
+        }
+        return summary;
+    };
+
+    if (cleanExplicitCode) {
+        try {
+            const activeTemples = await templesApi.getActiveList();
+            const codeMatch = activeTemples.find(
+                (item) =>
+                    (item.registrationId || '').trim().toLowerCase() === cleanExplicitCode.toLowerCase() ||
+                    (item.id || '').trim().toLowerCase() === cleanExplicitCode.toLowerCase()
+            );
+            if (codeMatch) return await loadDetail(codeMatch);
+        } catch {
+            // Fall back to public QR endpoint
+        }
+        try {
+            const qrInfo = await familiesApi.getTempleQr(cleanExplicitCode);
+            if (qrInfo?.templeName) {
+                return {
+                    id: '',
+                    registrationId: qrInfo.templeCode || cleanExplicitCode,
+                    name: qrInfo.templeName,
+                };
+            }
+        } catch {
+            // Preserve explicit code fallback below
+        }
+        return {
+            id: '',
+            registrationId: cleanExplicitCode,
+            name: cleanExplicitCode,
+        };
+    }
+
+    if (!authUser || authUser.role === 'superAdmin') {
+        return hookTemple ?? null;
+    }
+
+    const matchesTemple = (
+        candidate: { id?: string | null; registrationId?: string | null; name?: string | null },
+        target: { id?: string | null; registrationId?: string | null; name?: string | null } | null | undefined
+    ) => {
+        if (!target) return false;
+        const cId = (candidate.id || '').trim().toLowerCase();
+        const tId = (target.id || '').trim().toLowerCase();
+        const cCode = (candidate.registrationId || '').trim().toLowerCase();
+        const tCode = (target.registrationId || '').trim().toLowerCase();
+        const cName = (candidate.name || '').trim().toLowerCase();
+        const tName = (target.name || '').trim().toLowerCase();
+        return Boolean((cId && tId && cId === tId) || (cCode && tCode && cCode === tCode) || (cName && tName && cName === tName));
+    };
+
+    try {
+        const myTemples = await templesApi.getMyTemples();
+        if (myTemples.length > 0) {
+            const chosen =
+                myTemples.find((item) => matchesTemple(item, hookTemple)) ||
+                myTemples.find((item) => item.status === 'Active') ||
+                myTemples[0];
+            return await loadDetail(chosen);
+        }
+
+        const expectedName = (authUser.templeName || '').trim().toLowerCase();
+        if (expectedName && expectedName !== 'temple not set') {
+            const activeTemples = await templesApi.getActiveList();
+            const matched = activeTemples.find((item) => (item.name || '').trim().toLowerCase() === expectedName);
+            if (matched) return await loadDetail(matched);
+            return {
+                id: '',
+                registrationId: '',
+                name: authUser.templeName!.trim(),
+            };
+        }
+    } catch {
+        // Offline / API error fallback below
+    }
+
+    if (isHookTempleMismatched(authUser, hookTemple) && authUser.templeName) {
+        return {
+            id: '',
+            registrationId: '',
+            name: authUser.templeName.trim(),
+        };
+    }
+
+    return hookTemple ?? null;
+}

@@ -1,27 +1,49 @@
 import {createContext, type ReactNode, useContext, useMemo, useState} from 'react'
 import {authService, type LoginCredentials} from '../services/authService'
+import {clearDraft} from '../data/profileCompletion'
+import type {DemoUser} from '../data/demoUsers'
 
 type AuthContextValue = {
     isSigningIn: boolean
-    signIn: (credentials: LoginCredentials) => Promise<void>
+    /** The signed-in user (built from the API's answer), or null before sign-in. */
+    user: DemoUser | null
+    /** The JWT for this session - pass it as a Bearer header for protected endpoints. */
+    token: string | null
+    signIn: (credentials: LoginCredentials) => Promise<DemoUser>
+    signOut: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 export const AuthProvider = ({children}: { children: ReactNode }) => {
     const [isSigningIn, setIsSigningIn] = useState(false)
+    const [user, setUser] = useState<DemoUser | null>(() => authService.current())
+    const [token, setToken] = useState<string | null>(() => authService.token())
 
     const value = useMemo<AuthContextValue>(() => ({
         isSigningIn,
+        user,
+        token,
         signIn: async (credentials) => {
             setIsSigningIn(true)
             try {
-                await authService.login(credentials)
+                /* Throws an ApiRequestError when the API refuses - the screen shows its message. */
+                const signedIn = await authService.login(credentials)
+                setUser(signedIn)
+                setToken(authService.token())
+                return signedIn
             } finally {
                 setIsSigningIn(false)
             }
         },
-    }), [isSigningIn])
+        signOut: () => {
+            authService.signOut()
+            /* A half-filled social profile belongs to the account that was signed in, not the next one. */
+            clearDraft()
+            setUser(null)
+            setToken(null)
+        },
+    }), [isSigningIn, user, token])
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
