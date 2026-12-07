@@ -1,5 +1,5 @@
-
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { auth } from "../middleware/auth.js";
 
 import {
@@ -9,6 +9,25 @@ import {
 } from "../controllers/notification.controller.js";
 
 const router = Router();
+
+const notificationLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many requests to notification service. Please try again later.",
+    },
+});
+
+/*
+ * The limiter is registered with router.use, so it runs before the auth
+ * middleware on every route below. Throttling must happen before any
+ * authorization work, otherwise each unauthenticated request still pays the
+ * full cost of a token check (CodeQL: js/missing-rate-limiting).
+ */
+router.use(notificationLimiter);
 
 // Get logged-in user's notifications
 router.get(
