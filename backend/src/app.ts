@@ -6,8 +6,11 @@ import userRoutes from "./routes/user.routes.js";
 import familyRoutes from "./routes/family.routes.js";
 import auditRoutes from "./routes/audit.routes.js";
 import registrationRoutes from "./routes/routes.js";
+import eventRoutes from "./routes/event.routes.js";
 import ApiError from "./utils/errors.js";
-
+import eventAttendanceRoutes from "./routes/eventAttendance.routes.js";
+import announcementRoutes from "./routes/announcement.routes.js";
+import notificationRoutes from "./routes/notification.routes.js";
 /**
  * Express app for the whole backend.
  *
@@ -52,6 +55,10 @@ app.use("/api/health", healthRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/families", familyRoutes);
 app.use("/api/audit-logs", auditRoutes);
+app.use("/api", eventRoutes);
+app.use("/api", eventAttendanceRoutes);
+app.use("/api", announcementRoutes);
+app.use("/api", notificationRoutes);
 
 /* Registration + email verification routes, mounted last so the specific prefixes above win. */
 app.use("/api", registrationRoutes);
