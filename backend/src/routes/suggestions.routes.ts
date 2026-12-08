@@ -1,7 +1,26 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import pool from "../config/database.js";
 
 const router = Router();
+
+const suggestionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many requests to suggestion service. Please try again later.",
+    },
+});
+
+/*
+ * The limiter is registered with router.use, so it runs before every route
+ * below. These handlers perform database access, so throttling must happen
+ * before the queries run (CodeQL: js/missing-rate-limiting).
+ */
+router.use(suggestionLimiter);
 
 //GET all suggestions
 router.get("/", async (req, res) => {
