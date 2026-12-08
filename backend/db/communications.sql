@@ -1,0 +1,202 @@
+-- Temple Management System
+-- Communications Module Database Schema
+
+BEGIN;
+
+-- 1. EVENTS
+CREATE TABLE IF NOT EXISTS public.communication_events (
+    "id" TEXT PRIMARY KEY,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "title" VARCHAR(200) NOT NULL,
+    "description" TEXT,
+    "category" VARCHAR(80),
+    "venue" VARCHAR(250),
+    "startAt" TIMESTAMPTZ NOT NULL,
+    "endAt" TIMESTAMPTZ,
+    "isRecurring" BOOLEAN NOT NULL DEFAULT FALSE,
+    "recurrenceRule" JSONB,
+    "audience" JSONB NOT NULL DEFAULT '{"type":"all_families"}'::jsonb,
+    "status" VARCHAR(30) NOT NULL DEFAULT 'draft'
+        CHECK ("status" IN (
+            'draft', 'pending_approval', 'approved',
+            'published', 'cancelled', 'rejected'
+        )),
+    "createdByUserId" TEXT NOT NULL,
+    "createdByRole" VARCHAR(50) NOT NULL,
+    "approvedByUserId" TEXT,
+    "approvedAt" TIMESTAMPTZ,
+    "publishedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ("endAt" IS NULL OR "endAt" > "startAt")
+);
+
+CREATE INDEX IF NOT EXISTS idx_communication_events_temple
+    ON public.communication_events ("templeId");
+
+CREATE INDEX IF NOT EXISTS idx_communication_events_status
+    ON public.communication_events ("templeId", "status");
+
+CREATE INDEX IF NOT EXISTS idx_communication_events_start
+    ON public.communication_events ("templeId", "startAt");
+
+-- 2. EVENT ATTENDANCE
+CREATE TABLE IF NOT EXISTS public.event_attendance (
+    "id" TEXT PRIMARY KEY,
+    "eventId" TEXT NOT NULL
+        REFERENCES public.communication_events("id") ON DELETE CASCADE,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "participantUserId" TEXT,
+    "participantName" VARCHAR(200) NOT NULL,
+    "participantEmail" VARCHAR(255),
+    "status" VARCHAR(30) NOT NULL DEFAULT 'registered'
+        CHECK ("status" IN (
+            'registered', 'attended', 'absent', 'cancelled'
+        )),
+    "recordedByUserId" TEXT,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_event_attendance_event
+    ON public.event_attendance ("eventId");
+
+CREATE INDEX IF NOT EXISTS idx_event_attendance_temple
+    ON public.event_attendance ("templeId");
+
+-- 3. ANNOUNCEMENTS
+CREATE TABLE IF NOT EXISTS public.communication_announcements (
+    "id" TEXT PRIMARY KEY,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "title" VARCHAR(200) NOT NULL,
+    "content" TEXT NOT NULL,
+    "priority" VARCHAR(20) NOT NULL DEFAULT 'normal'
+        CHECK ("priority" IN ('low', 'normal', 'high', 'urgent')),
+    "audienceType" VARCHAR(40) NOT NULL DEFAULT 'all_families'
+        CHECK ("audienceType" IN (
+            'all_families', 'committee', 'village', 'specific_families'
+        )),
+    "audienceDetails" JSONB NOT NULL DEFAULT '{}'::jsonb,
+    "status" VARCHAR(30) NOT NULL DEFAULT 'draft'
+        CHECK ("status" IN (
+            'draft', 'scheduled', 'published', 'archived', 'cancelled'
+        )),
+    "scheduledAt" TIMESTAMPTZ,
+    "publishedAt" TIMESTAMPTZ,
+    "expiresAt" TIMESTAMPTZ,
+    "createdByUserId" TEXT NOT NULL,
+    "updatedByUserId" TEXT,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_announcements_temple
+    ON public.communication_announcements ("templeId");
+
+CREATE INDEX IF NOT EXISTS idx_announcements_status
+    ON public.communication_announcements ("templeId", "status");
+
+CREATE INDEX IF NOT EXISTS idx_announcements_scheduled
+    ON public.communication_announcements ("scheduledAt")
+    WHERE "status" = 'scheduled';
+
+-- 4. ANNOUNCEMENT ATTACHMENTS
+CREATE TABLE IF NOT EXISTS public.announcement_attachments (
+    "id" TEXT PRIMARY KEY,
+    "announcementId" TEXT NOT NULL
+        REFERENCES public.communication_announcements("id") ON DELETE CASCADE,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "fileName" VARCHAR(255) NOT NULL,
+    "fileUrl" TEXT NOT NULL,
+    "mimeType" VARCHAR(120) NOT NULL,
+    "fileSize" BIGINT NOT NULL CHECK ("fileSize" >= 0),
+    "uploadedByUserId" TEXT NOT NULL,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_announcement_attachments_announcement
+    ON public.announcement_attachments ("announcementId");
+
+-- 5. ANNOUNCEMENT READ TRACKING
+CREATE TABLE IF NOT EXISTS public.announcement_reads (
+    "id" TEXT PRIMARY KEY,
+    "announcementId" TEXT NOT NULL
+        REFERENCES public.communication_announcements("id") ON DELETE CASCADE,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "userId" TEXT NOT NULL,
+    "readAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE ("announcementId", "userId")
+);
+
+CREATE INDEX IF NOT EXISTS idx_announcement_reads_temple
+    ON public.announcement_reads ("templeId");
+
+CREATE INDEX IF NOT EXISTS idx_announcement_reads_announcement
+    ON public.announcement_reads ("announcementId");
+
+-- 6. NOTIFICATIONS
+CREATE TABLE IF NOT EXISTS public.communication_notifications (
+    "id" TEXT PRIMARY KEY,
+    "templeId" TEXT NOT NULL
+        REFERENCES public."temples"("id") ON DELETE CASCADE,
+    "recipientUserId" TEXT,
+    "recipientAddress" VARCHAR(255),
+    "channel" VARCHAR(20) NOT NULL
+        CHECK ("channel" IN (
+            'in_app', 'email', 'sms', 'whatsapp', 'push'
+        )),
+    "title" VARCHAR(200) NOT NULL,
+    "message" TEXT NOT NULL,
+    "relatedEntityType" VARCHAR(40),
+    "relatedEntityId" TEXT,
+    "status" VARCHAR(30) NOT NULL DEFAULT 'pending'
+        CHECK ("status" IN (
+            'pending', 'processing', 'sent',
+            'delivered', 'failed', 'read'
+        )),
+    "scheduledAt" TIMESTAMPTZ,
+    "sentAt" TIMESTAMPTZ,
+    "readAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_temple
+    ON public.communication_notifications ("templeId");
+
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient
+    ON public.communication_notifications ("templeId", "recipientUserId");
+
+CREATE INDEX IF NOT EXISTS idx_notifications_status
+    ON public.communication_notifications ("status", "scheduledAt");
+
+-- 7. NOTIFICATION DELIVERY ATTEMPTS
+CREATE TABLE IF NOT EXISTS public.notification_deliveries (
+    "id" TEXT PRIMARY KEY,
+    "notificationId" TEXT NOT NULL
+        REFERENCES public.communication_notifications("id") ON DELETE CASCADE,
+    "channel" VARCHAR(20) NOT NULL
+        CHECK ("channel" IN (
+            'in_app', 'email', 'sms', 'whatsapp', 'push'
+        )),
+    "provider" VARCHAR(100),
+    "providerReference" TEXT,
+    "status" VARCHAR(30) NOT NULL DEFAULT 'pending'
+        CHECK ("status" IN (
+            'pending', 'sent', 'delivered', 'failed'
+        )),
+    "attemptCount" INTEGER NOT NULL DEFAULT 0
+        CHECK ("attemptCount" >= 0),
+    "errorMessage" TEXT,
+    "attemptedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_deliveries_notification
+    ON public.notification_deliveries ("notificationId");
+
+COMMIT;
