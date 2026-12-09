@@ -28,7 +28,7 @@ const DonationSuccessPage = () => {
 * { box-sizing: border-box; }
     .dsp-body {
       font-family: Arial, Helvetica, sans-serif;
-      background-color: #f7fcff;
+      background-color: #f0f9ff;
       color: #0c4a6e;
       min-height: 100vh;
       display: flex;
@@ -36,7 +36,7 @@ const DonationSuccessPage = () => {
     }
 
     .dsp-header {
-      background-color: #0c4a6e;
+      background-color: #0ea5e9;
       color: white;
       padding: 20px 8%;
       display: flex;
@@ -85,12 +85,12 @@ const DonationSuccessPage = () => {
     }
 
     .dsp-language-inactive {
-      background-color: #0369a1;
+      background-color: #0ea5e9;
       color: white;
     }
 
     .dsp-language-inactive:hover {
-      background-color: #3b6b5b;
+      background-color: #0284c7;
     }
 
     .dsp-main {
@@ -107,7 +107,7 @@ const DonationSuccessPage = () => {
       max-width: 540px;
       padding: 40px;
       border-radius: 24px;
-      box-shadow: 0 10px 35px rgba(24, 56, 45, 0.08);
+      box-shadow: 0 10px 35px rgba(14, 165, 233, 0.08);
       text-align: center;
     }
 
@@ -115,16 +115,16 @@ const DonationSuccessPage = () => {
       width: 85px;
       height: 85px;
       margin: 0 auto 24px;
-      background-color: #e7f7ee;
+      background-color: #e0f2fe;
       border-radius: 50%;
       display: flex;
       justify-content: center;
       align-items: center;
-      border: 2px solid #b8e8cd;
+      border: 2px solid #bae6fd;
     }
 
     .dsp-success-icon span {
-      color: #23834b;
+      color: #0284c7;
       font-size: 46px;
       font-weight: bold;
     }
@@ -143,8 +143,8 @@ const DonationSuccessPage = () => {
     }
 
     .dsp-amount-box {
-      background-color: #f7fcff;
-      border: 1px solid #e9e3d5;
+      background-color: #f0f9ff;
+      border: 1px solid #bae6fd;
       padding: 24px;
       border-radius: 16px;
       margin-bottom: 28px;
@@ -202,8 +202,8 @@ const DonationSuccessPage = () => {
     }
 
     .dsp-status-verified {
-      background-color: #e7f7ee;
-      color: #237743;
+      background-color: #e0f2fe;
+      color: #0369a1;
     }
 
     .dsp-status-pending {
@@ -230,22 +230,22 @@ const DonationSuccessPage = () => {
     }
 
     .dsp-primary-button {
-      background-color: #0c4a6e;
+      background-color: #0ea5e9;
       color: white;
     }
 
     .dsp-primary-button:hover {
-      background-color: #0369a1;
+      background-color: #0284c7;
     }
 
     .dsp-secondary-button {
-      border: 1px solid #0c4a6e;
+      border: 1px solid #0ea5e9;
       color: #0c4a6e;
       background-color: white;
     }
 
     .dsp-secondary-button:hover {
-      background-color: #f1f9fe;
+      background-color: #f0f9ff;
     }
 
     .dsp-security-note {

@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS donations (
+id SERIAL PRIMARY KEY,
+donor_name VARCHAR(100) NOT NULL,
+donor_phone VARCHAR(20),
+amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+purpose VARCHAR(100) NOT NULL,
+payment_method VARCHAR(50) NOT NULL,
+message TEXT,
+status VARCHAR(20) DEFAULT 'pending',
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS suggestions (
+id SERIAL PRIMARY KEY,
+name VARCHAR(100) NOT NULL,
+email VARCHAR(100),
+category VARCHAR(50) NOT NULL,
+suggestion_text TEXT NOT NULL,
+is_anonymous BOOLEAN DEFAULT FALSE,
+status VARCHAR(20) DEFAULT 'new',
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
