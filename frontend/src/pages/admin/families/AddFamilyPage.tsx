@@ -1124,7 +1124,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                         name="address"
                         value={formData.address}
                         onChange={handleInputChange}
-                        placeholder="e.g. No. 42, Temple Road"
+                        placeholder={t('families.form.addressPlaceholder', 'e.g. No. 42, Main Street')}
                         type="text"
                       />
                     </div>
@@ -1149,7 +1149,7 @@ export default function AddFamilyPage({ isQrMode = false }: { isQrMode?: boolean
                         name="village"
                         value={formData.village}
                         onChange={handleInputChange}
-                        placeholder="e.g. Temple Road"
+                        placeholder={t('families.form.villagePlaceholder', 'e.g. Village or Area name')}
                         type="text"
                       />
                     </div>

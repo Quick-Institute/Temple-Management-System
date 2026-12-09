@@ -109,6 +109,7 @@ export default function UsersRolesPage() {
     }
   };
   const [users, setUsers] = useState<UserOfficial[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -167,6 +168,9 @@ export default function UsersRolesPage() {
       .catch((err) => {
         console.warn('Backend users API offline, using seed data fallback:', err);
         if (isMounted) setUsers(INITIAL_ROSTER);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
       });
     templesApi.getActiveList()
       .then((apiTemples) => {
@@ -320,7 +324,12 @@ export default function UsersRolesPage() {
   // Deactivate & Reactivate Actions with Reason Support
   const handleOpenDeactivateUser = (user: UserOfficial) => {
     if (user.isPermanent) {
-      alert(t('users.alert.permanentDeactivate', 'Permanent Monastic Head records cannot be deactivated.'));
+      setNotificationMsg({
+        type: 'warning',
+        title: t('users.toast.protectedTitle', 'Protected Monastic Record'),
+        desc: t('users.alert.permanentDeactivate', 'Permanent Monastic Head records cannot be deactivated.'),
+      });
+      setTimeout(() => setNotificationMsg(null), 4000);
       return;
     }
     setDeactivatingUser(user);
@@ -616,7 +625,12 @@ export default function UsersRolesPage() {
     if (!deletingUser) return;
 
     if (deletingUser.isPermanent) {
-      alert(t('users.alert.permanentDelete', 'Permanent Monastic Head records cannot be deleted.'));
+      setNotificationMsg({
+        type: 'warning',
+        title: t('users.toast.protectedTitle', 'Protected Monastic Record'),
+        desc: t('users.alert.permanentDelete', 'Permanent Monastic Head records cannot be deleted.'),
+      });
+      setTimeout(() => setNotificationMsg(null), 4000);
       setIsDeleteUserOpen(false);
       return;
     }
@@ -945,6 +959,41 @@ export default function UsersRolesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y text-[14px] border-slate-100">
+                  {isLoading ? (
+                    Array.from({ length: 5 }).map((_, idx) => (
+                      <tr key={`users-skel-${idx}`} className="animate-pulse bg-white">
+                        <td className="py-4 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-slate-200 flex-shrink-0" />
+                            <div className="space-y-1.5">
+                              <div className="h-4 w-32 bg-slate-200 rounded" />
+                              <div className="h-3 w-20 bg-slate-100 rounded" />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="space-y-1.5">
+                            <div className="h-5 w-28 bg-slate-200 rounded-full" />
+                            <div className="h-3.5 w-24 bg-slate-100 rounded" />
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="h-4 w-28 bg-slate-200 rounded" />
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="h-6 w-20 bg-slate-200 rounded-full" />
+                        </td>
+                        <td className="py-4 px-4 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <div className="h-8 w-8 bg-slate-200 rounded-lg" />
+                            <div className="h-8 w-8 bg-slate-200 rounded-lg" />
+                            <div className="h-8 w-16 bg-slate-200 rounded-lg" />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <>
                   {paginatedUsers.map((u) => {
                     const isDeactivated = u.status === "deactivated";
                     return (
@@ -1095,13 +1144,28 @@ export default function UsersRolesPage() {
                       </td>
                     </tr>
                   )}
+                    </>
+                  )}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Cards View (Hidden on desktop, shown on mobile) */}
             <div className="block md:hidden p-2.5 sm:p-4 bg-[#F0F9FF] space-y-2.5">
-              {filteredUsers.length === 0 ? (
+              {isLoading ? (
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <div key={`users-mskel-${idx}`} className="bg-white rounded-2xl p-4 border border-sky-100 shadow-xs animate-pulse space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-full bg-slate-200 flex-shrink-0" />
+                      <div className="flex-1 space-y-1.5">
+                        <div className="h-4 w-32 bg-slate-200 rounded" />
+                        <div className="h-3 w-20 bg-slate-100 rounded" />
+                      </div>
+                    </div>
+                    <div className="h-3 w-44 bg-slate-100 rounded" />
+                  </div>
+                ))
+              ) : filteredUsers.length === 0 ? (
                 // Mobile Rich Empty State
                 <div className="py-12 px-4 text-center bg-white rounded-2xl border border-sky-100 shadow-xs space-y-3.5">
                   <div className="w-16 h-16 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center text-[#0284C7] mx-auto shadow-xs">
@@ -2657,7 +2721,7 @@ export default function UsersRolesPage() {
       {/* TOAST NOTIFICATION                         */}
       {/* ========================================== */}
       {notificationMsg && (
-        <div className="fixed top-20 right-6 z-[90] max-w-md bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl p-4 flex items-start gap-3 animate-fade-up">
+        <div className="fixed top-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-[90] max-w-md bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl p-4 flex items-start gap-3 animate-fade-up">
           <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${notificationMsg.type === 'success' ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#FEE2E2] text-[#991B1B]'
             }`}>
             <span className="material-symbols-outlined text-[20px]">
