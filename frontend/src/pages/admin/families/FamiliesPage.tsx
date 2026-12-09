@@ -180,18 +180,7 @@ export default function FamiliesPage() {
   };
 
   const getWardLabel = (ward?: string) => {
-    switch (ward) {
-      case 'temple-road':
-        return t('families.ward.templeRoad', 'Temple Road');
-      case 'north-ward':
-        return t('families.ward.northWard', 'North Ward');
-      case 'pahala-gama':
-        return t('families.ward.pahalaGama', 'Pahala Gama');
-      case 'meda-gama':
-        return t('families.ward.medaGama', 'Meda Gama');
-      default:
-        return ward?.replace(/-/g, ' ') || '';
-    }
+    return ward ? ward.replace(/-/g, ' ') : '';
   };
   const currentSealYear = new Date().getFullYear();
   const currentBeYear = currentSealYear + 543;
@@ -432,6 +421,8 @@ export default function FamiliesPage() {
   const [isIncomingModalOpen, setIsIncomingModalOpen] = useState(false);
   const [selectedIncoming, setSelectedIncoming] = useState(null);
   const [isAcceptModalOpen, setIsAcceptModalOpen] = useState(false);
+  const [rejectConfirmTarget, setRejectConfirmTarget] = useState<{ id: string; name: string } | null>(null);
+  const [isRejectingTransfer, setIsRejectingTransfer] = useState(false);
 
   // Acceptance form state
   const [acceptFormData, setAcceptFormData] = useState({
@@ -1159,9 +1150,15 @@ export default function FamiliesPage() {
     setTimeout(() => setNotificationMsg(null), 6500);
   };
 
-  const handleRejectIncoming = async (incomingId, name) => {
-    if (!window.confirm(t('families.toast.rejectConfirm', { name, defaultValue: `Are you sure you want to decline the incoming transfer request for ${name}?` }))) return;
+  const handleRejectIncoming = (incomingId: string, name: string) => {
+    setRejectConfirmTarget({ id: incomingId, name });
+  };
+
+  const handleConfirmRejectIncoming = async () => {
+    if (!rejectConfirmTarget) return;
+    const { id: incomingId, name } = rejectConfirmTarget;
     const isSeedIncoming = String(incomingId).startsWith('TRF-IN-');
+    setIsRejectingTransfer(true);
     try {
       await familiesApi.rejectIncomingTransfer(incomingId, {});
     } catch (err) {
@@ -1173,11 +1170,14 @@ export default function FamiliesPage() {
           desc: reason,
         });
         setTimeout(() => setNotificationMsg(null), 6000);
+        setIsRejectingTransfer(false);
         return;
       }
     }
     const remainingIncoming = incomingTransfers.filter((tItem) => tItem.id !== incomingId);
     setIncomingTransfers(remainingIncoming);
+    setRejectConfirmTarget(null);
+    setIsRejectingTransfer(false);
     setNotificationMsg({
       type: 'warning',
       title: t('families.toast.rejectTitle', 'Transfer Request Returned'),
@@ -1191,9 +1191,14 @@ export default function FamiliesPage() {
 
   const handleCopyLink = () => {
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(secureQrUrl);
+      navigator.clipboard.writeText(secureQrUrl).catch(() => {});
     }
-    alert(t('families.qr.copySuccess', 'Secure Temple enrollment direct link copied to clipboard!'));
+    setNotificationMsg({
+      type: 'success',
+      title: t('families.qr.copyTitle', 'Enrollment Link Copied'),
+      desc: t('families.qr.copySuccess', 'Secure Temple enrollment direct link copied to clipboard!'),
+    });
+    setTimeout(() => setNotificationMsg(null), 4000);
   };
 
   return (
@@ -1220,7 +1225,7 @@ export default function FamiliesPage() {
 
         {/* Toast Notification (Floating Glassmorphism Animated Alert) */}
         {notificationMsg && (
-          <div className="fixed top-20 right-4 sm:right-6 z-[100] max-w-md w-full bg-white/95 backdrop-blur-md border border-sky-300 rounded-2xl shadow-[0_16px_36px_rgba(2,132,199,0.18)] p-4 overflow-hidden animate-fade-up">
+          <div className="fixed top-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-[100] max-w-md bg-white/95 backdrop-blur-md border border-sky-300 rounded-2xl shadow-[0_16px_36px_rgba(2,132,199,0.18)] p-4 overflow-hidden animate-fade-up">
             <div className="flex items-start gap-3">
               <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm ${notificationMsg.type === 'success'
                 ? 'bg-gradient-to-br from-[#0284C7] to-[#0369A1] text-white'
@@ -3796,6 +3801,55 @@ export default function FamiliesPage() {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL: CONFIRM DECLINE / RETURN INCOMING TRANSFER        */}
+      {/* ======================================================== */}
+      {rejectConfirmTarget && (
+        <div className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-fade-up">
+            <div className="p-5 bg-rose-50 border-b border-rose-100 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center flex-shrink-0">
+                <span className="material-symbols-outlined text-[22px]">assignment_return</span>
+              </div>
+              <div>
+                <h3 className="font-serif font-bold text-[16px] text-rose-950">
+                  {t('families.incomingModal.confirmRejectTitle', 'Decline Incoming Transfer')}
+                </h3>
+                <p className="text-[11.5px] text-rose-700">
+                  {rejectConfirmTarget.name}
+                </p>
+              </div>
+            </div>
+            <div className="p-5 text-[13px] text-slate-700 leading-relaxed">
+              {t('families.toast.rejectConfirm', {
+                name: rejectConfirmTarget.name,
+                defaultValue: `Are you sure you want to decline the incoming transfer request for ${rejectConfirmTarget.name}?`,
+              })}
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isRejectingTransfer}
+                onClick={() => setRejectConfirmTarget(null)}
+                className="px-4 py-2 rounded-xl text-[12px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {t('common.cancel', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isRejectingTransfer}
+                onClick={handleConfirmRejectIncoming}
+                className="px-4 py-2 rounded-xl text-[12px] font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isRejectingTransfer
+                  ? t('common.processing', 'Processing...')
+                  : t('families.incomingModal.declineBtn', 'Decline / Return')}
+              </button>
+            </div>
           </div>
         </div>
       )}
