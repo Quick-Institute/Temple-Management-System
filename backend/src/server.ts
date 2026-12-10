@@ -1,6 +1,7 @@
 import "dotenv/config";
 import app from "./app.js";
 import {connectDB} from "./config/database.js";
+import {startTempleRetention} from "./services/templeRetention.js";
 import {verifyMailer} from "./utils/mailer.js";
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -13,6 +14,8 @@ if (process.env.NODE_ENV !== "test") {
     connectDB()
         .then(async () => {
             await verifyMailer();
+            /* The deletion window is swept on start, then hourly - see templeRetention. */
+            startTempleRetention();
             app.listen(PORT, () => {
                 console.log(`Server running at http://localhost:${PORT}`);
             });

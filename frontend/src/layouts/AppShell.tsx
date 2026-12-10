@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useLocation, useNavigate} from 'react-router-dom'
+import {Link, useLocation, useNavigate} from 'react-router-dom'
 import {
     Bell,
     Building2,
@@ -33,6 +33,7 @@ import {useTranslation} from 'react-i18next'
 import {useAuth} from '../context/AuthContext'
 import {adminRoutes} from '../routes/adminRoutes'
 import {authRoutes} from '../routes/authRoutes'
+import {templeApi} from '../services/templeApi'
 
 /** Icons for the search dropdown - the same filled set as the sidebar. */
 const SEARCH_ICON: Record<string, string> = {
@@ -58,12 +59,35 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
     const navigate = useNavigate()
     const {t} = useTranslation()
     const {user, signOut} = useAuth()
-    const {can, roleLabel: roleLabelFromMatrix} = usePermissions()
+    const {can, role, roleLabel: roleLabelFromMatrix} = usePermissions()
+    /* The platform administrator holds the whole register, not one temple - see the chip below. */
+    const isPlatform = role === 'superAdmin'
+    const [registered, setRegistered] = useState<number | null>(null)
     const [drawer, setDrawer] = useState(false)
     const [templeMenu, setTempleMenu] = useState(false)
     const templeRef = useRef<HTMLDivElement>(null)
     /* A chief incumbent may hold several temples - this is the one being looked at. */
     const {temples: myTemples, temple: workingTemple, setTempleId, canSwitch} = useActiveTemple()
+
+    /*
+     * How many temples are registered on the system. The Super Administrator's top bar says so
+     * instead of pretending they work on one temple; the count is what the register itself returns.
+     */
+    useEffect(() => {
+        if (!isPlatform) return
+        let live = true
+        templeApi
+            .list({limit: 1})
+            .then((answer) => {
+                if (live) setRegistered(answer.total)
+            })
+            .catch(() => {
+                /* Offline: the chip simply prints without a number. */
+            })
+        return () => {
+            live = false
+        }
+    }, [isPlatform])
     /* The desktop rail folds to an icon strip; the choice survives a reload. */
     const [railCollapsed, setRailCollapsed] = useState(() => {
         try {
@@ -98,7 +122,9 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
     const [query, setQuery] = useState('')
     const [searchOpen, setSearchOpen] = useState(false)
     /* A footer registered by the page currently on screen (see `useShellFooter`). */
-    const [pageFooter, setPageFooter] = useState<ShellFooter | null>(null)
+    /* A page may register its own footer; the explicit prop still wins. Held capitalised because it
+       is rendered as <PageFooter/> - React reads a lowercase tag as an HTML element. */
+    const [PageFooter, setPageFooter] = useState<ShellFooter | null>(null)
     const registerFooter = useCallback((next: ShellFooter | null) => setPageFooter(() => next), [])
     const [activeHit, setActiveHit] = useState(0)
     const searchRef = useRef<HTMLDivElement>(null)
@@ -201,9 +227,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
             : navLabel((NAV_BY_ROLE[(user?.role ?? 'templeAdmin') as RoleKey]).find(
                 (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
             )?.label ?? 'Dashboard', t)
-
-    /* The page may have registered its own footer; the explicit prop still wins. */
-    const PageFooter = pageFooter
 
     return (
         <ShellFooterContext.Provider value={registerFooter}>
@@ -322,8 +345,36 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                 {/* The same two-button switch sits here on every signed-in page. */}
                                 <LanguageToggle tone="bar" label={false} className="flex"/>
 
+                                {/*
+                                    The platform administrator sees every temple, so there is nothing to switch
+                                    between: the slot says what the register holds and opens it.
+                                */}
+                                {isPlatform && (
+                                    <Link
+                                        to={adminRoutes.templeInformation}
+                                        aria-label={t('shell.allTemples')}
+                                        title={t('shell.allTemples')}
+                                        className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 text-left transition hover:border-sage-300 hover:bg-cream md:min-w-[9.5rem] md:gap-2.5 md:py-1.5 md:pr-3 md:pl-2">
+                                        <span
+                                            className="grid h-7 w-7 flex-none place-items-center rounded-full bg-sage-800 text-white">
+                                            <Landmark size={14} strokeWidth={2}/>
+                                        </span>
+                                        <span className="hidden min-w-0 md:block">
+                                            <span
+                                                className="block truncate text-[0.82rem] leading-tight font-semibold text-sage-900">
+                                                {t('shell.allTemples')}
+                                            </span>
+                                            <span className="block text-[0.66rem] leading-tight text-muted">
+                                                {registered === null
+                                                    ? t('shell.platformScope')
+                                                    : t('shell.registered', {count: registered})}
+                                            </span>
+                                        </span>
+                                    </Link>
+                                )}
+
                                 {/* Temple switcher - only when the account holds more than one temple */}
-                                {canSwitch && (
+                                {!isPlatform && canSwitch && (
                                     <div className="xl:relative" ref={templeRef}>
                                         <button
                                             onClick={() => {

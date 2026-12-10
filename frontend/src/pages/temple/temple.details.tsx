@@ -9,6 +9,7 @@ import {
     CircleCheck,
     FileText,
     Landmark,
+    Lock,
     Mail,
     MapPin,
     Pause,
@@ -39,7 +40,10 @@ import {
     canCreateTemple,
     canDeleteTempleRecord,
     canEditTempleRecord,
+    canReviewTemples,
 } from '../../data/templeAccess'
+import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess'
+import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision.tsx'
 import {ApiRequestError} from '../../services/authApi'
 import {templeApi} from '../../services/templeApi'
 import {toTempleRecord} from '../../services/templeRecord'
@@ -204,6 +208,8 @@ export const TempleDetailsPage = () => {
     const mayDelete = canDeleteTempleRecord(user, temple)
     const mayAppoint = canAppointCoAdminFor(user, temple)
     const mayCreate = canCreateTemple(role)
+    /* Register and approve temples: Full access for Quick Solutions (PVT) Ltd., nobody else. */
+    const mayReview = canReviewTemples(role)
 
     const seats = temple.capacity.reduce((total, row) => total + (Number(row.seats) || 0), 0)
 
@@ -289,7 +295,27 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Pending approval' && (
+                {mayReview && (
+                    <TempleDeletionDecision
+                        status={temple.status}
+                        deletionRequestedOn={temple.deletionRequestedOn}
+                        deleteAfter={temple.deleteAfter}
+                        busy={busy !== null}
+                        onConfirm={() => run('delete', () => templeApi.confirmDeletion(templeId))}
+                        onRestore={() => run('restore', () => templeApi.restoreDeletion(templeId))}/>
+                )}
+
+                {mayReview && (
+                    <TempleReviewPanel
+                        status={temple.status}
+                        registrationId={temple.registrationId}
+                        reviewNote={temple.reviewNote}
+                        busy={busy !== null}
+                        onApprove={() => run('approve', () => templeApi.approve(templeId))}
+                        onRequestChanges={(note) => void run('changes', () => templeApi.requestChanges(templeId, note))}/>
+                )}
+
+                {!mayReview && temple.status === 'Pending approval' && (
                     <div
                         className="flex items-start gap-3 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[1rem] text-status-blue">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
@@ -297,7 +323,7 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Changes requested' && (
+                {!mayReview && temple.status === 'Changes requested' && (
                     <div
                         className="flex items-start gap-3 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-4 py-3 text-[1rem] text-accent-purple">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
@@ -306,7 +332,7 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Deletion requested' && (
+                {temple.status === 'Deletion requested' && !mayReview && (
                     <div
                         className="flex flex-wrap items-center gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[1rem] text-status-rose">
                         <Trash2 size={20} className="flex-none"/>
@@ -521,6 +547,13 @@ export const TempleDetailsPage = () => {
                                             <UserPlus size={17}/> {t('details.appointOne')}
                                         </button>
                                     )}
+                                </div>
+                            )}
+                            {!mayAppoint && (
+                                <div
+                                    className="flex items-start gap-2 border-t border-line-soft py-3 text-[0.98rem] text-muted">
+                                    <Lock size={16} className="mt-0.5 flex-none text-muted"/>
+                                    {t('details.coAdminNoAccess')}
                                 </div>
                             )}
                             <div
