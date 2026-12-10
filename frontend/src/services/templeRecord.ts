@@ -73,6 +73,8 @@ export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
     submittedOn: text(record.submittedOn),
     approvedOn: record.approvedOn,
     deletionRequestedOn: record.deletionRequestedOn,
+    deletionScheduledOn: record.deletionScheduledOn,
+    deleteAfter: record.deleteAfter,
     reviewNote: record.reviewNote,
     ownerEmail: record.ownerEmail,
     ownerEmails: record.ownerEmails ?? [],

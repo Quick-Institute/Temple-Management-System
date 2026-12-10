@@ -154,7 +154,10 @@ export const permissionMatrix: PermissionRow[] = [
         label: 'Appoint or remove Co-Administrator',
         area: 'Temple Information',
         levels: {
-            superAdmin: F,
+            /* Reviewed 2026-11-17: the Super Administrator registers, approves and suspends temples.
+               Appointing Co-Administrators stays with the temple itself (Temple Admin), so this is
+               "No access" by default and can be granted later without touching the UI. */
+            superAdmin: N,
             templeAdmin: O,
             coAdmin: N,
             religiousRepresentative: N,
@@ -361,10 +364,14 @@ export const permissionMatrix: PermissionRow[] = [
 ]
 
 export const levelFor = (role: RoleKey, permission: PermissionKey): AccessLevel => {
-    /* The platform administrator holds every function in the system, always. */
-    if (role === 'superAdmin') return 'full'
     const row = permissionMatrix.find((item) => item.key === permission)
-    return row ? row.levels[role] : 'none'
+    /*
+     * The matrix is the single source of truth, for every role. The Super Administrator used to be
+     * forced to "Full" here, which silently overrode any "No access" cell set for that role - the
+     * Co-Administrator appointment is the first function deliberately withheld from them.
+     */
+    if (row) return row.levels[role]
+    return role === 'superAdmin' ? 'full' : 'none'
 }
 
 /** Anything above "No access" means the function is available in some form. */

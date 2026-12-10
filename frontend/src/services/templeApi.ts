@@ -13,7 +13,13 @@ import {ApiRequestError} from './authApi'
 import {authService} from './authService'
 
 /** The four statuses the register moves through. Matches the frontend's TempleStatus exactly. */
-export type TempleApiStatus = 'Pending approval' | 'Active' | 'Changes requested' | 'Deletion requested'
+export type TempleApiStatus =
+    | 'Pending approval'
+    | 'Active'
+    | 'Changes requested'
+    | 'Deletion requested'
+    /** Confirmed by the office: disconnected now, erased when `deleteAfter` arrives. */
+    | 'Deletion scheduled'
 
 /** One row of `GET /api/temple-records` - what the list card is drawn from. */
 export type TempleSummary = {
@@ -30,6 +36,8 @@ export type TempleSummary = {
     approvedOn: string | null
     /** The Super Administrator's note when the request was sent back. */
     reviewNote: string | null
+    /** YYYY-MM-DD once the deletion is confirmed: the day the record is erased. */
+    deleteAfter: string | null
     /** YYYY-MM-DD while a deletion request is waiting, otherwise null. */
     deletionRequestedOn: string | null
     coAdminCount: number
@@ -112,6 +120,10 @@ export type TempleApiRecord = {
     submittedOn: string | null
     approvedOn: string | null
     deletionRequestedOn: string | null
+    /** The day the office confirmed the deletion. */
+    deletionScheduledOn: string | null
+    /** The day the record is erased, three days after the confirmation. */
+    deleteAfter: string | null
     reviewNote: string | null
     /** The account that submitted the record. */
     ownerEmail: string | null
@@ -240,6 +252,40 @@ export const templeApi = {
     requestDeletion: (id: string) =>
         request<{ success: true; message: string }>(
             `/temple-records/${encodeURIComponent(id)}/request-deletion`,
+            {method: 'POST', signedIn: true},
+        ),
+
+    /**
+     * POST /api/temple-records/:id/approve - Quick Solutions (PVT) Ltd. approves the request.
+     * The server issues the registration ID, stamps the approval date and moves the temple to Active.
+     */
+    approve: (id: string) =>
+        request<{ success: true; message: string; registrationId: string; temple: TempleApiRecord }>(
+            `/temple-records/${encodeURIComponent(id)}/approve`,
+            {method: 'POST', signedIn: true},
+        ),
+
+    /** POST /api/temple-records/:id/request-changes - sends the request back with a note. */
+    requestChanges: (id: string, note: string) =>
+        request<{ success: true; message: string; temple: TempleApiRecord }>(
+            `/temple-records/${encodeURIComponent(id)}/request-changes`,
+            {method: 'POST', body: {note}, signedIn: true},
+        ),
+
+    /**
+     * POST /api/temple-records/:id/confirm-deletion - the office agrees to delete the temple.
+     * It is disconnected from its users at once; the data is erased after three days.
+     */
+    confirmDeletion: (id: string) =>
+        request<{ success: true; message: string; deleteAfter: string; temple: TempleApiRecord }>(
+            `/temple-records/${encodeURIComponent(id)}/confirm-deletion`,
+            {method: 'POST', signedIn: true},
+        ),
+
+    /** POST /api/temple-records/:id/restore - takes a confirmed deletion back, inside the window. */
+    restoreDeletion: (id: string) =>
+        request<{ success: true; message: string; temple: TempleApiRecord }>(
+            `/temple-records/${encodeURIComponent(id)}/restore`,
             {method: 'POST', signedIn: true},
         ),
 

@@ -113,3 +113,13 @@ export const canAppointCoAdminFor = (
     const role = user.role as RoleKey
     return canManageTempleRecord(user, record) && isAllowed(role, 'appointCoAdmin') && isEditable(record.status)
 }
+
+/**
+ * Registering and approving temples: the review step belongs to Quick Solutions (PVT) Ltd.
+ * "Full access" in the matrix, and nobody else holds it (proposal 14.3, reviewed 2026-11-17).
+ */
+export const canReviewTemples = (role: RoleKey): boolean => canEdit(role, 'registerApproveTemples')
+
+/** A request only waits for the office while it is Pending, or has changes outstanding. */
+export const isAwaitingReview = (status: TempleRecord['status']): boolean =>
+    status === 'Pending approval' || status === 'Changes requested'

@@ -95,6 +95,8 @@ r.post("/temple-records/:id/approve", writeLimit, auth, templeRecordsController.
 r.post("/temple-records/:id/request-changes", writeLimit, auth, templeRecordsController.requestChanges);
 r.post("/temple-records/:id/request-deletion", writeLimit, auth, templeRecordsController.requestDeletion);
 r.post("/temple-records/:id/cancel-deletion", writeLimit, auth, templeRecordsController.cancelDeletion);
+r.post("/temple-records/:id/confirm-deletion", writeLimit, auth, templeRecordsController.confirmDeletion);
+r.post("/temple-records/:id/restore", writeLimit, auth, templeRecordsController.restoreDeletion);
 
 /* Co-Administrators appointed by the Temple Admin. */
 r.post("/temple-records/:id/co-admins", writeLimit, auth, templeRecordsController.addCoAdmin);

@@ -28,9 +28,11 @@ import {
 import {AppShell} from '../../layouts/AppShell'
 import {useTranslation} from 'react-i18next'
 import {usePermissions} from '../../hooks/usePermissions'
-import {canDrop, isEditable, prettyDate, statusTone, type TempleStatus} from '../../data/templeStatus'
+import {canReviewTemples, isAwaitingReview} from '../../data/templeAccess'
+import {canDrop, daysUntilErase, isEditable, prettyDate, statusTone, type TempleStatus} from '../../data/templeStatus'
 import {adminRoutes} from '../../routes/adminRoutes'
 import {TempleTransfersCard} from './temple.transfers'
+import {ReviewApproveButton} from '../../components/temple/TempleReviewAccess'
 import {TempleAddHelp} from '../../components/temple/TempleAddHelp'
 import TempleFooterWave from '../../components/TempleFooterWave'
 import {ApiRequestError} from '../../services/authApi'
@@ -44,10 +46,16 @@ const FILTERS: { key: Filter; labelKey: string }[] = [
     {key: 'Pending approval', labelKey: 'list.filterPending'},
     {key: 'Changes requested', labelKey: 'list.filterChanges'},
     {key: 'Deletion requested', labelKey: 'list.filterDeletion'},
+    {key: 'Deletion scheduled', labelKey: 'list.filterScheduled'},
 ]
 
-/** Four to a page - big rows are easier to read than a long scroll. The server does the slicing. */
+/**
+ * Four to a page for a temple's own admin - big rows are easier to read than a long scroll. The
+ * platform register is a wider view, so the Super Administrator gets three full rows of three.
+ * The server does the slicing either way.
+ */
 const PER_PAGE = 4
+const PER_PAGE_PLATFORM = 9
 /** Page buttons drawn at once; the rest collapse into the arrows, so 50+ records stay tidy. */
 const PAGES_SHOWN = 5
 
@@ -61,6 +69,7 @@ const NO_COUNTS: TempleCounts = {
     'Pending approval': 0,
     'Changes requested': 0,
     'Deletion requested': 0,
+    'Deletion scheduled': 0,
 }
 
 /*
@@ -92,6 +101,12 @@ const ROW_TONE: Record<TempleStatus, { ribbon: string; tile: string; ring: strin
         ribbon: 'from-rose-300 via-rose-400 to-pink-500',
         tile: 'bg-rose-50 text-rose-600 ring-1 ring-rose-500/20',
         ring: 'group-hover:border-rose-300',
+        glow: 'lift-rose',
+    },
+    'Deletion scheduled': {
+        ribbon: 'from-slate-400 via-rose-500 to-rose-700',
+        tile: 'bg-rose-100 text-rose-700 ring-1 ring-rose-600/20',
+        ring: 'group-hover:border-rose-400',
         glow: 'lift-rose',
     },
 }
@@ -134,6 +149,7 @@ const Stat = ({icon: Icon, label, value, tone}: {
 const TempleCard = ({
                         record,
                         canManage,
+                        canReview,
                         busy,
                         confirmDrop,
                         onDropRequest,
@@ -141,9 +157,13 @@ const TempleCard = ({
                         onDropConfirm,
                         onRequestDeletion,
                         onCancelDeletion,
+                        onApprove,
+                        onRestore,
                     }: {
     record: TempleRow
     canManage: boolean
+    /** Quick Solutions (PVT) Ltd. may approve or send back a request straight from the list. */
+    canReview: boolean
     /** A write is in flight for this row - its buttons wait. */
     busy: boolean
     confirmDrop: string | null
@@ -152,6 +172,9 @@ const TempleCard = ({
     onDropConfirm: (id: string) => void
     onRequestDeletion: (id: string) => void
     onCancelDeletion: (id: string) => void
+    onApprove: (id: string) => void
+    /** The office may restore a temple whose deletion was confirmed, inside the three-day window. */
+    onRestore: (id: string) => void
 }) => {
     const {t, i18n} = useTranslation()
     /* The API sums the capacity rows for us, so the card does not need the rows themselves. */
@@ -236,6 +259,25 @@ const TempleCard = ({
                         <Eye size={15}/> {t('list.view')}
                     </Link>
 
+                    {canReview && isAwaitingReview(record.status) && (
+                        <ReviewApproveButton busy={busy} onApprove={() => onApprove(record.id)}/>
+                    )}
+
+                    {canReview && record.status === 'Deletion requested' && (
+                        <Link to={details}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-rose px-3 text-[0.93rem] font-semibold text-white transition hover:brightness-95">
+                            <Trash2 size={14}/> {t('list.reviewDeletion')}
+                        </Link>
+                    )}
+
+                    {canReview && record.status === 'Deletion scheduled' && (
+                        <button type="button" disabled={busy}
+                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 hover:text-ink disabled:cursor-wait disabled:opacity-70"
+                                onClick={() => onRestore(record.id)}>
+                            <Undo2 size={14}/> {t('deletion.restore')}
+                        </button>
+                    )}
+
                     {isEditable(record.status) && canManage && (
                         <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${record.id}`}
                               title={t('details.editTemple')}
@@ -292,6 +334,16 @@ const TempleCard = ({
                         className="font-semibold">Quick Solutions (PVT) Ltd.</strong> {record.reviewNote}</span>
                 </div>
             )}
+            {record.status === 'Deletion scheduled' && (
+                <div
+                    className="flex items-center gap-2 border-t border-line-soft bg-rose-50/80 px-4 py-2.5 text-[0.92rem] text-rose-700 sm:px-5">
+                    <Trash2 size={15} className="flex-none"/>
+                    {t('list.eraseOn', {
+                        date: prettyDate(record.deleteAfter, i18n.language),
+                        count: daysUntilErase(record.deleteAfter) ?? 0,
+                    })}
+                </div>
+            )}
             {record.status === 'Deletion requested' && (
                 <div
                     className="flex items-center gap-2 border-t border-line-soft bg-rose-50/80 px-4 py-2.5 text-[0.92rem] text-rose-700 sm:px-5">
@@ -308,6 +360,8 @@ export const TempleListPage = () => {
     const {canEdit, levelLabel, role} = usePermissions()
     /* "Limited" roles may read the register but not add temples (proposal 14.3). */
     const canManage = canEdit('manageTempleInformation')
+    /* Register and approve temples is a Super Administrator function (Full access). */
+    const canReview = canReviewTemples(role)
 
     /*
      * Where the rows come from:
@@ -319,6 +373,8 @@ export const TempleListPage = () => {
      * of rows.
      */
     const scope: 'all' | 'mine' = role === 'templeAdmin' ? 'mine' : 'all'
+    /* The platform register is the wider view: every temple on the system, nine to a page. */
+    const perPage = role === 'superAdmin' ? PER_PAGE_PLATFORM : PER_PAGE
 
     const [filter, setFilter] = useState<Filter>('all')
     const [query, setQuery] = useState('')
@@ -352,7 +408,7 @@ export const TempleListPage = () => {
     useEffect(() => {
         let live = true
         void (async () => {
-            const request = {status: filter, search, page, limit: PER_PAGE}
+            const request = {status: filter, search, page, limit: perPage}
             try {
                 const answer = scope === 'mine'
                     ? await templeApi.mine(request)
@@ -375,7 +431,7 @@ export const TempleListPage = () => {
         return () => {
             live = false
         }
-    }, [filter, page, requestKey, scope, search, t])
+    }, [filter, page, perPage, requestKey, scope, search, t])
 
     /** Reading again is a new attempt, which is what the effect above listens for. */
     const reload = () => setAttempt((current) => current + 1)
@@ -406,8 +462,8 @@ export const TempleListPage = () => {
     const isFiltered = filter !== 'all' || search !== ''
     const pageCount = Math.max(data?.pages ?? 1, 1)
     const currentPage = data?.page ?? 1
-    const first = total ? (currentPage - 1) * PER_PAGE + 1 : 0
-    const last = Math.min(currentPage * PER_PAGE, total)
+    const first = total ? (currentPage - 1) * perPage + 1 : 0
+    const last = Math.min(currentPage * perPage, total)
 
     /* A window of page numbers, so a 50-temple register does not draw 13 buttons. */
     const pageWindow = useMemo(() => {
@@ -467,7 +523,7 @@ export const TempleListPage = () => {
                                 {t('temple.allTemplesHead')}
                             </h1>
                             <p className="mt-1.5 max-w-[58ch] text-[1.05rem] leading-relaxed text-sky-900/80">
-                                {t('temple.listIntro')}
+                                {role === 'superAdmin' ? t('temple.listIntroPlatform') : t('temple.listIntro')}
                             </p>
 
                             <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -637,12 +693,15 @@ export const TempleListPage = () => {
                                     record={record}
                                     canManage={canManage}
                                     busy={busyId === record.id}
+                                    canReview={canReview}
                                     confirmDrop={confirmDrop}
                                     onDropRequest={setConfirmDrop}
                                     onDropCancel={() => setConfirmDrop(null)}
                                     onDropConfirm={(id) => void write(id, templeApi.drop, 'list.flashDropped')}
                                     onRequestDeletion={(id) => void write(id, templeApi.requestDeletion, 'list.flashDeletion')}
-                                    onCancelDeletion={(id) => void write(id, templeApi.cancelDeletion, 'list.flashCancelled')}/>
+                                    onCancelDeletion={(id) => void write(id, templeApi.cancelDeletion, 'list.flashCancelled')}
+                                    onApprove={(id) => void write(id, templeApi.approve, 'list.flashApproved')}
+                                    onRestore={(id) => void write(id, templeApi.restoreDeletion, 'list.flashRestored')}/>
                             </li>
                         ))}
                     </ul>

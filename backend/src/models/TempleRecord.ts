@@ -13,7 +13,16 @@ export const TEMPLE_STATUSES = [
     "Active",
     "Changes requested",
     "Deletion requested",
+    /*
+     * The Super Administrator confirmed the deletion. The temple is already disconnected from its
+     * users, but the record and its children stay until `deleteAfter` (three days), so the decision
+     * can still be taken back. After that the sweep erases the row, and its children with it.
+     */
+    "Deletion scheduled",
 ] as const;
+
+/** How long a confirmed deletion stays reversible. */
+export const DELETION_GRACE_DAYS = 3;
 
 export type TempleStatus = (typeof TEMPLE_STATUSES)[number];
 
@@ -49,6 +58,10 @@ export type TempleRow = {
     submittedOn: Date | null;
     approvedOn: Date | null;
     deletionRequestedOn: Date | null;
+    /** The day the Super Administrator confirmed the deletion. */
+    deletionScheduledOn: Date | null;
+    /** The day the record is erased; `deletionScheduledOn + DELETION_GRACE_DAYS`. */
+    deleteAfter: Date | null;
     reviewNote: string | null;
 };
 
@@ -103,6 +116,9 @@ export type TempleRecord = {
     submittedOn: string;
     approvedOn: string | null;
     deletionRequestedOn: string | null;
+    deletionScheduledOn: string | null;
+    /** Day the record is erased, while a confirmed deletion is waiting out its three days. */
+    deleteAfter: string | null;
     reviewNote: string | null;
     ownerEmail: string | null;
     ownerEmails: string[];
@@ -123,6 +139,8 @@ export type TempleSummary = {
     reviewNote: string | null;
     /** Set while a deletion request is waiting, so the card can say since when. */
     deletionRequestedOn: string | null;
+    /** Set once the deletion is confirmed: the day the record is erased. */
+    deleteAfter: string | null;
     coAdminCount: number;
     seats: number;
 };
@@ -147,7 +165,8 @@ const COLUMNS = `
     t."dsDivision", t."district", t."province", t."postalCode", t."phone", t."phoneAlt",
     t."email", t."website", t."landExtent", t."facilities", t."danaSessions",
     t."bankName", t."bankBranch", t."bankAccountName", t."bankAccountNumber",
-    t."submittedOn", t."approvedOn", t."deletionRequestedOn", t."reviewNote"
+    t."submittedOn", t."approvedOn", t."deletionRequestedOn", t."deletionScheduledOn",
+    t."deleteAfter", t."reviewNote"
 `;
 
 /** Turns a row into the frontend record; child collections are filled by `findById`. */
@@ -195,6 +214,8 @@ export const publicRecord = (
     submittedOn: ISO_DATE(row.submittedOn) ?? "",
     approvedOn: ISO_DATE(row.approvedOn),
     deletionRequestedOn: ISO_DATE(row.deletionRequestedOn),
+    deletionScheduledOn: ISO_DATE(row.deletionScheduledOn),
+    deleteAfter: ISO_DATE(row.deleteAfter),
     reviewNote: row.reviewNote,
     ownerEmail: owners[0] ?? null,
     ownerEmails: owners,
@@ -225,6 +246,12 @@ const filters = (options: ListOptions) => {
             SELECT 1 FROM public."temple_owners" o
             WHERE o."templeId" = t."id" AND LOWER(o."email") = $${params.length}
         )`);
+        /*
+         * A temple whose deletion the office confirmed is disconnected from the people who ran it:
+         * it drops out of their own list (GET /temple-records/mine) and out of anything the header
+         * switcher reads. The Super Administrator keeps seeing it, together with its countdown.
+         */
+        where.push(`t."status" <> 'Deletion scheduled'`);
     }
 
     return {clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params};
@@ -236,7 +263,7 @@ export const list = async (
     const {clause, params} = filters(options);
 
     const totalResult = await pool.query<{ total: number }>(
-        `SELECT COUNT(*)::int AS total
+        `SELECT COUNT(*) ::int AS total
          FROM public."temples" t ${clause}`,
         params
     );
@@ -285,14 +312,16 @@ export const list = async (
                 t."approvedOn",
                 t."reviewNote",
                 t."deletionRequestedOn",
-                (SELECT COUNT(*)::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
-                COALESCE((SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '')::int)
+                t."deleteAfter",
+                (SELECT COUNT(*) ::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
+                COALESCE((SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '') ::int)
                           FROM public."temple_capacity" cap
-                          WHERE cap."templeId" = t."id"), 0)::int                                   AS "seats"
+                          WHERE cap."templeId" = t."id"), 0) ::int                                   AS "seats"
          FROM public."temples" t
              ${clause}
          ORDER BY t."name" ASC
-         LIMIT $${paged.length - 1} OFFSET $${paged.length}`,
+             LIMIT $${paged.length - 1}
+         OFFSET $${paged.length}`,
         paged
     );
 
@@ -304,6 +333,7 @@ export const list = async (
             submittedOn: ISO_DATE(row.submittedOn),
             approvedOn: ISO_DATE(row.approvedOn),
             deletionRequestedOn: ISO_DATE(row.deletionRequestedOn),
+            deleteAfter: ISO_DATE((row as unknown as { deleteAfter: Date | null }).deleteAfter),
             seats: Number(row.seats ?? 0),
         })),
     };
@@ -397,38 +427,39 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
                                            "bankAccountName", "bankAccountNumber", "submittedOn", "approvedOn",
                                            "deletionRequestedOn", "reviewNote", "updatedAt")
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                     $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, CURRENT_TIMESTAMP)
-             ON CONFLICT ("id") DO UPDATE SET "code"                = EXCLUDED."code",
-                                              "registrationId"      = EXCLUDED."registrationId",
-                                              "name"                = EXCLUDED."name",
-                                              "type"                = EXCLUDED."type",
-                                              "status"              = EXCLUDED."status",
-                                              "established"         = EXCLUDED."established",
-                                              "chiefIncumbent"      = EXCLUDED."chiefIncumbent",
-                                              "description"         = EXCLUDED."description",
-                                              "address"             = EXCLUDED."address",
-                                              "village"             = EXCLUDED."village",
-                                              "gnDivision"          = EXCLUDED."gnDivision",
-                                              "dsDivision"          = EXCLUDED."dsDivision",
-                                              "district"            = EXCLUDED."district",
-                                              "province"            = EXCLUDED."province",
-                                              "postalCode"          = EXCLUDED."postalCode",
-                                              "phone"               = EXCLUDED."phone",
-                                              "phoneAlt"            = EXCLUDED."phoneAlt",
-                                              "email"               = EXCLUDED."email",
-                                              "website"             = EXCLUDED."website",
-                                              "landExtent"          = EXCLUDED."landExtent",
-                                              "facilities"          = EXCLUDED."facilities",
-                                              "danaSessions"        = EXCLUDED."danaSessions",
-                                              "bankName"            = EXCLUDED."bankName",
-                                              "bankBranch"          = EXCLUDED."bankBranch",
-                                              "bankAccountName"     = EXCLUDED."bankAccountName",
-                                              "bankAccountNumber"   = EXCLUDED."bankAccountNumber",
-                                              "submittedOn"         = EXCLUDED."submittedOn",
-                                              "approvedOn"          = EXCLUDED."approvedOn",
-                                              "deletionRequestedOn" = EXCLUDED."deletionRequestedOn",
-                                              "reviewNote"          = EXCLUDED."reviewNote",
-                                              "updatedAt"           = CURRENT_TIMESTAMP`,
+                     $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31,
+                     CURRENT_TIMESTAMP) ON CONFLICT ("id") DO
+            UPDATE SET "code" = EXCLUDED."code",
+                "registrationId" = EXCLUDED."registrationId",
+                "name" = EXCLUDED."name",
+                "type" = EXCLUDED."type",
+                "status" = EXCLUDED."status",
+                "established" = EXCLUDED."established",
+                "chiefIncumbent" = EXCLUDED."chiefIncumbent",
+                "description" = EXCLUDED."description",
+                "address" = EXCLUDED."address",
+                "village" = EXCLUDED."village",
+                "gnDivision" = EXCLUDED."gnDivision",
+                "dsDivision" = EXCLUDED."dsDivision",
+                "district" = EXCLUDED."district",
+                "province" = EXCLUDED."province",
+                "postalCode" = EXCLUDED."postalCode",
+                "phone" = EXCLUDED."phone",
+                "phoneAlt" = EXCLUDED."phoneAlt",
+                "email" = EXCLUDED."email",
+                "website" = EXCLUDED."website",
+                "landExtent" = EXCLUDED."landExtent",
+                "facilities" = EXCLUDED."facilities",
+                "danaSessions" = EXCLUDED."danaSessions",
+                "bankName" = EXCLUDED."bankName",
+                "bankBranch" = EXCLUDED."bankBranch",
+                "bankAccountName" = EXCLUDED."bankAccountName",
+                "bankAccountNumber" = EXCLUDED."bankAccountNumber",
+                "submittedOn" = EXCLUDED."submittedOn",
+                "approvedOn" = EXCLUDED."approvedOn",
+                "deletionRequestedOn" = EXCLUDED."deletionRequestedOn",
+                "reviewNote" = EXCLUDED."reviewNote",
+                "updatedAt" = CURRENT_TIMESTAMP`,
             [
                 record.id,
                 record.registrationId ?? `PENDING-${record.id}`,
@@ -528,8 +559,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
         for (const email of record.ownerEmails) {
             await client.query(
                 `INSERT INTO public."temple_owners" ("templeId", "email")
-                 VALUES ($1, $2)
-                 ON CONFLICT DO NOTHING`,
+                 VALUES ($1, $2) ON CONFLICT DO NOTHING`,
                 [record.id, email]
             );
         }
@@ -662,8 +692,7 @@ export const create = async (record: NewRecord, ownerEmail: string): Promise<Tem
 
         await client.query(
             `INSERT INTO public."temple_owners" ("templeId", "email")
-             VALUES ($1, $2)
-             ON CONFLICT DO NOTHING`,
+             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
             [id, ownerEmail.toLowerCase()]
         );
 
@@ -772,6 +801,22 @@ export const update = async (
     return findById(id);
 };
 
+/**
+ * Erases every temple whose three days are up. The child tables (capacity, Co-Administrators,
+ * committee, documents, owners) hang off `ON DELETE CASCADE`, so this one statement is the whole
+ * record - nothing of the temple is left behind.
+ */
+export const purgeDue = async (): Promise<{ id: string; name: string }[]> => {
+    const {rows} = await pool.query<{ id: string; name: string }>(
+        `DELETE
+         FROM public."temples"
+         WHERE "status" = 'Deletion scheduled'
+           AND "deleteAfter" IS NOT NULL
+           AND "deleteAfter" <= CURRENT_DATE RETURNING "id", "name"`
+    );
+    return rows;
+};
+
 export const remove = async (id: string): Promise<boolean> => {
     const {rowCount} = await pool.query(`DELETE
                                          FROM public."temples"
@@ -783,6 +828,9 @@ export type StatusChange = {
     status: TempleStatus;
     approvedOn?: string | null;
     deletionRequestedOn?: string | null;
+    /** Set when the deletion is confirmed, cleared again when it is taken back. */
+    deletionScheduledOn?: string | null;
+    deleteAfter?: string | null;
     reviewNote?: string | null;
     registrationId?: string | null;
 };
@@ -796,14 +844,18 @@ export const setStatus = async (id: string, change: StatusChange): Promise<Templ
              "deletionRequestedOn" = $3,
              "reviewNote"          = $4,
              "registrationId"      = COALESCE($5, "registrationId"),
+             "deletionScheduledOn" = $6,
+             "deleteAfter"         = $7,
              "updatedAt"           = CURRENT_TIMESTAMP
-         WHERE "id" = $6`,
+         WHERE "id" = $8`,
         [
             change.status,
             change.approvedOn ?? null,
             change.deletionRequestedOn ?? null,
             change.reviewNote ?? null,
             change.registrationId ?? null,
+            change.deletionScheduledOn ?? null,
+            change.deleteAfter ?? null,
             id,
         ]
     );
@@ -846,7 +898,7 @@ export type CoAdminInput = {
 
 export const addCoAdmin = async (templeId: string, input: CoAdminInput): Promise<PublicCoAdmin> => {
     const {rows: existing} = await pool.query<{ count: number }>(
-        `SELECT COUNT(*)::int AS count
+        `SELECT COUNT(*) ::int AS count
          FROM public."temple_co_admins"
          WHERE "templeId" = $1`,
         [templeId]
@@ -857,8 +909,8 @@ export const addCoAdmin = async (templeId: string, input: CoAdminInput): Promise
     const {rows} = await pool.query<CoAdminRow>(
         `INSERT INTO public."temple_co_admins"
          ("id", "templeId", "role", "name", "email", "phone", "reference", "appointedOn", "status", "position")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8, $9)
-         RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8,
+                 $9) RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
         [id, templeId, input.role, input.name, input.email, input.phone, input.reference, input.status, position]
     );
     return {...rows[0], appointedOn: ISO_DATE(rows[0].appointedOn)};
@@ -871,15 +923,14 @@ export const updateCoAdmin = async (
 ): Promise<PublicCoAdmin | undefined> => {
     const {rows} = await pool.query<CoAdminRow>(
         `UPDATE public."temple_co_admins"
-         SET "role" = $1,
-             "name" = $2,
-             "email" = $3,
-             "phone" = $4,
+         SET "role"      = $1,
+             "name"      = $2,
+             "email"     = $3,
+             "phone"     = $4,
              "reference" = $5,
-             "status" = $6
+             "status"    = $6
          WHERE "id" = $7
-           AND "templeId" = $8
-         RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
+           AND "templeId" = $8 RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
         [input.role, input.name, input.email, input.phone, input.reference, input.status, coAdminId, templeId]
     );
     const row = rows[0];
