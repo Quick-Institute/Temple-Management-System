@@ -122,7 +122,9 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
     const [query, setQuery] = useState('')
     const [searchOpen, setSearchOpen] = useState(false)
     /* A footer registered by the page currently on screen (see `useShellFooter`). */
-    const [pageFooter, setPageFooter] = useState<ShellFooter | null>(null)
+    /* A page may register its own footer; the explicit prop still wins. Held capitalised because it
+       is rendered as <PageFooter/> - React reads a lowercase tag as an HTML element. */
+    const [PageFooter, setPageFooter] = useState<ShellFooter | null>(null)
     const registerFooter = useCallback((next: ShellFooter | null) => setPageFooter(() => next), [])
     const [activeHit, setActiveHit] = useState(0)
     const searchRef = useRef<HTMLDivElement>(null)
@@ -225,9 +227,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
             : navLabel((NAV_BY_ROLE[(user?.role ?? 'templeAdmin') as RoleKey]).find(
                 (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
             )?.label ?? 'Dashboard', t)
-
-    /* The page may have registered its own footer; the explicit prop still wins. */
-    const PageFooter = pageFooter
 
     return (
         <ShellFooterContext.Provider value={registerFooter}>

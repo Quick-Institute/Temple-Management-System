@@ -349,7 +349,7 @@ const coAdminError = (messageKey: string, params?: Record<string, string>): CoAd
     messageKey,
     params,
     message: (CO_ADMIN_ERROR_EN[messageKey] ?? messageKey)
-        .replace(/\{\{(\w+)\}\}/g, (_, key: string) => params?.[key] ?? ''),
+        .replace(/\{\{(\w+)}}/g, (_, key: string) => params?.[key] ?? ''),
 })
 
 /* -------------------------------- context --------------------------------- */
