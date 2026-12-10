@@ -22,6 +22,15 @@ export const purgeDeletedTemples = async (): Promise<string[]> => {
 
 const sweep = () => {
     void purgeDeletedTemples().catch((error: Error) => {
+        /*
+         * A database that has not been migrated yet has no `deleteAfter` column. Say what to run
+         * instead of printing a raw Postgres error on every start - the sweep will pick the temple
+         * up as soon as the column exists.
+         */
+        if (/column .* does not exist/i.test(error.message)) {
+            console.warn("[retention] skipped - the temple tables are missing the deletion window. Run: npm run migrate:temples");
+            return;
+        }
         console.error("[retention] sweep failed:", error.message);
     });
 };

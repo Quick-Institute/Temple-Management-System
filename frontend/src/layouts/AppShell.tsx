@@ -354,17 +354,17 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                         to={adminRoutes.templeInformation}
                                         aria-label={t('shell.allTemples')}
                                         title={t('shell.allTemples')}
-                                        className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 text-left transition hover:border-sage-300 hover:bg-cream md:py-1.5 md:pr-2.5 md:pl-2">
+                                        className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 text-left transition hover:border-sage-300 hover:bg-cream md:min-w-[9.5rem] md:gap-2.5 md:py-1.5 md:pr-3 md:pl-2">
                                         <span
                                             className="grid h-7 w-7 flex-none place-items-center rounded-full bg-sage-800 text-white">
                                             <Landmark size={14} strokeWidth={2}/>
                                         </span>
                                         <span className="hidden min-w-0 md:block">
                                             <span
-                                                className="block truncate text-[0.82rem] font-semibold text-sage-900">
+                                                className="block truncate text-[0.82rem] leading-tight font-semibold text-sage-900">
                                                 {t('shell.allTemples')}
                                             </span>
-                                            <span className="block text-[0.66rem] text-muted">
+                                            <span className="block text-[0.66rem] leading-tight text-muted">
                                                 {registered === null
                                                     ? t('shell.platformScope')
                                                     : t('shell.registered', {count: registered})}

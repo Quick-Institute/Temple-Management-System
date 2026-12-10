@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "seed": "tsx script/seed.ts",
     "seed:temples": "tsx script/seed-temple-records.ts",
+    "migrate:temples": "tsx script/migrate-temples.ts",
     "purge:temples": "tsx script/purge-temples.ts",
     "db:communications": "tsx script/apply-communications.ts",
     "seed:admin": "tsx script/seed-super-admin.ts",
