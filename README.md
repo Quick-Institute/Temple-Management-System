@@ -335,7 +335,7 @@ Registration sends a calm, single-button confirmation email through Nodemailer a
 
 - Mail is SMTP only: set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` in `backend/.env` (Gmail needs an App Password). Without
   them registration still works and the response says `sent: false` with the reason.
-- Testing the whole flow: [POSTMAN.md](POSTMAN.md) sections 5–6
+- Testing the whole flow: [POSTMAN.md](POSTMAN.md) sections 5-6
 - The emailed link is always `FRONTEND_URL/auth/verify-email?token=…` - one URL; the API uses no `/success`, `/expired`
   or `/invalid` paths
 

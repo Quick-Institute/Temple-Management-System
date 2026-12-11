@@ -23,7 +23,7 @@ Base URL: **`http://localhost:5000`**
 
 | Need                                   | How                                                                                                 |
 |----------------------------------------|-----------------------------------------------------------------------------------------------------|
-| PostgreSQL running + database + tables | [PGADMIN.md](PGADMIN.md) steps 1–4                                                                  |
+| PostgreSQL running + database + tables | [PGADMIN.md](PGADMIN.md) steps 1-4                                                                  |
 | Registration tables created            | `cd backend && npm run seed` → creates the `registration` schema and the super admin account        |
 | Temple information records seeded      | `cd backend && npm run seed:temples` → `Done. 5 temple records` (needed for requests 3d, 3e and 3g) |
 | Backend running                        | `cd backend && npm run dev` → `Server running at http://localhost:5000`                             |
@@ -503,7 +503,7 @@ Request body:
 The wording is identical for an unknown address (no account enumeration). A new token **invalidates**
 the old one. Limit: 10 per 15 minutes per IP.
 
-#### 7c–7e · Forgot and reset password
+#### 7c-7e · Forgot and reset password
 
 What the two screens under `frontend/src/pages/auth/` send.
 
@@ -896,7 +896,7 @@ GET {{baseUrl}}/api/temple-records?status=Active&search=bodhi&page=1&limit=10
 | `search`     | any text                                                                       | matches name, village, district, registration id, case-insensitive |
 | `ownerEmail` | an email address                                                               | only temples that admin controls                                   |
 | `page`       | `1`, `2`, …                                                                    | default `1`                                                        |
-| `limit`      | `1`–`50`                                                                       | default `10`                                                       |
+| `limit`      | `1`-`50`                                                                       | default `10`                                                       |
 
 The same filter can be written without the collection: `curl "http://localhost:5000/api/temple-records?status=Active"`.
 
@@ -960,7 +960,7 @@ GET {{baseUrl}}/api/temple-records/does-not-exist
 }
 ```
 
-#### 3o–3p · The approval lifecycle (Super Administrator)
+#### 3o-3p · The approval lifecycle (Super Administrator)
 
 ```http
 POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/request-changes
@@ -987,7 +987,7 @@ Authorization: Bearer {{superToken}}
 ```
 
 The id is three letters from the temple name, `-VIH-`, then the next free four-digit serial (the seeded records run
-0042–0045). Approving an already Active record is `409`.
+0042-0045). Approving an already Active record is `409`.
 
 ### 3.3 Temple Admin - the temples you administer
 
@@ -1111,7 +1111,7 @@ Only the fields you send are validated and written - everything else stays as it
 is a `400 Nothing to update.` Editing is allowed while the record is `Active`, `Pending approval` or
 `Changes requested`; a temple with a deletion request pending is frozen (`409`).
 
-#### 3l–3n · Co-Administrators (appoint, update, remove)
+#### 3l-3n · Co-Administrators (appoint, update, remove)
 
 ```http
 POST   {{baseUrl}}/api/temple-records/{{templeRecordId}}/co-admins
@@ -1169,7 +1169,7 @@ The other keys are `role`, `name`, `email`, `phone` and `reference`. A body with
 `coAdminId` is `404`, and changing the email to one already appointed somewhere is the same `409` as
 above.
 
-#### 3q–3r · Deletion requests
+#### 3q-3r · Deletion requests
 
 ```http
 POST {{baseUrl}}/api/temple-records/{{templeRecordId}}/request-deletion   → "Deletion requested", date stamped
@@ -1418,7 +1418,7 @@ resend 10 / 15 min (`RESEND_RATE_LIMIT_MAX`), health 60 / min, reference and tem
 |-------------------|--------------------------------------------------------------|
 | `email`           | `name@domain.tld`, unique, ≤ 255 chars                       |
 | `phone`           | required, ≤ 30 chars                                         |
-| `password`        | 8–64, upper + lower + digit + symbol, no spaces              |
+| `password`        | 8-64, upper + lower + digit + symbol, no spaces              |
 | `confirmPassword` | must equal `password`                                        |
 | `agreedToTerms`   | must be `true` (boolean)                                     |
 | `templeCode`      | must exist in `temples`, case-insensitive                    |

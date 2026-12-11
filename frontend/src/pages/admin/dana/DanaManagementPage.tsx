@@ -199,8 +199,13 @@ export const DanaManagementPage = () => {
         setOpenSlot({date, kind})
     }
 
+    /*
+     * One content width for every screen drawn inside the shell: 380 on the spacing scale is 95rem,
+     * the same cap the Temple Information and Audit log pages use. This page used to stop at 344
+     * (86rem), which left the dana calendar 144px narrower than the pages either side of it.
+     */
     return (
-        <div className="mx-auto max-w-344 pb-10 text-[1rem]">
+        <div className="mx-auto max-w-380 pb-10 text-[1rem]">
             {/* ------------------------------- header ------------------------------- */}
             <div className="card p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">

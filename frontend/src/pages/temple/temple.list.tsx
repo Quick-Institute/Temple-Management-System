@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import {AppShell} from '../../layouts/AppShell'
 import {useTranslation} from 'react-i18next'
+import {refreshMyTemples} from '../../hooks/useActiveTemple'
 import {usePermissions} from '../../hooks/usePermissions'
 import {canReviewTemples, isAwaitingReview} from '../../data/templeAccess'
 import {canDrop, daysUntilErase, isEditable, prettyDate, statusTone, type TempleStatus} from '../../data/templeStatus'
@@ -270,8 +271,10 @@ const TempleCard = ({
                         </Link>
                     )}
 
-                    {canReview && record.status === 'Deletion scheduled' && (
+                    {/* Inside the window the office and the temple's own administrators can both undo. */}
+                    {(canReview || canManage) && record.status === 'Deletion scheduled' && (
                         <button type="button" disabled={busy}
+                                title={t('deletion.restoreHint')}
                                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 hover:text-ink disabled:cursor-wait disabled:opacity-70"
                                 onClick={() => onRestore(record.id)}>
                             <Undo2 size={14}/> {t('deletion.restore')}
@@ -408,7 +411,17 @@ export const TempleListPage = () => {
     useEffect(() => {
         let live = true
         void (async () => {
-            const request = {status: filter, search, page, limit: perPage}
+            /*
+             * A Temple Admin also asks for the temples whose deletion was confirmed: for three days
+             * those can still be restored, and this is the screen the restore sits on.
+             */
+            const request = {
+                status: filter,
+                search,
+                page,
+                limit: perPage,
+                includeScheduled: scope === 'mine',
+            }
             try {
                 const answer = scope === 'mine'
                     ? await templeApi.mine(request)
@@ -444,6 +457,8 @@ export const TempleListPage = () => {
         try {
             await action(id)
             setFlash(flashKey)
+            /* Approving, dropping or restoring a temple changes what the switcher holds. */
+            refreshMyTemples()
             reload()
         } catch (failure) {
             setActionError(failure instanceof ApiRequestError ? failure.message : t('list.errAction'))
