@@ -66,6 +66,11 @@ export type TempleListQuery = {
     status?: string
     /** Matched against name, village, district and registration ID. */
     search?: string
+    /**
+     * On GET /temple-records/mine: keep temples whose deletion was confirmed, for the three days
+     * they can still be restored. Ignored on the platform register, which shows them anyway.
+     */
+    includeScheduled?: boolean
     page?: number
     limit?: number
 }
@@ -226,6 +231,7 @@ const queryString = (query: TempleListQuery): string => {
     const params = new URLSearchParams()
     if (query.status && query.status !== 'all') params.set('status', query.status)
     if (query.search?.trim()) params.set('search', query.search.trim())
+    if (query.includeScheduled) params.set('includeScheduled', 'true')
     if (query.page && query.page > 1) params.set('page', String(query.page))
     if (query.limit) params.set('limit', String(query.limit))
     const text = params.toString()

@@ -41,6 +41,7 @@ import {DISTRICTS} from '../../data/temples'
 import {adminRoutes} from '../../routes/adminRoutes'
 import {useAuth} from '../../context/AuthContext'
 import {useTranslation} from 'react-i18next'
+import {refreshMyTemples} from '../../hooks/useActiveTemple'
 import {usePermissions} from '../../hooks/usePermissions'
 import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess'
 import {isAllowed} from '../../data/permissions'
@@ -547,6 +548,9 @@ export const AddTemplePage = () => {
             const warning = mayAppointCoAdmins
                 ? await syncCoAdmins(savedId, editing && record ? record.coAdmins : [])
                 : null
+
+            /* A new temple belongs in the top bar switcher straight away, without a reload. */
+            refreshMyTemples()
 
             navigate(`${adminRoutes.templeInformation}/${savedId}`, {
                 state: {flash: editing ? 'updated' : 'created', ...(warning ? {warning} : {})},

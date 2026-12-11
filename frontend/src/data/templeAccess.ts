@@ -115,6 +115,23 @@ export const canAppointCoAdminFor = (
 }
 
 /**
+ * Taking a confirmed deletion back, inside its three-day window.
+ *
+ * The office that confirmed it can undo it, and so can the temple's own administrators: the window
+ * exists precisely so a temple is not lost to a decision nobody can reverse. After `deleteAfter`
+ * the row is gone (or about to be), so the server refuses the restore instead.
+ */
+export const canRestoreTempleRecord = (
+    user: DemoUser | null | undefined,
+    record: TempleRecord | undefined,
+): boolean => {
+    if (!user || !record || record.status !== 'Deletion scheduled') return false
+    const role = user.role as RoleKey
+    if (role === 'superAdmin') return true
+    return canAccessTemple(user, record)
+}
+
+/**
  * Registering and approving temples: the review step belongs to Quick Solutions (PVT) Ltd.
  * "Full access" in the matrix, and nobody else holds it (proposal 14.3, reviewed 2026-11-17).
  */

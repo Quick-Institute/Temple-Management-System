@@ -149,6 +149,13 @@ export type ListOptions = {
     status?: string;
     search?: string;
     ownerEmail?: string;
+    /**
+     * Keep "Deletion scheduled" temples in an owner-scoped list. Off by default: a temple whose
+     * deletion the office confirmed is disconnected from the people who ran it. The temple's own
+     * administrators ask for it back explicitly, because inside the three-day window they are the
+     * ones who can still restore it.
+     */
+    includeScheduled?: boolean;
     page?: number;
     limit?: number;
 };
@@ -250,8 +257,10 @@ const filters = (options: ListOptions) => {
          * A temple whose deletion the office confirmed is disconnected from the people who ran it:
          * it drops out of their own list (GET /temple-records/mine) and out of anything the header
          * switcher reads. The Super Administrator keeps seeing it, together with its countdown.
+         * The temple's own administrators can ask for it back with ?includeScheduled=true - the
+         * cooling-off window is theirs to use, and the row they get carries the restore action.
          */
-        where.push(`t."status" <> 'Deletion scheduled'`);
+        if (!options.includeScheduled) where.push(`t."status" <> 'Deletion scheduled'`);
     }
 
     return {clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params};

@@ -66,6 +66,11 @@ export const mine = async (req: AuthedRequest, res: Response) => {
         ownerEmail: req.user.email,
         status: strParam(req.query.status),
         search: strParam(req.query.search),
+        /*
+         * ?includeScheduled=true keeps a temple whose deletion was confirmed on the list for the
+         * three days it can still be restored. Only the caller's own temples are ever returned.
+         */
+        includeScheduled: String(req.query.includeScheduled ?? "").toLowerCase() === "true",
         page: intParam(req.query.page, 1),
         limit: intParam(req.query.limit, 10),
     });
@@ -266,11 +271,24 @@ export const confirmDeletion = async (req: AuthedRequest, res: Response) => {
     });
 };
 
-/** POST /api/temple-records/:id/restore - takes a confirmed deletion back, inside the window. */
+/**
+ * POST /api/temple-records/:id/restore - takes a confirmed deletion back, inside the window.
+ *
+ * Two callers: the system administrator (who confirmed it) and the temple's own administrators.
+ * The three days exist so the decision can be taken back by either of them, so this is the one
+ * write an owner keeps while their temple is "Deletion scheduled". Once `deleteAfter` has passed
+ * the record is gone or about to be, and the answer is 409 rather than a half-restored temple.
+ */
 export const restoreDeletion = async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id ?? "").trim();
-    const {temple} = await loadForWrite(req, id, {superAdmin: true});
+    const {temple} = await loadForWrite(req, id);
     assertStatus(temple, ["Deletion scheduled"], "restore");
+
+    if (temple.deleteAfter && temple.deleteAfter < dayString()) {
+        throw ApiError.conflict(
+            `The three-day window closed on ${temple.deleteAfter}: the temple is being erased and can no longer be restored.`
+        );
+    }
 
     const updated = await TempleRecord.setStatus(id, {
         status: "Active",

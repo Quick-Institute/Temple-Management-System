@@ -807,7 +807,7 @@ export default function AuditLogsPage() {
                     start: pageStartItem,
                     end: pageEndItem,
                     total: filteredLogs.length,
-                    defaultValue: `Showing ${pageStartItem}–${pageEndItem} of ${filteredLogs.length} audit events`,
+                    defaultValue: `Showing ${pageStartItem}-${pageEndItem} of ${filteredLogs.length} audit events`,
                   })}
                 </span>
                 <div className="flex flex-wrap items-center gap-1">
