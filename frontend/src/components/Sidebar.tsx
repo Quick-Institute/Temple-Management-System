@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import {useRef} from 'react'
+import {useEffect, useRef} from 'react'
 import {
     BarChart3,
     CalendarCheck,
@@ -149,6 +149,22 @@ function Sidebar({
     }
 
     const railWidth = collapsed ? 'w-[5.25rem] px-2' : 'w-[clamp(250px,19vw,300px)] px-3'
+
+    /*
+     * Keep the row you are on in view. The list scrolls (the rail hides its scrollbar), so on a
+     * shorter window the last row - Settings, usually - used to sit half-cut under the Collapse
+     * divider until you scrolled for it. Only the rail is scrolled, never the page.
+     */
+    useEffect(() => {
+        const rail = navigationRef.current
+        const active = rail?.querySelector<HTMLElement>('[aria-current="page"]')
+        if (!rail || !active) return
+
+        const railBox = rail.getBoundingClientRect()
+        const rowBox = active.getBoundingClientRect()
+        if (rowBox.bottom > railBox.bottom) rail.scrollTop += rowBox.bottom - railBox.bottom + 6
+        else if (rowBox.top < railBox.top) rail.scrollTop -= railBox.top - rowBox.top + 6
+    }, [pathname, activeRole, collapsed])
 
     return (
         <aside

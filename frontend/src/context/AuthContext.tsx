@@ -1,5 +1,6 @@
 import {createContext, type ReactNode, useContext, useMemo, useState} from 'react'
 import {authService, type LoginCredentials} from '../services/authService'
+import type {ApiUser} from '../services/authApi'
 import {clearDraft} from '../data/profileCompletion'
 import type {DemoUser} from '../data/demoUsers'
 
@@ -11,6 +12,8 @@ type AuthContextValue = {
     token: string | null
     signIn: (credentials: LoginCredentials) => Promise<DemoUser>
     signOut: () => void
+    /** Replaces the session user after the Settings page saves a new name or phone number. */
+    applyProfile: (profile: ApiUser) => void
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
@@ -35,6 +38,9 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
             } finally {
                 setIsSigningIn(false)
             }
+        },
+        applyProfile: (profile) => {
+            setUser(authService.replace(profile))
         },
         signOut: () => {
             authService.signOut()

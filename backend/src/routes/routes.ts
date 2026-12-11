@@ -4,6 +4,7 @@ import * as authController from "../controllers/auth.js";
 import * as templesController from "../controllers/temples.js";
 import * as registrationController from "../controllers/registration.js";
 import * as templeRecordsController from "../controllers/templeRecords.js";
+import profileRoutes from "./profile.routes.js";
 import {auth} from "../middleware/auth.js";
 
 /**
@@ -74,6 +75,10 @@ r.post("/auth/reset-password", resetSubmitLimit, authController.resetPassword);
 r.get("/auth/mail-status", readLimit, authController.mailStatus);
 
 r.get("/auth/me", readLimit, auth, authController.me);
+
+/* --------------------------- own settings ----------------------------- */
+/* The Settings page: profile, password and preferences for the account in the token. */
+r.use("/profile", profileRoutes);
 
 /* ------------------------------ temples ------------------------------- */
 r.get("/temples", readLimit, templesController.list);

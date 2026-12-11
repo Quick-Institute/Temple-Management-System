@@ -1,19 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useNavigate} from 'react-router-dom'
-import {
-    Bell,
-    Building2,
-    Check,
-    ChevronDown,
-    Landmark,
-    LogOut,
-    Menu,
-    Search,
-    Settings as SettingsGlyph,
-    User,
-    Users,
-    X,
-} from 'lucide-react'
+import {Bell, Building2, Check, ChevronDown, Landmark, LogOut, Menu, Search, User, Users, X,} from 'lucide-react'
 import {searchContent, type SearchHit} from '../../data/searchIndex'
 import {useMembers} from '../../data/members'
 import {useNotifications} from '../../hooks/useNotifications'
@@ -581,20 +568,6 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                                                 label: 'User management',
                                                 to: adminRoutes.users,
                                                 icon: <Users size={16} strokeWidth={1.8}/>,
-                                            },
-                                        ]
-                                        : []),
-                                    ...(can('manageOptionalModules')
-                                        ? [
-                                            {
-                                                label: 'Settings',
-                                                to: adminRoutes.settings,
-                                                icon: (
-                                                    <SettingsGlyph
-                                                        size={16}
-                                                        strokeWidth={1.8}
-                                                    />
-                                                ),
                                             },
                                         ]
                                         : []),

@@ -206,3 +206,124 @@ export const upsertSuperAdmin = async (input: {
     );
     return rows[0];
 };
+/* ---------------------------------------------------------------------------
+ * The person's own settings
+ *
+ * Everything below is reached from the Settings page, for the signed-in account only - the id
+ * always comes from the JWT, never from the request body.
+ * ------------------------------------------------------------------------- */
+
+/** What somebody may change about themselves. Email and role are deliberately not on the list. */
+export type ProfilePatch = {
+    first_name?: string;
+    last_name?: string;
+    phone?: string;
+    address?: string | null;
+    village?: string | null;
+    district?: string | null;
+    postal_code?: string | null;
+};
+
+/** The switches and the language the Settings page keeps for this account. */
+export type Preferences = {
+    language: "en" | "si";
+    /** An email when something on the temple happens. */
+    emailUpdates: boolean;
+    /** A reminder the day before a dana session the temple booked. */
+    danaReminders: boolean;
+    /** A text message for the same things, once a gateway is wired up. */
+    smsAlerts: boolean;
+};
+
+export const DEFAULT_PREFERENCES: Preferences = {
+    language: "en",
+    emailUpdates: true,
+    danaReminders: true,
+    smsAlerts: false,
+};
+
+/** True for "column does not exist" - a database created before `preferences` was added. */
+const missingColumn = (error: unknown): boolean =>
+    typeof error === "object" && error !== null && (error as { code?: string }).code === "42703";
+
+/** Only the fields that were sent are written, so a form can save one field. */
+export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise<UserRow | undefined> => {
+    const columns: Record<keyof ProfilePatch, string> = {
+        first_name: "first_name",
+        last_name: "last_name",
+        phone: "phone",
+        address: "address",
+        village: "village",
+        district: "district",
+        postal_code: "postal_code",
+    };
+
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    for (const [key, column] of Object.entries(columns) as [keyof ProfilePatch, string][]) {
+        if (!(key in patch)) continue;
+        params.push(patch[key] ?? null);
+        sets.push(`${column} = $${params.length}`);
+    }
+    if (sets.length === 0) return findById(id);
+
+    params.push(id);
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE registration.users
+         SET ${sets.join(", ")},
+             updated_at = now()
+         WHERE id = $${params.length}
+         RETURNING ${COLUMNS}`,
+        params
+    );
+    return rows[0];
+};
+
+/** Replaces the hash after the current password has been checked by the controller. */
+export const setPassword = async (id: string, passwordHash: string): Promise<void> => {
+    await pool.query(
+        `UPDATE registration.users
+         SET password_hash = $2,
+             updated_at = now()
+         WHERE id = $1`,
+        [id, passwordHash]
+    );
+};
+
+/**
+ * The stored preferences, with the defaults filled in.
+ *
+ * A database that predates the column answers with the defaults instead of failing the page.
+ */
+export const readPreferences = async (id: string): Promise<Preferences> => {
+    try {
+        const {rows} = await pool.query<{ preferences: Partial<Preferences> | null }>(
+            `SELECT preferences
+             FROM registration.users
+             WHERE id = $1`,
+            [id]
+        );
+        return {...DEFAULT_PREFERENCES, ...(rows[0]?.preferences ?? {})};
+    } catch (error) {
+        if (missingColumn(error)) return DEFAULT_PREFERENCES;
+        throw error;
+    }
+};
+
+/** Merges a partial change into the document, so a half-sent payload keeps the other switches. */
+export const writePreferences = async (id: string, patch: Partial<Preferences>): Promise<Preferences> => {
+    const merged = {...(await readPreferences(id)), ...patch};
+    try {
+        await pool.query(
+            `UPDATE registration.users
+             SET preferences = $2::jsonb,
+                 updated_at = now()
+             WHERE id = $1`,
+            [id, JSON.stringify(merged)]
+        );
+    } catch (error) {
+        /* Nothing to store on a database without the column; the answer is still the merged view. */
+        if (!missingColumn(error)) throw error;
+    }
+    return merged;
+};

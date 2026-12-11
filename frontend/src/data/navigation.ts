@@ -60,8 +60,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations'},
         {label: 'Audit Logs', icon: 'audit', to: '/reports', permission: 'viewPlatformAudit'},
-        {label: 'Platform Settings', icon: 'settings', to: '/settings', permission: 'managePlatformSettings'},
-        {label: 'Profile', icon: 'profile', to: '/profile'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     templeAdmin: [
         {label: 'Dashboard', icon: 'home', to: '/temple-admin/dashboard'},
@@ -73,7 +72,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Reports', icon: 'reports', to: '/reports', permission: 'viewTempleAudit'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     coAdmin: [
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
@@ -85,8 +84,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Reports', icon: 'reports', to: '/reports', permission: 'viewTempleAudit'},
-        {label: 'Profile', icon: 'profile', to: '/profile'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     religiousRepresentative: [
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
@@ -95,8 +93,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
-        {label: 'Profile', icon: 'profile', to: '/profile'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     committeeRepresentative: [
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
@@ -108,8 +105,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         // Committee members manage their own committee here; the screen is read-only for them.
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         // No Reports row: the matrix gives committee/donor representatives no audit-log access.
-        {label: 'Profile', icon: 'profile', to: '/profile'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     family: [
         {label: 'Dashboard', icon: 'home', to: '/dashboard'},
@@ -118,8 +114,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Schedule', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots'},
         {label: 'My Bookings', icon: 'bookings', to: '/my-bookings', permission: 'viewOwnBookings'},
         {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
-        {label: 'Profile', icon: 'profile', to: '/profile'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
 }
 

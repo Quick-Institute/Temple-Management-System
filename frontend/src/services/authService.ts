@@ -123,6 +123,24 @@ export const authService = {
         return session
     },
 
+    /**
+     * Rewrites the session after the Settings page saves the profile.
+     *
+     * The top bar reads the name, the initials and the role label out of this record, so the saved
+     * answer replaces it in whichever store holds the session - and it therefore survives a reload.
+     */
+    replace: (user: ApiUser): DemoUser => {
+        const session = toSessionUser(user)
+        const found = readStored()
+        try {
+            const target = found?.store ?? window.sessionStorage
+            target.setItem(USER_KEY, JSON.stringify(session))
+        } catch {
+            /* private mode - the in-memory session still updates */
+        }
+        return session
+    },
+
     /** The signed-in user for this tab, or null. */
     current: (): DemoUser | null => readStored()?.user ?? null,
 

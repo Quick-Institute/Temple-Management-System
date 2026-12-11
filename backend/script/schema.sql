@@ -87,6 +87,14 @@ ALTER TABLE registration.users
 ALTER TABLE registration.users
     ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
 
+/*
+ * Settings the person chose on their own Settings page: interface language and which notices they
+ * want. One JSONB document rather than a column per switch, so adding a preference later is a code
+ * change only. Existing rows read as an empty document, which the API fills with the defaults.
+ */
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS preferences JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE INDEX IF NOT EXISTS idx_users_email ON registration.users (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_role ON registration.users (role);
 CREATE INDEX IF NOT EXISTS idx_users_temple_id ON registration.users (temple_id);
