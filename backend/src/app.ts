@@ -11,6 +11,8 @@ import ApiError from "./utils/errors.js";
 import eventAttendanceRoutes from "./routes/eventAttendance.routes.js";
 import announcementRoutes from "./routes/announcement.routes.js";
 import notificationRoutes from "./routes/notification.routes.js";
+import donationsRoutes from "./routes/donations.routes.js";
+import suggestionsRoutes from "./routes/suggestions.routes.js";
 /**
  * Express app for the whole backend.
  *
@@ -47,6 +49,8 @@ app.get("/", (_req, res) => {
             templeByCode: "/api/temples/:code",
             registrationOptions: "/api/registration/options",
             districts: "/api/registration/districts",
+            donations: "/api/donations",
+            suggestions: "/api/suggestions",
         },
     });
 });
@@ -55,6 +59,8 @@ app.use("/api/health", healthRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/families", familyRoutes);
 app.use("/api/audit-logs", auditRoutes);
+app.use("/api/donations", donationsRoutes);
+app.use("/api/suggestions", suggestionsRoutes);
 app.use("/api", eventRoutes);
 app.use("/api", eventAttendanceRoutes);
 app.use("/api", announcementRoutes);
