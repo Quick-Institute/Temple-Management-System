@@ -14,6 +14,11 @@ export type TempleStatus =
     | 'Changes requested'
     /** Active, but a deletion request is waiting for system administrator approval. */
     | 'Deletion requested'
+    /**
+     * The office confirmed the deletion. The temple is disconnected from its users now, and its
+     * record is erased when `deleteAfter` arrives - three days later.
+     */
+    | 'Deletion scheduled'
 
 export type CapacityField = {
     id: string
@@ -89,6 +94,10 @@ export type TempleRecord = {
     submittedOn: string
     approvedOn: string | null
     deletionRequestedOn: string | null
+    /** The day the office confirmed the deletion. */
+    deletionScheduledOn: string | null
+    /** The day the record is erased while the deletion is waiting out its three days. */
+    deleteAfter: string | null
     /** Set when the system administrator asks for a correction. */
     reviewNote: string | null
     /**
@@ -119,11 +128,22 @@ export const isEditable = (status: TempleStatus) =>
 export const canDrop = (status: TempleStatus) =>
     status === 'Pending approval' || status === 'Changes requested'
 
+/** Whole days left before the record is erased; 0 on the day itself, null when nothing is scheduled. */
+export const daysUntilErase = (deleteAfter: string | null): number | null => {
+    if (!deleteAfter) return null
+    const end = new Date(`${deleteAfter}T00:00:00`)
+    if (Number.isNaN(end.getTime())) return null
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return Math.max(Math.ceil((end.getTime() - today.getTime()) / 86_400_000), 0)
+}
+
 export const statusTone: Record<TempleStatus, string> = {
     Active: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     'Pending approval': 'border-accent-blue/30 bg-accent-blue-50 text-status-blue',
     'Changes requested': 'border-accent-purple/30 bg-accent-purple-50 text-accent-purple',
     'Deletion requested': 'border-status-rose/30 bg-lotus-50 text-status-rose',
+    'Deletion scheduled': 'border-status-rose/40 bg-lotus-50 text-rose-700',
 }
 
 /* Sinhala month names are spelled out rather than taken from Intl: a browser with a reduced

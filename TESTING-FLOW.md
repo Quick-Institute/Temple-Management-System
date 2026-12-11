@@ -424,8 +424,8 @@ works. The second link still opens the password form, which proves it was the fi
 ## 13. Test H - the All Temples screen, the Add Temple form and the details page (API-backed)
 
 The list page, the add/edit form and the temple details page read their rows from
-`GET /api/temple-records` instead of the in-browser demo store. 13.1–13.5 are checked on
-<http://localhost:5173/temple>; 13.6–13.8 cover the form and the details page.
+`GET /api/temple-records` instead of the in-browser demo store. 13.1-13.5 are checked on
+<http://localhost:5173/temple>; 13.6-13.8 cover the form and the details page.
 
 **Before you start:** step 2 (`npm run seed:temples`) must have run, and both terminals must be up.
 Re-run it after pulling this change: the script also applies the new `typeOther` column

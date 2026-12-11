@@ -5,10 +5,12 @@ import {
     Banknote,
     Building2,
     CalendarCheck,
+    CalendarClock,
     CircleAlert,
     CircleCheck,
     FileText,
     Landmark,
+    Lock,
     Mail,
     MapPin,
     Pause,
@@ -29,17 +31,22 @@ import {AppShell} from '../../layouts/AppShell'
 import TempleFooterWave from '../../components/TempleFooterWave'
 import {useTranslation} from 'react-i18next'
 import type {CoAdministrator, TempleRecord} from '../../data/templeStatus'
-import {canDrop, coAdminRoleShort, prettyDate, statusTone} from '../../data/templeStatus'
+import {canDrop, coAdminRoleShort, daysUntilErase, prettyDate, statusTone} from '../../data/templeStatus'
 import {DISTRICTS} from '../../data/temples'
 import {adminRoutes} from '../../routes/adminRoutes'
 import {useAuth} from '../../context/AuthContext'
+import {refreshMyTemples} from '../../hooks/useActiveTemple'
 import {usePermissions} from '../../hooks/usePermissions'
 import {
     canAppointCoAdminFor,
     canCreateTemple,
     canDeleteTempleRecord,
     canEditTempleRecord,
+    canRestoreTempleRecord,
+    canReviewTemples,
 } from '../../data/templeAccess'
+import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess'
+import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision'
 import {ApiRequestError} from '../../services/authApi'
 import {templeApi} from '../../services/templeApi'
 import {toTempleRecord} from '../../services/templeRecord'
@@ -140,6 +147,8 @@ export const TempleDetailsPage = () => {
         setActionError(null)
         try {
             await action()
+            /* A restore or an approval changes the temple's status - and who may switch to it. */
+            refreshMyTemples()
             reload()
         } catch (error) {
             setActionError(messageOf(error))
@@ -204,6 +213,11 @@ export const TempleDetailsPage = () => {
     const mayDelete = canDeleteTempleRecord(user, temple)
     const mayAppoint = canAppointCoAdminFor(user, temple)
     const mayCreate = canCreateTemple(role)
+    /* Register and approve temples: Full access for Quick Solutions (PVT) Ltd., nobody else. */
+    const mayReview = canReviewTemples(role)
+    /* Inside the three-day window the temple's own administrators can take the decision back. */
+    const mayRestore = canRestoreTempleRecord(user, temple)
+    const daysLeft = daysUntilErase(temple.deleteAfter)
 
     const seats = temple.capacity.reduce((total, row) => total + (Number(row.seats) || 0), 0)
 
@@ -289,7 +303,27 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Pending approval' && (
+                {mayReview && (
+                    <TempleDeletionDecision
+                        status={temple.status}
+                        deletionRequestedOn={temple.deletionRequestedOn}
+                        deleteAfter={temple.deleteAfter}
+                        busy={busy !== null}
+                        onConfirm={() => run('delete', () => templeApi.confirmDeletion(templeId))}
+                        onRestore={() => run('restore', () => templeApi.restoreDeletion(templeId))}/>
+                )}
+
+                {mayReview && (
+                    <TempleReviewPanel
+                        status={temple.status}
+                        registrationId={temple.registrationId}
+                        reviewNote={temple.reviewNote}
+                        busy={busy !== null}
+                        onApprove={() => run('approve', () => templeApi.approve(templeId))}
+                        onRequestChanges={(note) => void run('changes', () => templeApi.requestChanges(templeId, note))}/>
+                )}
+
+                {!mayReview && temple.status === 'Pending approval' && (
                     <div
                         className="flex items-start gap-3 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[1rem] text-status-blue">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
@@ -297,7 +331,7 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Changes requested' && (
+                {!mayReview && temple.status === 'Changes requested' && (
                     <div
                         className="flex items-start gap-3 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-4 py-3 text-[1rem] text-accent-purple">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
@@ -306,7 +340,53 @@ export const TempleDetailsPage = () => {
                     </div>
                 )}
 
-                {temple.status === 'Deletion requested' && (
+                {/*
+                  * The temple's own view of a confirmed deletion. The office sees the same facts in
+                  * TempleDeletionDecision above; this is the copy that carries the restore button for
+                  * the people who ran the temple, because inside the three days it is their call to make.
+                  */}
+                {temple.status === 'Deletion scheduled' && !mayReview && (
+                    <section className="section-card overflow-hidden border-status-rose/30">
+                        <div className="section-card-head">
+                            <span
+                                className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-lotus-50 text-status-rose">
+                                <CalendarClock size={20}/>
+                            </span>
+                            <div className="min-w-0">
+                                <h2 className="font-temple text-[1.32rem] font-semibold text-ink">
+                                    {t('deletion.ownerScheduledTitle')}
+                                </h2>
+                                <p className="text-[0.98rem] text-ink-soft">
+                                    {t('deletion.scheduledBy')} · {date(temple.deletionScheduledOn)}
+                                </p>
+                            </div>
+                            <span className="ml-auto shrink-0">
+                                <span className="badge border-status-rose/30 bg-lotus-50 text-status-rose">
+                                    {daysLeft === null ? '' : t('deletion.daysLeft', {count: daysLeft})}
+                                </span>
+                            </span>
+                        </div>
+
+                        <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
+                            <p className="text-[1.04rem] text-ink-soft">
+                                {t('deletion.ownerScheduledBody', {erase: date(temple.deleteAfter)})}
+                            </p>
+                            <p className="text-[1.02rem] text-muted">{t('deletion.permanent')}</p>
+                            {mayRestore && (
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <button type="button" className="btn btn-primary btn-sm"
+                                            disabled={busy !== null}
+                                            onClick={() => run('restore', () => templeApi.restoreDeletion(templeId))}>
+                                        <Undo2 size={17}/> {t('deletion.restore')}
+                                    </button>
+                                    <span className="text-[0.98rem] text-muted">{t('deletion.ownerRestoreHint')}</span>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {temple.status === 'Deletion requested' && !mayReview && (
                     <div
                         className="flex flex-wrap items-center gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[1rem] text-status-rose">
                         <Trash2 size={20} className="flex-none"/>
@@ -521,6 +601,13 @@ export const TempleDetailsPage = () => {
                                             <UserPlus size={17}/> {t('details.appointOne')}
                                         </button>
                                     )}
+                                </div>
+                            )}
+                            {!mayAppoint && (
+                                <div
+                                    className="flex items-start gap-2 border-t border-line-soft py-3 text-[0.98rem] text-muted">
+                                    <Lock size={16} className="mt-0.5 flex-none text-muted"/>
+                                    {t('details.coAdminNoAccess')}
                                 </div>
                             )}
                             <div

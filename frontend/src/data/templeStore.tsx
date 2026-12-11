@@ -116,6 +116,8 @@ const SEED: TempleRecord[] = [
         submittedOn: '2024-01-12',
         approvedOn: '2024-01-19',
         deletionRequestedOn: null,
+        deletionScheduledOn: null,
+        deleteAfter: null,
         reviewNote: null,
         ownerEmail: TEMPLE_ADMIN_EMAIL,
         ownerEmails: TEMPLE_ADMIN_EMAILS,
@@ -161,6 +163,8 @@ const SEED: TempleRecord[] = [
         submittedOn: '2026-10-24',
         approvedOn: null,
         deletionRequestedOn: null,
+        deletionScheduledOn: null,
+        deleteAfter: null,
         reviewNote: null,
         ownerEmail: TEMPLE_ADMIN_EMAIL,
         ownerEmails: TEMPLE_ADMIN_EMAILS,
@@ -209,6 +213,8 @@ const SEED: TempleRecord[] = [
         submittedOn: '2025-11-18',
         approvedOn: '2026-01-09',
         deletionRequestedOn: null,
+        deletionScheduledOn: null,
+        deleteAfter: null,
         reviewNote: null,
         ownerEmail: TEMPLE_ADMIN_EMAIL,
         ownerEmails: TEMPLE_ADMIN_EMAILS,
@@ -249,6 +255,8 @@ const SEED: TempleRecord[] = [
         submittedOn: '2026-09-30',
         approvedOn: null,
         deletionRequestedOn: null,
+        deletionScheduledOn: null,
+        deleteAfter: null,
         reviewNote: 'Please attach the land deed and confirm the Dana hall seating capacity.',
         ownerEmail: TEMPLE_ADMIN_EMAIL,
         ownerEmails: TEMPLE_ADMIN_EMAILS,
@@ -289,6 +297,8 @@ const SEED: TempleRecord[] = [
         submittedOn: '2024-06-11',
         approvedOn: '2024-07-02',
         deletionRequestedOn: '2026-10-20',
+        deletionScheduledOn: null,
+        deleteAfter: null,
         reviewNote: null,
         ownerEmail: TEMPLE_ADMIN_EMAIL,
         ownerEmails: TEMPLE_ADMIN_EMAILS,
@@ -339,7 +349,7 @@ const coAdminError = (messageKey: string, params?: Record<string, string>): CoAd
     messageKey,
     params,
     message: (CO_ADMIN_ERROR_EN[messageKey] ?? messageKey)
-        .replace(/\{\{(\w+)\}\}/g, (_, key: string) => params?.[key] ?? ''),
+        .replace(/\{\{(\w+)}}/g, (_, key: string) => params?.[key] ?? ''),
 })
 
 /* -------------------------------- context --------------------------------- */
@@ -349,7 +359,7 @@ type TempleStoreValue = {
     getRecord: (id: string) => TempleRecord | undefined
     /** The temple the dashboard is looking at: the first Active record. */
     activeTemple: TempleRecord | undefined
-    createRequest: (draft: Omit<TempleRecord, 'id' | 'registrationId' | 'status' | 'submittedOn' | 'approvedOn' | 'deletionRequestedOn' | 'reviewNote'>) => TempleRecord
+    createRequest: (draft: Omit<TempleRecord, 'id' | 'registrationId' | 'status' | 'submittedOn' | 'approvedOn' | 'deletionRequestedOn' | 'deletionScheduledOn' | 'deleteAfter' | 'reviewNote'>) => TempleRecord
     updateRecord: (id: string, patch: Partial<TempleRecord>) => void
     /** Delete a request that has not been approved yet. */
     dropRequest: (id: string) => void
@@ -419,6 +429,8 @@ export const TempleStoreProvider = ({children}: { children: ReactNode }) => {
             submittedOn: today(),
             approvedOn: null,
             deletionRequestedOn: null,
+            deletionScheduledOn: null,
+            deleteAfter: null,
             reviewNote: null,
         }
         setRecords((current) => [record, ...current])

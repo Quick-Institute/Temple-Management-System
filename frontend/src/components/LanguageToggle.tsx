@@ -13,19 +13,27 @@ import type {Locale} from '../i18n/locales'
  */
 type Tone = 'bar' | 'card' | 'rail'
 
-const TONE: Record<Tone, { shell: string; idle: string; active: string }> = {
+/*
+ * `height` is the inner button height, so the whole pill is height + 4px of padding + 2px of border.
+ * In the top bar that lands on 2.75rem (44px), the same as the "All temples" slot beside it, so the
+ * two controls sit on one line instead of the switch looking shrunk next to the register pill.
+ */
+const TONE: Record<Tone, { shell: string; height: string; idle: string; active: string }> = {
     bar: {
         shell: 'border-line bg-cream/80',
+        height: 'min-h-[2.375rem]',
         idle: 'text-ink-soft hover:bg-white hover:text-sage-800',
         active: 'bg-sage-800 text-white shadow-sm',
     },
     card: {
         shell: 'border-[#9dc2d6] bg-white/90 backdrop-blur',
+        height: 'min-h-8',
         idle: 'text-[#2c5468] hover:bg-[#eff8ff]',
         active: 'bg-[#0369a1] text-white shadow-sm',
     },
     rail: {
         shell: 'border-white/25 bg-white/10',
+        height: 'min-h-8',
         idle: 'text-sage-100 hover:bg-white/15 hover:text-white',
         active: 'bg-white text-sage-900 shadow-sm',
     },
@@ -69,7 +77,7 @@ export const LanguageToggle = ({tone = 'bar', className = '', label = true}: {
                             onClick={() => change(option.key)}
                             aria-pressed={selected}
                             title={option.aria}
-                            className={`min-h-8 cursor-pointer rounded-full px-3 text-[0.8rem] font-bold whitespace-nowrap transition ${
+                            className={`${skin.height} cursor-pointer rounded-full px-3 text-[0.8rem] font-bold whitespace-nowrap transition ${
                                 selected ? skin.active : skin.idle
                             }`}>
                             {option.text}

@@ -1,7 +1,7 @@
 import type {Request, Response} from "express";
 import type {AuthedRequest} from "../middleware/auth.js";
 import * as TempleRecord from "../models/TempleRecord.js";
-import {validateCoAdmin, validateTempleRecord} from "../utils/templeRecordValidation.js";
+import {validateCoAdmin, validateCoAdminPatch, validateTempleRecord} from "../utils/templeRecordValidation.js";
 import ApiError from "../utils/errors.js";
 
 /**
@@ -66,6 +66,11 @@ export const mine = async (req: AuthedRequest, res: Response) => {
         ownerEmail: req.user.email,
         status: strParam(req.query.status),
         search: strParam(req.query.search),
+        /*
+         * ?includeScheduled=true keeps a temple whose deletion was confirmed on the list for the
+         * three days it can still be restored. Only the caller's own temples are ever returned.
+         */
+        includeScheduled: String(req.query.includeScheduled ?? "").toLowerCase() === "true",
         page: intParam(req.query.page, 1),
         limit: intParam(req.query.limit, 10),
     });
@@ -230,6 +235,72 @@ export const requestDeletion = async (req: AuthedRequest, res: Response) => {
     res.json({success: true, message: "Deletion requested.", temple: updated});
 };
 
+/** Today, and the day the three-day window ends - both as the plain dates the columns hold. */
+const dayString = (offsetDays = 0): string =>
+    new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * POST /api/temple-records/:id/confirm-deletion - system administrator only.
+ *
+ * Confirming is the decision the temple asked for, so it is not undone by the temple: the record
+ * moves to "Deletion scheduled", drops out of its owners' lists at once (the users are disconnected
+ * - see the owner filter in the model), and is erased when the three-day window closes. Until then
+ * `restoreDeletion` puts everything back exactly as it was.
+ */
+export const confirmDeletion = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id, {superAdmin: true});
+    assertStatus(temple, ["Deletion requested"], "delete");
+
+    const deletionScheduledOn = dayString();
+    const deleteAfter = dayString(TempleRecord.DELETION_GRACE_DAYS);
+
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Deletion scheduled",
+        deletionRequestedOn: temple.deletionRequestedOn,
+        deletionScheduledOn,
+        deleteAfter,
+        reviewNote: null,
+    });
+
+    res.json({
+        success: true,
+        message: `Deletion scheduled. The temple is disconnected now and its data is erased on ${deleteAfter}.`,
+        deleteAfter,
+        temple: updated,
+    });
+};
+
+/**
+ * POST /api/temple-records/:id/restore - takes a confirmed deletion back, inside the window.
+ *
+ * Two callers: the system administrator (who confirmed it) and the temple's own administrators.
+ * The three days exist so the decision can be taken back by either of them, so this is the one
+ * write an owner keeps while their temple is "Deletion scheduled". Once `deleteAfter` has passed
+ * the record is gone or about to be, and the answer is 409 rather than a half-restored temple.
+ */
+export const restoreDeletion = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const {temple} = await loadForWrite(req, id);
+    assertStatus(temple, ["Deletion scheduled"], "restore");
+
+    if (temple.deleteAfter && temple.deleteAfter < dayString()) {
+        throw ApiError.conflict(
+            `The three-day window closed on ${temple.deleteAfter}: the temple is being erased and can no longer be restored.`
+        );
+    }
+
+    const updated = await TempleRecord.setStatus(id, {
+        status: "Active",
+        deletionRequestedOn: null,
+        deletionScheduledOn: null,
+        deleteAfter: null,
+        reviewNote: null,
+    });
+
+    res.json({success: true, message: "Deletion cancelled - the temple is Active again.", temple: updated});
+};
+
 /** POST /api/temple-records/:id/cancel-deletion */
 export const cancelDeletion = async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id ?? "").trim();
@@ -281,16 +352,32 @@ export const updateCoAdmin = async (req: AuthedRequest, res: Response) => {
     const {temple} = await loadForWrite(req, id);
     assertStatus(temple, editable, "change a Co-Administrator of");
 
-    const parsed = validateCoAdmin((req.body ?? {}) as Record<string, unknown>);
+    /* PATCH: only the fields that were sent are validated and written, so { "status": "Suspended" }
+       changes the status and leaves the person's name, role and email as they were. */
+    const parsed = validateCoAdminPatch((req.body ?? {}) as Record<string, unknown>);
     if (!parsed.ok) throw ApiError.badRequest("Validation failed.", parsed.errors);
+    if (parsed.keys.length === 0) {
+        throw ApiError.badRequest("Nothing to update. Send at least one field.");
+    }
 
     const current = temple.coAdmins.find((coAdmin) => coAdmin.id === coAdminId);
     if (!current) throw ApiError.notFound("Co-Administrator not found.");
-    if (current.email.toLowerCase() !== parsed.value.email) {
-        await coAdminConflict(parsed.value.email, id);
+
+    /* The table holds whole rows, so the patch is merged over what the temple already has. */
+    const merged = {
+        role: parsed.value.role ?? current.role,
+        name: parsed.value.name ?? current.name,
+        email: parsed.value.email ?? current.email.toLowerCase(),
+        phone: parsed.value.phone !== undefined ? parsed.value.phone : current.phone,
+        reference: parsed.value.reference !== undefined ? parsed.value.reference : current.reference,
+        status: parsed.value.status ?? current.status,
+    };
+
+    if (current.email.toLowerCase() !== merged.email) {
+        await coAdminConflict(merged.email, id);
     }
 
-    const coAdmin = await TempleRecord.updateCoAdmin(id, coAdminId, parsed.value);
+    const coAdmin = await TempleRecord.updateCoAdmin(id, coAdminId, merged);
     res.json({success: true, message: "Co-Administrator updated.", coAdmin});
 };
 
