@@ -1,20 +1,7 @@
 import type {ReactNode} from 'react'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Link, useLocation, useNavigate} from 'react-router-dom'
-import {
-    Bell,
-    Building2,
-    Check,
-    ChevronDown,
-    Landmark,
-    LogOut,
-    Menu,
-    Search,
-    Settings as SettingsGlyph,
-    User,
-    Users,
-    X
-} from 'lucide-react'
+import {Bell, Building2, Check, ChevronDown, Landmark, LogOut, Menu, Search, User, Users, X} from 'lucide-react'
 import {searchContent, type SearchHit} from '../data/searchIndex'
 import {useMembers} from '../data/members'
 import {useNotifications} from '../hooks/useNotifications'
@@ -622,13 +609,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                         label: 'User management',
                                                         to: adminRoutes.users,
                                                         icon: <Users size={16} strokeWidth={1.8}/>
-                                                    }]
-                                                    : []),
-                                                ...(can('manageOptionalModules')
-                                                    ? [{
-                                                        label: 'Settings',
-                                                        to: adminRoutes.settings,
-                                                        icon: <SettingsGlyph size={16} strokeWidth={1.8}/>
                                                     }]
                                                     : []),
                                             ].map((entry) => (

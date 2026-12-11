@@ -13,7 +13,7 @@ import {TempleDetailsPage} from '../pages/temple/temple.details'
 import {TempleListPage} from '../pages/temple/temple.list'
 import {TempleModulePage} from '../pages/temple/temple.module'
 import {MyTemplePage} from '../pages/temple/temple.mine'
-import {ProfilePage} from '../pages/profile.page'
+import {SettingsPage} from '../pages/settings.page'
 import {adminRoutes} from './adminRoutes'
 import {authRoutes} from './authRoutes'
 import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
@@ -205,7 +205,9 @@ export const AppRoutes = () => (
         <Route element={<PortalLayout/>}>
             {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
             <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
-            <Route path={adminRoutes.profile} element={<ProfilePage/>}/>
+            {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
+            <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
+            <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
             <Route path={adminRoutes.myFamily}
                    element={<RequirePermission
                        permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
@@ -271,11 +273,11 @@ export const AppRoutes = () => (
                element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
                    module="donations"/></RequirePermissionShell>}/>
         <Route path={adminRoutes.reports}
-               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell
+                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
         <Route path="/audit-logs"
-               element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.settings}
-               element={<RequirePermissionShell permission="manageOptionalModules"><TempleModulePage module="settings"/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell
+                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
         <Route path="/temple-registration"
                element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
                    module="families"/></RequirePermissionShell>}/>
