@@ -43,6 +43,14 @@ export type TempleSummary = {
     coAdminCount: number
     /** Seats summed from every capacity row. */
     seats: number
+    /**
+     * The Temple Admin who sent the request - joined from the record's owner email. Null on a record
+     * with no owner on file, or on a deployment without the registration schema.
+     */
+    applicantName: string | null
+    applicantEmail: string | null
+    applicantPhone: string | null
+    applicantDesignation: string | null
 }
 
 /** How many records sit in each status - the tab badges and the header figures. */
@@ -86,6 +94,8 @@ export type TempleApiCoAdmin = {
     /** YYYY-MM-DD, or null for a record that has never been appointed. */
     appointedOn: string | null
     status: 'Active' | 'Invited' | 'Suspended'
+    /** { "donations": "view", "events": "full" } - an absent module means no access. */
+    permissions?: Record<string, 'view' | 'full'>
 }
 
 /**
@@ -183,7 +193,7 @@ export type CoAdminResult = { success: true; message?: string; coAdmin: TempleAp
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 type RequestOptions = {
-    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+    method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
     body?: unknown
     /** Send the session's JWT - the write endpoints and /mine need one. */
     signedIn?: boolean
@@ -331,6 +341,16 @@ export const templeApi = {
         request<{ success: true; message: string }>(
             `/temple-records/${encodeURIComponent(id)}/co-admins/${encodeURIComponent(coAdminId)}`,
             {method: 'DELETE', signedIn: true},
+        ),
+
+    /**
+     * PUT /api/temple-records/:id/co-admins/:coAdminId/permissions - replaces the whole matrix.
+     * The Temple Admin is the only caller the server accepts, exactly as for the other writes here.
+     */
+    setCoAdminPermissions: (id: string, coAdminId: string, permissions: Record<string, 'view' | 'full'>) =>
+        request<CoAdminResult>(
+            `/temple-records/${encodeURIComponent(id)}/co-admins/${encodeURIComponent(coAdminId)}/permissions`,
+            {method: 'PUT', body: {permissions}, signedIn: true},
         ),
 
     /** POST /api/temple-records/:id/cancel-deletion - takes that request back. */

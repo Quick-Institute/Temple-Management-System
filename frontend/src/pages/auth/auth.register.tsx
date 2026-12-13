@@ -360,7 +360,12 @@ const RegisteredPanel = ({result}: { result: RegisterResult }) => {
                 <header className="text-center">
                     <LotusMark width={168} className="mx-auto mb-1"/>
                     <h1 className={AUTH_HEADING}>{t('auth.regCheckInboxTitle')}</h1>
-                    <p className={AUTH_SUBTITLE}>{t('auth.regCheckInboxSubtitle')}</p>
+                    {/* One step is not the last one for a Temple Admin: an approval follows the click. */}
+                    <p className={AUTH_SUBTITLE}>
+                        {result.user.role === 'temple-admin'
+                            ? t('auth.regCheckInboxSubtitleAdmin')
+                            : t('auth.regCheckInboxSubtitle')}
+                    </p>
                 </header>
 
                 <div role="status" aria-live="polite"
@@ -394,8 +399,10 @@ const RegisteredPanel = ({result}: { result: RegisterResult }) => {
                     </Link>
                 </div>
 
+                {/* A Temple Admin's account is approved by the office before it can be used, so the
+                    note says that outright instead of the general "may need to approve" line. */}
                 <p className="mt-5 border-t border-[#d9d3bf] pt-4 text-center text-[0.8rem] leading-relaxed text-[#5b7285]">
-                    {t('auth.regApproveNote')}
+                    {result.user.role === 'temple-admin' ? t('auth.regApproveNoteAdmin') : t('auth.regApproveNote')}
                 </p>
             </div>
         </AuthShell>

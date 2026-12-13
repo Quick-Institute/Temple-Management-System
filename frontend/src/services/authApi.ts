@@ -32,6 +32,8 @@ export type ApiUser = {
     emailVerified: boolean
     emailVerifiedAt: string | null
     status: string
+    /** The URL of the uploaded picture (`/uploads/avatar/...`), or null. */
+    avatarUrl?: string | null
     createdAt?: string
     updatedAt?: string
 }

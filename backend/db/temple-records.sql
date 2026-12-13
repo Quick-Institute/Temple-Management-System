@@ -101,50 +101,21 @@ CREATE INDEX IF NOT EXISTS "temples_district_idx" ON public."temples" ("district
  */
 CREATE TABLE IF NOT EXISTS public."temple_owners"
 (
-    "templeId"
-    TEXT
-    NOT
-    NULL
-    REFERENCES
-    public
-    .
-    "temples"
-(
-    "id"
-) ON DELETE CASCADE,
-    "email" TEXT NOT NULL,
-    PRIMARY KEY
-(
-    "templeId",
-    "email"
-)
-    );
+    "templeId" TEXT NOT NULL REFERENCES public."temples" ("id") ON DELETE CASCADE,
+    "email"    TEXT NOT NULL,
+    PRIMARY KEY ("templeId", "email")
+);
 CREATE INDEX IF NOT EXISTS "temple_owners_email_idx" ON public."temple_owners" ("email");
 
 /* Seating capacity rows ("Dana hall: 250"). */
 CREATE TABLE IF NOT EXISTS public."temple_capacity"
 (
-    "id"
-    TEXT
-    NOT
-    NULL
-    PRIMARY
-    KEY,
-    "templeId"
-    TEXT
-    NOT
-    NULL
-    REFERENCES
-    public
-    .
-    "temples"
-(
-    "id"
-) ON DELETE CASCADE,
-    "label" TEXT,
-    "seats" TEXT,
+    "id"       TEXT    NOT NULL PRIMARY KEY,
+    "templeId" TEXT    NOT NULL REFERENCES public."temples" ("id") ON DELETE CASCADE,
+    "label"    TEXT,
+    "seats"    TEXT,
     "position" INTEGER NOT NULL DEFAULT 0
-    );
+);
 CREATE INDEX IF NOT EXISTS "temple_capacity_temple_idx" ON public."temple_capacity" ("templeId", "position");
 
 /*
@@ -153,73 +124,47 @@ CREATE INDEX IF NOT EXISTS "temple_capacity_temple_idx" ON public."temple_capaci
  */
 CREATE TABLE IF NOT EXISTS public."temple_co_admins"
 (
-    "id"
-    TEXT
-    NOT
-    NULL
-    PRIMARY
-    KEY,
-    "templeId"
-    TEXT
-    NOT
-    NULL
-    REFERENCES
-    public
-    .
-    "temples"
-(
-    "id"
-) ON DELETE CASCADE,
-    "role" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
-    "email" TEXT NOT NULL,
-    "phone" TEXT,
-    "reference" TEXT,
+    "id"          TEXT    NOT NULL PRIMARY KEY,
+    "templeId"    TEXT    NOT NULL REFERENCES public."temples" ("id") ON DELETE CASCADE,
+    "role"        TEXT    NOT NULL,
+    "name"        TEXT    NOT NULL,
+    "email"       TEXT    NOT NULL,
+    "phone"       TEXT,
+    "reference"   TEXT,
     "appointedOn" DATE,
-    "status" TEXT NOT NULL DEFAULT 'Active',
-    "position" INTEGER NOT NULL DEFAULT 0
-    );
-CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_email_key" ON public."temple_co_admins" (LOWER ("email"));
+    "status"      TEXT    NOT NULL DEFAULT 'Active',
+    "position"    INTEGER NOT NULL DEFAULT 0
+);
+/*
+ * What one Co-Administrator is allowed to do, granted by their Temple Admin. A document rather than
+ * a column per function, so the list of permissions can grow without a migration:
+ *   {"viewDanaSlots": "full", "registerFamilyQr": "view", ...}
+ * An absent key means "none" - a new Co-Administrator starts with no extra rights.
+ */
+ALTER TABLE public."temple_co_admins"
+    ADD COLUMN IF NOT EXISTS "permissions" JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_email_key" ON public."temple_co_admins" (LOWER("email"));
 CREATE INDEX IF NOT EXISTS "temple_co_admins_temple_idx" ON public."temple_co_admins" ("templeId", "position");
 
 /* Dayaka Sabha committee members, as listed on the details page. */
 CREATE TABLE IF NOT EXISTS public."temple_committee"
 (
-    "templeId"
-    TEXT
-    NOT
-    NULL
-    REFERENCES
-    public
-    .
-    "temples"
-(
-    "id"
-) ON DELETE CASCADE,
-    "role" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
-    "phone" TEXT,
+    "templeId" TEXT    NOT NULL REFERENCES public."temples" ("id") ON DELETE CASCADE,
+    "role"     TEXT    NOT NULL,
+    "name"     TEXT    NOT NULL,
+    "phone"    TEXT,
     "position" INTEGER NOT NULL DEFAULT 0
-    );
+);
 CREATE INDEX IF NOT EXISTS "temple_committee_temple_idx" ON public."temple_committee" ("templeId", "position");
 
 /* Documents card. Files live elsewhere; this is the list of names and dates. */
 CREATE TABLE IF NOT EXISTS public."temple_documents"
 (
-    "templeId"
-    TEXT
-    NOT
-    NULL
-    REFERENCES
-    public
-    .
-    "temples"
-(
-    "id"
-) ON DELETE CASCADE,
-    "name" TEXT NOT NULL,
-    "kind" TEXT,
-    "updated" TEXT,
+    "templeId" TEXT    NOT NULL REFERENCES public."temples" ("id") ON DELETE CASCADE,
+    "name"     TEXT    NOT NULL,
+    "kind"     TEXT,
+    "updated"  TEXT,
     "position" INTEGER NOT NULL DEFAULT 0
-    );
+);
 CREATE INDEX IF NOT EXISTS "temple_documents_temple_idx" ON public."temple_documents" ("templeId", "position");

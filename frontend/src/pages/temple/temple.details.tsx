@@ -10,6 +10,7 @@ import {
     CircleCheck,
     FileText,
     Landmark,
+    Loader2,
     Lock,
     Mail,
     MapPin,
@@ -26,6 +27,7 @@ import {
     UserCog,
     UserPlus,
     Users2,
+    X,
 } from 'lucide-react'
 import {AppShell} from '../../layouts/AppShell'
 import TempleFooterWave from '../../components/TempleFooterWave'
@@ -47,6 +49,8 @@ import {
 } from '../../data/templeAccess'
 import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess'
 import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision'
+import {CoAdminPermissionTable} from '../../components/temple/CoAdminPermissionTable'
+import {CO_ADMIN_MODULES, grantedCount} from '../../data/coAdminPermissions'
 import {ApiRequestError} from '../../services/authApi'
 import {templeApi} from '../../services/templeApi'
 import {toTempleRecord} from '../../services/templeRecord'
@@ -108,6 +112,10 @@ export const TempleDetailsPage = () => {
     const [actionError, setActionError] = useState<string | null>(null)
     /* Which Co-Administrator is open in the form: a new one (null draft) or one being edited. */
     const [coAdminForm, setCoAdminForm] = useState<{ admin: CoAdministrator | null } | null>(null)
+    /* Which Co-Administrator's permission table is open - one at a time keeps the card readable. */
+    const [permissionFor, setPermissionFor] = useState<string | null>(null)
+    /* Which Co-Administrator is waiting for the "Remove this appointment?" confirmation. */
+    const [removing, setRemoving] = useState<string | null>(null)
     const location = useLocation()
     const [tab, setTab] = useState<TabKey>('summary')
     const flashState = location.state as { flash?: string; warning?: string } | null
@@ -515,7 +523,7 @@ export const TempleDetailsPage = () => {
                 )}
 
                 {tab === 'people' && (
-                    <div className="flex flex-col gap-4">
+                    <div className="flex w-full flex-col gap-4">
                         <Card icon={<UserCog size={19}/>} title={t('details.coAdmins')}
                               action={mayAppoint ? (
                                   <button type="button" className="btn btn-outline btn-sm"
@@ -585,7 +593,60 @@ export const TempleDetailsPage = () => {
                                                             <Pause size={16}/> {t('details.suspend')}
                                                         </button>
                                                     )}
+                                                    {/* The permission table: what this person may reach. */}
+                                                    <button type="button" className="btn btn-outline btn-sm"
+                                                            aria-expanded={permissionFor === admin.id}
+                                                            onClick={() => setPermissionFor((current) => current === admin.id ? null : admin.id)}>
+                                                        <ShieldCheck size={16}/> {t('details.permissions')}
+                                                        <span className="badge badge-muted ml-1">
+                                                            {grantedCount(admin.permissions)}/{CO_ADMIN_MODULES.length}
+                                                        </span>
+                                                    </button>
+                                                    {/* Withdrawing the appointment - asked twice, because it cannot be undone. */}
+                                                    {removing === admin.id ? (
+                                                        <span className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-[0.9rem] text-ink-soft">
+                                                                {t('details.removeCoAdminAsk')}
+                                                            </span>
+                                                            <button type="button"
+                                                                    className="btn btn-sm border-status-rose/40 bg-lotus-50 text-status-rose"
+                                                                    disabled={busy !== null}
+                                                                    onClick={() => run(`co-remove-${admin.id}`, async () => {
+                                                                        await templeApi.removeCoAdmin(templeId, admin.id)
+                                                                        setRemoving(null)
+                                                                        setPermissionFor(null)
+                                                                    })}>
+                                                                {busy === `co-remove-${admin.id}`
+                                                                    ? <Loader2 size={15} className="animate-spin"/>
+                                                                    : <Trash2 size={15}/>}
+                                                                {t('details.removeCoAdmin')}
+                                                            </button>
+                                                            <button type="button" className="btn btn-outline btn-sm"
+                                                                    onClick={() => setRemoving(null)}>
+                                                                <X size={15}/> {t('common.cancel')}
+                                                            </button>
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-outline btn-sm"
+                                                                onClick={() => setRemoving(admin.id)}>
+                                                            <Trash2 size={16}/> {t('details.removeCoAdmin')}
+                                                        </button>
+                                                    )}
                                                 </div>
+                                            )}
+
+                                            {mayAppoint && permissionFor === admin.id && (
+                                                <CoAdminPermissionTable
+                                                    templeId={templeId}
+                                                    coAdminId={admin.id}
+                                                    permissions={admin.permissions}
+                                                    busy={busy !== null}
+                                                    onSaved={(saved) => setTemple((current) => current && ({
+                                                        ...current,
+                                                        coAdmins: current.coAdmins.map((person) => person.id === admin.id
+                                                            ? {...person, permissions: saved}
+                                                            : person),
+                                                    }))}/>
                                             )}
                                         </div>
                                     ))}

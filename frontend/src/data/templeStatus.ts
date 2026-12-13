@@ -35,6 +35,9 @@ export type CapacityField = {
 /** Any designation can be appointed; these two are the ones the proposal names. */
 export type CoAdministratorRole = string
 
+/* The matrix lives in its own module so the server's module list and the screen's have one shape. */
+import type {CoAdminPermissions} from './coAdminPermissions'
+
 export type CoAdministrator = {
     id: string
     role: CoAdministratorRole
@@ -45,6 +48,11 @@ export type CoAdministrator = {
     reference: string
     appointedOn: string
     status: 'Active' | 'Invited' | 'Suspended'
+    /**
+     * What this Co-Administrator may reach; an absent module is "none", and the whole field is absent
+     * on a record that has never been granted anything (the demo data and a fresh appointment).
+     */
+    permissions?: CoAdminPermissions
 }
 
 export type CommitteeMember = {

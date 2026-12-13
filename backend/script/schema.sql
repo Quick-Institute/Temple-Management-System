@@ -75,8 +75,13 @@ CREATE TABLE IF NOT EXISTS registration.users
     email_verified    BOOLEAN      NOT NULL DEFAULT FALSE,
     email_verified_at TIMESTAMPTZ,
 
+    /*
+     * A Temple Admin registers themselves, and the platform office decides: 'pending' until
+     * approved, then 'active'. 'rejected' keeps the row (and the reason) so the decision can be
+     * explained and taken back; 'suspended' is the office closing an account that was approved.
+     */
     status            VARCHAR(20)  NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'active', 'suspended')),
+        CHECK (status IN ('pending', 'active', 'suspended', 'rejected')),
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
@@ -87,6 +92,33 @@ ALTER TABLE registration.users
 ALTER TABLE registration.users
     ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
 
+/* ----------------------------------------------------------------------------
+ * Temple Admin approval
+ *
+ * The registration form is open to the public, so a Temple Admin account is not usable the moment it
+ * is created: it waits as 'pending' until the platform office approves it. The decision, its reason
+ * and who made it are kept on the row, which is the audit trail for this process.
+ *
+ * These are ALTERs rather than columns in the CREATE above so an existing database picks them up by
+ * running this file again (the same way the email-verification columns arrived).
+ * -------------------------------------------------------------------------- */
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS review_note TEXT;
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+
+/* 'rejected' joined the allowed statuses for an existing database as well. */
+ALTER TABLE registration.users
+    DROP CONSTRAINT IF EXISTS users_status_check;
+ALTER TABLE registration.users
+    ADD CONSTRAINT users_status_check
+        CHECK (status IN ('pending', 'active', 'suspended', 'rejected'));
+CREATE INDEX IF NOT EXISTS users_role_status_idx ON registration.users (role, status);
+
 /*
  * Settings the person chose on their own Settings page: interface language and which notices they
  * want. One JSONB document rather than a column per switch, so adding a preference later is a code
@@ -94,6 +126,16 @@ ALTER TABLE registration.users
  */
 ALTER TABLE registration.users
     ADD COLUMN IF NOT EXISTS preferences JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+/*
+ * Profile picture. Two columns, because Cloudinary needs both: the delivery URL to render, and the
+ * public id to destroy the asset when it is replaced or removed. A row with neither value has no
+ * picture, and the screens fall back to the person's initials.
+ */
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE registration.users
+    ADD COLUMN IF NOT EXISTS avatar_public_id TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON registration.users (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_role ON registration.users (role);

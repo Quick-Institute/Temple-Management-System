@@ -76,6 +76,8 @@ export const toSessionUser = (user: ApiUser): DemoUser => {
                 ? user.designationOther
                 : user.designation ?? ROLE_LABEL[role],
         initials: initialsOf(user.firstName, user.lastName, name),
+        /* Carried in the session so every avatar in every shell can draw the same picture at once. */
+        avatarUrl: user.avatarUrl ?? null,
         templeName: user.templeName ?? 'Temple not set',
         contactNumber: user.phone ?? '',
     }

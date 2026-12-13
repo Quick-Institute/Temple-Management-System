@@ -74,7 +74,63 @@ export type CoAdminRow = {
     reference: string | null;
     appointedOn: Date | null;
     status: string;
+    /** What this Co-Administrator may do, module by module. See CO_ADMIN_MODULES. */
+    permissions: CoAdminPermissions;
 };
+
+/* ---------------------------------------------------------------------------
+ * Co-Administrator permissions
+ *
+ * The Temple Admin ticks what each Co-Administrator may reach, and the table stores the answer as
+ * one JSONB object: { "announcements": "full", "donations": "view", ... }. A module that is absent
+ * means "none" - so a Co-Administrator appointed today can do nothing until something is granted,
+ * which is the safe default and keeps the stored object small.
+ *
+ * Levels are deliberately three, not a bag of verbs: `view` reads, `full` reads and writes, `none`
+ * takes it away. That is enough for the temple office and simple to render as a matrix.
+ * ------------------------------------------------------------------------- */
+
+export const CO_ADMIN_MODULES = [
+    "announcements",
+    "events",
+    "dana",
+    "donations",
+    "families",
+    "members",
+    "reports",
+    "templeProfile",
+] as const;
+
+export type CoAdminModule = (typeof CO_ADMIN_MODULES)[number];
+
+export const CO_ADMIN_LEVELS = ["none", "view", "full"] as const;
+
+export type CoAdminLevel = (typeof CO_ADMIN_LEVELS)[number];
+
+export type CoAdminPermissions = Partial<Record<CoAdminModule, Exclude<CoAdminLevel, "none">>>;
+
+/**
+ * Trims whatever was posted down to what the matrix can show: unknown modules are dropped, unknown
+ * levels are dropped, and `none` is dropped rather than stored (absent already means none).
+ */
+export const normalisePermissions = (input: unknown): CoAdminPermissions => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+
+    const source = input as Record<string, unknown>;
+    const clean: CoAdminPermissions = {};
+
+    for (const module of CO_ADMIN_MODULES) {
+        const value = source[module];
+        if (value === "view" || value === "full") clean[module] = value;
+    }
+    return clean;
+};
+
+/** The level a module has, `none` when the object does not mention it. */
+export const permissionLevel = (
+    permissions: CoAdminPermissions,
+    module: CoAdminModule
+): CoAdminLevel => permissions[module] ?? "none";
 
 export type CapacityRow = { id: string; label: string | null; seats: string | null };
 export type CommitteeRow = { role: string; name: string; phone: string | null };
@@ -143,6 +199,30 @@ export type TempleSummary = {
     deleteAfter: string | null;
     coAdminCount: number;
     seats: number;
+    /**
+     * The Temple Admin whose registration request this is - read through the owner email the
+     * register keeps, so the office can see who asked before approving. Null when the record has no
+     * owner on file, or when the deployment has no registration schema (see hasRegistrationUsers).
+     */
+    applicantName: string | null;
+    applicantEmail: string | null;
+    applicantPhone: string | null;
+    applicantDesignation: string | null;
+};
+
+/**
+ * Whether `registration.users` exists. The temple register (db/schema.sql) and the registration
+ * schema (script/schema.sql) are created separately, so a deployment can have one without the other.
+ * The applicant columns are only selected when the table is there; otherwise they are nulls and the
+ * list keeps working. Asked once per process.
+ */
+let registrationUsers: Promise<boolean> | null = null;
+const hasRegistrationUsers = (): Promise<boolean> => {
+    registrationUsers ??= pool
+        .query<{ present: boolean }>("SELECT to_regclass('registration.users') IS NOT NULL AS present")
+        .then((result) => Boolean(result.rows[0]?.present))
+        .catch(() => false);
+    return registrationUsers;
 };
 
 export type ListOptions = {
@@ -309,6 +389,29 @@ export const list = async (
     const page = Math.max(options.page ?? 1, 1);
     const paged = [...params, limit, (page - 1) * limit];
 
+    /* Who asked: the register keeps the owner's email, the registration schema keeps the person. */
+    const withApplicant = await hasRegistrationUsers();
+    const applicantColumns = withApplicant
+        ? `applicant."name"        AS "applicantName",
+                applicant."email"       AS "applicantEmail",
+                applicant."phone"       AS "applicantPhone",
+                applicant."designation" AS "applicantDesignation",`
+        : `NULL::text AS "applicantName", NULL::text AS "applicantEmail",
+                NULL::text AS "applicantPhone", NULL::text AS "applicantDesignation",`;
+    const applicantJoin = withApplicant
+        ? `LEFT JOIN LATERAL (
+               SELECT o."email"                                              AS "email",
+                      NULLIF(TRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "name",
+                      u."phone"                                              AS "phone",
+                      u."designation"                                        AS "designation"
+               FROM public."temple_owners" o
+                        LEFT JOIN registration.users u ON LOWER(u."email") = LOWER(o."email")
+               WHERE o."templeId" = t."id"
+               ORDER BY o."email"
+               LIMIT 1
+           ) applicant ON TRUE`
+        : '';
+
     const {rows} = await pool.query<TempleSummary & { coAdminCount: number; seats: unknown }>(
         `SELECT t."id",
                 t."registrationId",
@@ -322,12 +425,12 @@ export const list = async (
                 t."reviewNote",
                 t."deletionRequestedOn",
                 t."deleteAfter",
-                (SELECT COUNT(*) ::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount",
-                COALESCE((SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '') ::int)
-                          FROM public."temple_capacity" cap
-                          WHERE cap."templeId" = t."id"), 0) ::int                                   AS "seats"
+                ${applicantColumns} (SELECT COUNT(*)::int FROM public."temple_co_admins" c WHERE c."templeId" = t."id") AS "coAdminCount", COALESCE(
+                    (SELECT SUM(NULLIF(REGEXP_REPLACE(cap."seats", '[^0-9]', '', 'g'), '') ::int)
+                     FROM public."temple_capacity" cap
+                     WHERE cap."templeId" = t."id"), 0) ::int                                   AS "seats"
          FROM public."temples" t
-             ${clause}
+             ${applicantJoin} ${clause}
          ORDER BY t."name" ASC
              LIMIT $${paged.length - 1}
          OFFSET $${paged.length}`,
@@ -371,7 +474,8 @@ export const findById = async (id: string): Promise<TempleRecord | undefined> =>
                     "phone",
                     "reference",
                     "appointedOn",
-                    "status"
+                    "status",
+                    COALESCE("permissions", '{}'::jsonb) AS "permissions"
              FROM public."temple_co_admins"
              WHERE "templeId" = $1
              ORDER BY "position", "name"`,
@@ -918,8 +1022,8 @@ export const addCoAdmin = async (templeId: string, input: CoAdminInput): Promise
     const {rows} = await pool.query<CoAdminRow>(
         `INSERT INTO public."temple_co_admins"
          ("id", "templeId", "role", "name", "email", "phone", "reference", "appointedOn", "status", "position")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8,
-                 $9) RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8, $9) RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status",
+                   COALESCE("permissions", '{}'::jsonb) AS "permissions"`,
         [id, templeId, input.role, input.name, input.email, input.phone, input.reference, input.status, position]
     );
     return {...rows[0], appointedOn: ISO_DATE(rows[0].appointedOn)};
@@ -939,7 +1043,8 @@ export const updateCoAdmin = async (
              "reference" = $5,
              "status"    = $6
          WHERE "id" = $7
-           AND "templeId" = $8 RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status"`,
+           AND "templeId" = $8 RETURNING "id", "role", "name", "email", "phone", "reference", "appointedOn", "status",
+                   COALESCE("permissions", '{}'::jsonb) AS "permissions"`,
         [input.role, input.name, input.email, input.phone, input.reference, input.status, coAdminId, templeId]
     );
     const row = rows[0];
@@ -955,4 +1060,66 @@ export const removeCoAdmin = async (templeId: string, coAdminId: string): Promis
         [coAdminId, templeId]
     );
     return (rowCount ?? 0) > 0;
+};
+/**
+ * Replaces one Co-Administrator's permission object. Whole-object writes, not per-module patches:
+ * the matrix is drawn from one read and saved as one write, so two tabs cannot leave a mix behind.
+ * `undefined` means the row (or the temple) does not exist.
+ */
+export const setCoAdminPermissions = async (
+    templeId: string,
+    coAdminId: string,
+    permissions: CoAdminPermissions
+): Promise<PublicCoAdmin | undefined> => {
+    const {rows} = await pool.query<CoAdminRow>(
+        `UPDATE public."temple_co_admins"
+         SET "permissions" = $1::jsonb
+         WHERE "id" = $2
+           AND "templeId" = $3
+             RETURNING "id"
+             , "role"
+             , "name"
+             , "email"
+             , "phone"
+             , "reference"
+             , "appointedOn"
+             , "status"
+             , COALESCE ("permissions"
+             , '{}'::jsonb) AS "permissions"`,
+        [JSON.stringify(permissions), coAdminId, templeId]
+    );
+    const row = rows[0];
+    return row ? {
+        ...row,
+        appointedOn: ISO_DATE(row.appointedOn),
+        permissions: normalisePermissions(row.permissions)
+    } : undefined;
+};
+
+/** The permissions of one Co-Administrator, or `undefined` when it is not this temple's. */
+export const coAdminPermissions = async (
+    templeId: string,
+    coAdminId: string
+): Promise<PublicCoAdmin | undefined> => {
+    const {rows} = await pool.query<CoAdminRow>(
+        `SELECT "id",
+                "role",
+                "name",
+                "email",
+                "phone",
+                "reference",
+                "appointedOn",
+                "status",
+                COALESCE("permissions", '{}'::jsonb) AS "permissions"
+         FROM public."temple_co_admins"
+         WHERE "id" = $1
+           AND "templeId" = $2`,
+        [coAdminId, templeId]
+    );
+    const row = rows[0];
+    return row ? {
+        ...row,
+        appointedOn: ISO_DATE(row.appointedOn),
+        permissions: normalisePermissions(row.permissions)
+    } : undefined;
 };

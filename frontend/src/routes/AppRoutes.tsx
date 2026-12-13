@@ -48,6 +48,7 @@ import UsersRolesPage from '../pages/admin/users/UsersRolesPage';
 import AddUserPage from '../pages/admin/users/AddUserPage';
 import EditUserPage from '../pages/admin/users/EditUserPage';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage';
+import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage';
 import {verifyQrSecurityToken} from '../utils/qrSecurity';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
@@ -278,9 +279,9 @@ export const AppRoutes = () => (
         <Route path="/audit-logs"
                element={<RequirePermissionShell
                    permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path="/temple-registration"
-               element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
-                   module="families"/></RequirePermissionShell>}/>
+        <Route path={adminRoutes.registrations}
+               element={<RequirePermissionShell
+                   permission="manageRegistrationStatus"><TempleRegistrationsPage/></RequirePermissionShell>}/>
 
 
         {/* Dayaka Families Management Routes */}

@@ -26,6 +26,8 @@ export type DemoUser = {
     roleLabel: string
     designation: string
     initials: string
+    /** The uploaded profile picture; null when the person has not set one. */
+    avatarUrl?: string | null
     templeName: string
     familyName?: string
     contactNumber: string

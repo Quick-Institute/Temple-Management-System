@@ -15,6 +15,7 @@
     "db:communications": "tsx script/apply-communications.ts",
     "seed:admin": "tsx script/seed-super-admin.ts",
     "seed:demo": "tsx script/seed-demo-users.ts",
+    "seed:requests": "tsx script/seed-temple-admin-requests.ts",
     "reset": "tsx script/reset.ts",
     "test": "npm run build && node --test test/*.test.mjs"
   },

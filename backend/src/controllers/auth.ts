@@ -8,6 +8,7 @@ import {comparePassword, hashPassword, validatePassword} from "../utils/password
 import {hashToken, randomToken, sign} from "../utils/tokens.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 import verificationEmail, {emailConfirmed} from "../EmailTemplates/VerificationEmail.js";
+import {awaitingApproval} from "../EmailTemplates/ApprovalEmail.js";
 import passwordResetEmail from "../EmailTemplates/PasswordResetEmail.js";
 import {isValidEmail, validateRegistration} from "../utils/validation.js";
 import type {AuthedRequest} from "../middleware/auth.js";
@@ -147,7 +148,9 @@ export const register = async (req: Request, res: Response) => {
     res.status(201).json({
         success: true,
         message: verification.sent
-            ? "Registration successful. Check your inbox to confirm your email address."
+            ? data.role === "temple-admin"
+                ? "Registration successful. Confirm your email address, then wait for the temple office to approve the account."
+                : "Registration successful. Check your inbox to confirm your email address."
             : "Registration successful, but the confirmation email could not be sent. Use /auth/resend-verification once SMTP is configured.",
         user: User.publicUser(user),
         token: sign({id: user.id, email: user.email, role: user.role}),
@@ -207,8 +210,16 @@ export const verify = async (req: Request, res: Response) => {
     await Token.consume(record.id);
     const confirmed = await User.markEmailVerified(user.id);
 
-    /* A quiet confirmation email - failure here is not worth failing the request. */
-    const followUp = emailConfirmed(confirmed?.first_name ?? user.first_name);
+    /*
+     * A quiet confirmation email - failure here is not worth failing the request. It says which of the
+     * two things happens next: a Temple Admin's account is still reviewed after this click, so a
+     * "your account is now active" note would be wrong for them.
+     */
+    const firstName = confirmed?.first_name ?? user.first_name;
+    const followUp =
+        (confirmed?.role ?? user.role) === "temple-admin"
+            ? awaitingApproval(firstName)
+            : emailConfirmed(firstName);
     void mail(user.email, followUp.subject, followUp.html, followUp.text);
 
     res.json({
@@ -494,10 +505,36 @@ export const login = async (req: Request, res: Response) => {
         });
     }
 
+    if (user.status === "rejected") {
+        throw new ApiError(
+            403,
+            "This registration was rejected. Check the reason in the email from the temple office, or register again.",
+            {code: "ACCOUNT_REJECTED"}
+        );
+    }
+
+    /*
+     * Confirming the address comes first, because that is the step the person can take themselves;
+     * approval comes after it. Telling a Temple Admin "waiting for approval" while the confirmation
+     * link is still unopened would hide the one thing they have to do next.
+     */
     if (!user.email_verified) {
         throw new ApiError(403, "Confirm your email address before signing in.", {
             code: "EMAIL_NOT_VERIFIED",
         });
+    }
+
+    /*
+     * A Temple Admin account is created by the public registration form, so it is not usable until
+     * the platform office approves it. Other roles belong to a temple that already admitted them,
+     * which is why this gate names the role.
+     */
+    if (user.role === "temple-admin" && user.status === "pending") {
+        throw new ApiError(
+            403,
+            "Your registration is waiting for approval. You can sign in once the temple office has approved it.",
+            {code: "ACCOUNT_PENDING_APPROVAL"}
+        );
     }
 
     res.json({

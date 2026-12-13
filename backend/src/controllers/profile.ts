@@ -2,6 +2,7 @@ import type {Response} from "express";
 import type {AuthedRequest} from "../middleware/auth.js";
 import * as User from "../models/User.js";
 import {comparePassword, hashPassword, validatePassword} from "../utils/password.js";
+import {destroyFile, uploadFile} from "../services/uploads.js";
 import ApiError from "../utils/errors.js";
 
 /*
@@ -11,6 +12,12 @@ import ApiError from "../utils/errors.js";
  *   PATCH /api/profile                name, phone, and (for a family user) the address block
  *   POST  /api/profile/password       current password + new password
  *   PATCH /api/profile/preferences    language and the notification switches
+ *   POST  /api/profile/avatar         upload a new picture (JPG/PNG/WebP, 5 MB), old one destroyed
+ *   DELETE /api/profile/avatar        remove the picture, destroyed on Cloudinary as well
+ *
+ * The picture is stored on Cloudinary. The credentials come from .env (CLOUDINARY_CLOUD_NAME,
+ * CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET); the *folder* it is filed under does not - it comes from
+ * the UPLOAD_KINDS entry in services/uploads.ts, so every section keeps its own folder in code.
  *
  * The account is always the one in the JWT. There is no id in any of these paths or bodies, so one
  * person can never edit another, and the fields a person may not choose (role, status, email
@@ -23,8 +30,9 @@ const PHONE_PATTERN = /^\+?[0-9\s-]{9,}$/;
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** The profile the Settings page draws. Never includes the password hash. */
-const profileOf = (row: User.UserRow, preferences: User.Preferences) => ({
+const profileOf = (row: User.UserRow, preferences: User.Preferences, avatar: User.Avatar) => ({
     ...User.publicUser(row),
+    avatarUrl: avatar.url,
     preferences,
 });
 
@@ -38,8 +46,8 @@ const load = async (req: AuthedRequest) => {
 /** GET /api/profile */
 export const get = async (req: AuthedRequest, res: Response) => {
     const row = await load(req);
-    const preferences = await User.readPreferences(row.id);
-    res.json({success: true, profile: profileOf(row, preferences)});
+    const [preferences, avatar] = await Promise.all([User.readPreferences(row.id), User.readAvatar(row.id)]);
+    res.json({success: true, profile: profileOf(row, preferences, avatar)});
 };
 
 /** PATCH /api/profile */
@@ -93,8 +101,11 @@ export const update = async (req: AuthedRequest, res: Response) => {
     });
     if (!updated) throw ApiError.notFound("This account no longer exists.");
 
-    const preferences = await User.readPreferences(updated.id);
-    res.json({success: true, message: "Profile saved.", profile: profileOf(updated, preferences)});
+    const [preferences, avatar] = await Promise.all([
+        User.readPreferences(updated.id),
+        User.readAvatar(updated.id),
+    ]);
+    res.json({success: true, message: "Profile saved.", profile: profileOf(updated, preferences, avatar)});
 };
 
 /** POST /api/profile/password */
@@ -154,4 +165,64 @@ export const updatePreferences = async (req: AuthedRequest, res: Response) => {
 
     const preferences = await User.writePreferences(row.id, patch);
     res.json({success: true, message: "Preferences saved.", preferences});
+};
+
+/* ---------------------------------------------------------------------------
+ * Profile picture
+ * ------------------------------------------------------------------------- */
+
+/**
+ * POST /api/profile/avatar - multipart, one field: `file`.
+ *
+ * multer has already refused anything that is not a JPEG/PNG/WebP or is over 5 MB.
+ *
+ * The order matters: the new picture is uploaded first, and only when Cloudinary has answered is the
+ * previous one destroyed and the row rewritten. A failed upload therefore leaves the account exactly
+ * as it was - no window where somebody has no picture because a request died half-way.
+ */
+export const uploadAvatar = async (req: AuthedRequest, res: Response) => {
+    const row = await load(req);
+    const file = (req as AuthedRequest & { file?: Express.Multer.File }).file;
+
+    if (!file) {
+        throw ApiError.badRequest("Choose a picture to upload.", {file: "Choose a picture to upload."});
+    }
+
+    /* Filed under temple-management/avatar - the folder is decided by the code, not by the request. */
+    const stored = await uploadFile("avatar", {
+        buffer: file.buffer,
+        mimetype: file.mimetype,
+        size: file.size,
+        originalname: file.originalname,
+    });
+
+    const previous = await User.setAvatar(row.id, {url: stored.url, publicId: stored.publicId});
+
+    /* The old asset is only worth a destroy call once the new one is safely stored. */
+    if (previous.publicId) void destroyFile(previous.publicId);
+
+    const [preferences, avatar] = await Promise.all([User.readPreferences(row.id), User.readAvatar(row.id)]);
+    res.status(201).json({
+        success: true,
+        message: "Picture updated.",
+        profile: profileOf(row, preferences, avatar),
+    });
+};
+
+/** DELETE /api/profile/avatar - clears the row and destroys the asset on Cloudinary. */
+export const deleteAvatar = async (req: AuthedRequest, res: Response) => {
+    const row = await load(req);
+    const previous = await User.setAvatar(row.id, {url: null, publicId: null});
+
+    let destroyed = false;
+    if (previous.publicId) destroyed = await destroyFile(previous.publicId);
+
+    const [preferences, avatar] = await Promise.all([User.readPreferences(row.id), User.readAvatar(row.id)]);
+    res.json({
+        success: true,
+        message: destroyed || !previous.publicId
+            ? "Picture removed."
+            : "Picture removed here; Cloudinary could not be reached.",
+        profile: profileOf(row, preferences, avatar),
+    });
 };

@@ -8,6 +8,7 @@
  */
 
 import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord, TempleStatus} from '../data/templeStatus'
+import {toPermissions} from '../data/coAdminPermissions'
 import type {TempleApiRecord} from './templeApi'
 
 const text = (value: string | null | undefined): string => value ?? ''
@@ -21,6 +22,7 @@ const coAdmin = (person: TempleApiRecord['coAdmins'][number]): CoAdministrator =
     reference: text(person.reference),
     appointedOn: text(person.appointedOn),
     status: person.status,
+    permissions: toPermissions(person.permissions),
 })
 
 /** One API record as the pages expect it: every text field a string, every list present. */
