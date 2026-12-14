@@ -133,7 +133,7 @@ const FooterLinks = () => {
 /**
  * The dead-end panels, in one place: the title, the reason and the line under it for every way a
  * reset link can fail. `request` says whether "Request a new link" makes sense - it does not for a
- * suspended account, where only the temple office can help.
+ * suspended account, where only Quick Solutions (PVT) Ltd. can help.
  */
 type Unusable = 'used' | 'expired' | 'invalid' | 'suspended'
 

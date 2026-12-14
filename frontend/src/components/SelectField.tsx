@@ -35,6 +35,12 @@ export type SelectFieldProps = {
      * as it is in `options`, so a Sinhala list still saves the same English value as before.
      */
     optionLabel?: (value: string) => string
+    /**
+     * `'kit'` draws the label and the helper line with the Add User / Add Temple form classes
+     * (`.field-label`, `.field-hint`, `.field-error`), so the dropdown sits in a form without looking
+     * like a component from another design. Left unset, the register screen's own label style is used.
+     */
+    variant?: 'default' | 'kit'
     /** Translated panel copy. Left unset, the original English strings are used. */
     texts?: {
         /** `{{label}}` is replaced with the field label. */
@@ -96,6 +102,7 @@ export const SelectField = ({
                                 creatable,
                                 optionLabel,
                                 texts,
+                                variant = 'default',
                             }: SelectFieldProps) => {
     const [open, setOpen] = useState(false)
     const [flipUp, setFlipUp] = useState(false)
@@ -223,7 +230,8 @@ export const SelectField = ({
 
     return (
         <div className={full ? 'sm:col-span-2' : undefined}>
-            <label className={`${labelClass} select-field-label`} htmlFor={id}>{label}</label>
+            <label className={`${variant === 'kit' ? 'field-label' : labelClass} select-field-label`}
+                   htmlFor={id}>{label}</label>
             <div className="relative" ref={wrapRef}>
                 <div
                     className={`${boxClass} ${error ? 'border-status-rose shadow-[0_0_0_3px_rgba(173,28,3,.12)]' : ''} ${open ? 'border-sage-700 shadow-[0_0_0_3px_rgba(2,132,199,.16)]' : ''} ${disabled ? 'cursor-not-allowed bg-cream opacity-70' : ''}`}>
@@ -331,9 +339,11 @@ export const SelectField = ({
             </div>
             {error
                 ? <span id={`${id}-error`} role="alert"
-                        className="mt-1.5 block text-[0.72rem] leading-snug text-status-rose">{error}</span>
+                        className={variant === 'kit'
+                            ? 'field-error'
+                            : 'mt-1.5 block text-[0.72rem] leading-snug text-status-rose'}>{error}</span>
                 : hint
-                    ? <p className="mt-1.5 text-[0.73rem] text-muted">{hint}</p>
+                    ? <p className={variant === 'kit' ? 'field-hint' : 'mt-1.5 text-[0.73rem] text-muted'}>{hint}</p>
                     : null}
         </div>
     )

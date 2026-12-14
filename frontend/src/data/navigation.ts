@@ -18,6 +18,7 @@ export type IconKey =
     | 'roles'
     | 'audit'
     | 'platform'
+    | 'clipboardCheck'
 
 export type NavItemDef = {
     label: string
@@ -47,15 +48,22 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
     superAdmin: [
         {label: 'Dashboard', icon: 'home', to: '/super-admin/dashboard'},
         {label: 'Temples', icon: 'temple', to: '/temple', permission: 'registerApproveTemples'},
+        /*
+         * The approval desk for Temple Admin registration requests - waiting, sent back, registered
+         * and removal requests. Named after what it is, not after a status field.
+         */
         {
-            label: 'Registration Status',
-            icon: 'platform',
+            label: 'Temple Registrations',
+            icon: 'clipboardCheck',
             to: '/temple-registration',
             permission: 'manageRegistrationStatus'
         },
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr'},
-        {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots'},
+        /*
+         * No Dana Management row for Quick Solutions (PVT) Ltd.: dana sessions are booked and run by a
+         * temple, and Quick Solutions (PVT) Ltd. has no temple of its own to schedule.
+         */
         {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations'},
@@ -139,7 +147,7 @@ export const SUBNAV_BY_ROLE: Record<RoleKey, Record<string, NavItemDef[]>> = {
 const LABEL_KEYS: Record<string, string> = {
     'Dashboard': 'nav.dashboard',
     'Temples': 'nav.temples',
-    'Registration Status': 'nav.registrationStatus',
+    'Temple Registrations': 'nav.templeRegistrations',
     'User Management': 'nav.userManagement',
     'Family Members': 'nav.familyMembers',
     'Dana Management': 'nav.danaManagement',

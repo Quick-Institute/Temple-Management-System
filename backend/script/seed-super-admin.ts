@@ -16,9 +16,9 @@ import {hashPassword} from "../src/utils/password.js";
  *   SUPER_ADMIN_PASSWORD  no default in code - set it in backend/.env
  */
 const run = async () => {
-    const exists = await pool.query("SELECT to_regclass('registration.users') AS table");
+    const exists = await pool.query("SELECT to_regclass('users') AS table");
     if (!exists.rows[0].table) {
-        console.error("registration.users does not exist yet - run `npm run seed` first (it creates the tables).");
+        console.error("users does not exist yet - run `npm run seed` first (it creates the tables).");
         process.exitCode = 1;
         return;
     }
@@ -26,9 +26,9 @@ const run = async () => {
     /* Older databases only allow the three sign-up roles, so widen the check before inserting. */
     console.log("Allowing the super-admin role ...");
     await pool.query(`
-        ALTER TABLE registration.users
+        ALTER TABLE users
             DROP CONSTRAINT IF EXISTS users_role_check;
-        ALTER TABLE registration.users
+        ALTER TABLE users
             ADD CONSTRAINT users_role_check
                 CHECK (role IN ('temple-admin', 'committee-member', 'family-user', 'super-admin'));
     `);

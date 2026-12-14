@@ -725,3 +725,60 @@ html[data-lang='si'] h2 {
         background: #ffffff !important;
     }
 }
+
+/* ------------------------------------------------------------------
+   Scoped overrides for pages built with the form-page kit
+   (components/temple/FormPageKit.tsx).
+
+   The kit reproduces the Add User screen, whose labels and inputs are the
+   `.form-label` / `.form-input` pair - both scoped to `.temple-portal`. The
+   older temple pages draw their fields with `.field-label` / `.field-input`,
+   so these rules give those the same look *only inside* a `.temple-portal`
+   page. Nothing outside the redesigned screens changes.
+   ------------------------------------------------------------------ */
+.temple-portal .field-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #0c4a6e;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.temple-portal .field-input {
+    width: 100%;
+    padding: 10px 14px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 13.5px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.temple-portal .field-input:focus {
+    outline: none;
+    border-color: #0284c7;
+    box-shadow: 0 0 0 3.5px rgba(2, 132, 199, 0.15);
+}
+
+.temple-portal .field-hint {
+    margin-top: 5px;
+    font-size: 11.5px;
+    color: #64748b;
+}
+
+.temple-portal .field-error {
+    margin-top: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #dc2626;
+}
+
+.temple-portal .field-input.has-error {
+    border-color: #ef4444;
+    background-color: #fff8f8;
+    box-shadow: 0 0 0 3.5px rgba(239, 68, 68, 0.2);
+}

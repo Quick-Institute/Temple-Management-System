@@ -4,6 +4,7 @@ import * as authController from "../controllers/auth.js";
 import * as templesController from "../controllers/temples.js";
 import * as registrationController from "../controllers/registration.js";
 import * as templeRecordsController from "../controllers/templeRecords.js";
+import * as approvalsController from "../controllers/templeAdminApprovals.js";
 import profileRoutes from "./profile.routes.js";
 import {auth} from "../middleware/auth.js";
 
@@ -84,6 +85,16 @@ r.use("/profile", profileRoutes);
 r.get("/temples", readLimit, templesController.list);
 r.get("/temples/:code", readLimit, templesController.one);
 
+/* --------------------- Temple Admin approvals --------------------------- */
+/*
+ * The office's queue for the public registration form: a Temple Admin account is 'pending' until
+ * one of these decisions. Super-Administrator-only, checked in the controller on every handler.
+ */
+r.get("/temple-admin-requests", readLimit, auth, approvalsController.list);
+r.post("/temple-admin-requests/:id/approve", writeLimit, auth, approvalsController.approve);
+r.post("/temple-admin-requests/:id/reject", writeLimit, auth, approvalsController.reject);
+r.post("/temple-admin-requests/:id/reopen", writeLimit, auth, approvalsController.reopen);
+
 /* ------------------------ temple information pages ----------------------- */
 /* The pages under src/pages/temple/ read these: list, my temples, one full record. */
 r.get("/temple-records", readLimit, templeRecordsController.list);
@@ -103,10 +114,17 @@ r.post("/temple-records/:id/cancel-deletion", writeLimit, auth, templeRecordsCon
 r.post("/temple-records/:id/confirm-deletion", writeLimit, auth, templeRecordsController.confirmDeletion);
 r.post("/temple-records/:id/restore", writeLimit, auth, templeRecordsController.restoreDeletion);
 
-/* Co-Administrators appointed by the Temple Admin. */
+/* Co-Administrators appointed by the Temple Admin - writes are his alone (see the controller). */
+r.get("/temple-records/:id/co-admins", readLimit, auth, templeRecordsController.listCoAdmins);
 r.post("/temple-records/:id/co-admins", writeLimit, auth, templeRecordsController.addCoAdmin);
 r.patch("/temple-records/:id/co-admins/:coAdminId", writeLimit, auth, templeRecordsController.updateCoAdmin);
 r.delete("/temple-records/:id/co-admins/:coAdminId", writeLimit, auth, templeRecordsController.removeCoAdmin);
+r.put(
+    "/temple-records/:id/co-admins/:coAdminId/permissions",
+    writeLimit,
+    auth,
+    templeRecordsController.updateCoAdminPermissions
+);
 
 /* --------------------------- registration ----------------------------- */
 r.get("/registration/options", readLimit, registrationController.options);
