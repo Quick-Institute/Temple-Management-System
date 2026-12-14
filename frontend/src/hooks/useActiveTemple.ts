@@ -254,7 +254,16 @@ export const useActiveTemple = (): {
 
     const temples = state.temples.length ? state.temples : seeded
 
+    /*
+     * The account's own temple comes first. A demo Temple Admin can be listed as the owner of
+     * several records, and picking whichever row arrived first used to open the wrong temple - the
+     * Family Registry then queried a temple that has no households and looked empty.
+     */
+    const ownTempleName = (user?.templeName ?? '').trim().toLowerCase()
     const chosen = temples.find((record) => record.id === stored)
+        ?? (ownTempleName
+            ? temples.find((record) => record.name.trim().toLowerCase() === ownTempleName)
+            : undefined)
         ?? temples.find((record) => record.status === 'Active')
         ?? temples[0]
 

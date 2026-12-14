@@ -137,12 +137,12 @@ function SummaryCards() {
 
 function RegistrationWorkflow() {
     return (
-        <Panel title="Temple Registration Workflow" icon="landmark-dome" to="/temples"
+        <Panel title="Temple Registration Workflow" icon="landmark-dome" to="/temple-registration"
                subtitle="Review and manage new temple registration requests.">
             <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {workflow.map(item => (
                     <li key={item.label}>
-                        <Link to={`/temples?status=${item.status}`}
+                        <Link to="/temple-registration"
                               className={`flex min-h-24 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-3 text-center ${tones[item.tone].surface} ${focus}`}>
                             <Glyph name={item.icon} className={`h-7 w-7 ${tones[item.tone].ink}`}/>
                             <span className="text-[13px] leading-5 font-semibold text-[#17273C]">{item.label}</span>
@@ -333,7 +333,8 @@ function RecentRegistrations() {
     const cell = 'px-3 py-2.5 align-middle @max-[29rem]:px-2';
     const compactHidden = '@max-[29rem]:hidden';
     return (
-        <Panel title="Recent Temple Registrations" icon="landmark-dome" to="/temples" className="@container">
+        <Panel title="Recent Temple Registrations" icon="landmark-dome" to="/temple-registration"
+               className="@container">
             <div className="relative overflow-x-auto rounded-lg border border-[#eaf0f3]" tabIndex={0}
                  aria-label="Recent temple registrations table">
                 <table
@@ -364,7 +365,7 @@ function RecentRegistrations() {
                             <td className={`${cell} ${compactHidden}`}>{row.location}</td>
                             <td className={cell}><Badge>{row.status}</Badge></td>
                             <td className={`${cell} text-center`}>
-                                <Link to={`/temples?registration=${row.id}`}
+                                <Link to="/temple-registration"
                                       aria-label={`View registration for ${row.temple}`}
                                       className={`inline-flex rounded p-0.5 hover:bg-[#eef3f5] @max-[29rem]:p-1.5 ${focus}`}><MoreHorizontal
                                     size={16}/></Link>

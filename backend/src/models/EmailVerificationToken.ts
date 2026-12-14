@@ -21,9 +21,9 @@ export const replace = async (
     tokenHash: string,
     expiresAt: Date
 ): Promise<TokenRow> => {
-    await pool.query("DELETE FROM registration.email_verification_tokens WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM email_verification_tokens WHERE user_id = $1", [userId]);
     const {rows} = await pool.query<TokenRow>(
-        `INSERT INTO registration.email_verification_tokens (user_id, token_hash, expires_at)
+        `INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
          VALUES ($1, $2, $3)
          RETURNING id, user_id, token_hash, expires_at, consumed_at, created_at`,
         [userId, tokenHash, expiresAt]
@@ -34,7 +34,7 @@ export const replace = async (
 export const findByHash = async (tokenHash: string): Promise<TokenRow | undefined> => {
     const {rows} = await pool.query<TokenRow>(
         `SELECT id, user_id, token_hash, expires_at, consumed_at, created_at
-         FROM registration.email_verification_tokens
+         FROM email_verification_tokens
          WHERE token_hash = $1`,
         [tokenHash]
     );
@@ -43,11 +43,11 @@ export const findByHash = async (tokenHash: string): Promise<TokenRow | undefine
 
 export const consume = async (id: string) => {
     await pool.query(
-        "UPDATE registration.email_verification_tokens SET consumed_at = now() WHERE id = $1",
+        "UPDATE email_verification_tokens SET consumed_at = now() WHERE id = $1",
         [id]
     );
 };
 
 export const removeForUser = async (userId: string) => {
-    await pool.query("DELETE FROM registration.email_verification_tokens WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM email_verification_tokens WHERE user_id = $1", [userId]);
 };

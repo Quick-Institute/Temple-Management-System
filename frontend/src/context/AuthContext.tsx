@@ -10,6 +10,8 @@ type AuthContextValue = {
     user: DemoUser | null
     /** The JWT for this session - pass it as a Bearer header for protected endpoints. */
     token: string | null
+    /** A Temple Admin signs in before approval; every operation is refused until it comes. */
+    pendingApproval: boolean
     signIn: (credentials: LoginCredentials) => Promise<DemoUser>
     signOut: () => void
     /** Replaces the session user after the Settings page saves a new name or phone number. */
@@ -22,11 +24,13 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
     const [isSigningIn, setIsSigningIn] = useState(false)
     const [user, setUser] = useState<DemoUser | null>(() => authService.current())
     const [token, setToken] = useState<string | null>(() => authService.token())
+    const [pendingApproval, setPendingApproval] = useState(() => authService.pendingApproval())
 
     const value = useMemo<AuthContextValue>(() => ({
         isSigningIn,
         user,
         token,
+        pendingApproval,
         signIn: async (credentials) => {
             setIsSigningIn(true)
             try {
@@ -34,6 +38,7 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
                 const signedIn = await authService.login(credentials)
                 setUser(signedIn)
                 setToken(authService.token())
+                setPendingApproval(authService.pendingApproval())
                 return signedIn
             } finally {
                 setIsSigningIn(false)
@@ -48,8 +53,9 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
             clearDraft()
             setUser(null)
             setToken(null)
+            setPendingApproval(false)
         },
-    }), [isSigningIn, user, token])
+    }), [isSigningIn, user, token, pendingApproval])
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
