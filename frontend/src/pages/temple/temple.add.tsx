@@ -1,7 +1,7 @@
 import {type FormEvent, type ReactNode, useEffect, useMemo, useState} from 'react'
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
 import {CircleAlert, CircleCheck, Plus, Trash2, UserPlus} from 'lucide-react'
-import {AppShell} from '../../layouts/AppShell'
+import {AppShell} from '../../layouts/AppShell.tsx'
 import {
     AuditFootnote,
     FormActions,
@@ -12,9 +12,9 @@ import {
     type RailStep,
     StepRail,
     type Tone,
-} from '../../components/temple/FormPageKit'
-import TempleFooterWave from '../../components/TempleFooterWave'
-import {SelectField} from '../../components/SelectField'
+} from '../../components/temple/FormPageKit.tsx'
+import TempleFooterWave from '../../components/TempleFooterWave.tsx'
+import {SelectField} from '../../components/SelectField.tsx'
 import {
     CO_ADMIN_ROLES,
     DANA_SESSION_SUGGESTIONS,
@@ -23,20 +23,20 @@ import {
     provinceForDistrict,
     PROVINCES,
     TEMPLE_TYPES,
-} from '../../data/templeOptions'
-import type {CapacityField, CoAdministrator, TempleRecord} from '../../data/templeStatus'
-import {coAdminRoleShort} from '../../data/templeStatus'
-import {DISTRICTS} from '../../data/temples'
-import {adminRoutes} from '../../routes/adminRoutes'
-import {useAuth} from '../../context/AuthContext'
+} from '../../data/templeOptions.ts'
+import type {CapacityField, CoAdministrator, TempleRecord} from '../../data/templeStatus.ts'
+import {coAdminRoleShort} from '../../data/templeStatus.ts'
+import {DISTRICTS} from '../../data/temples.ts'
+import {adminRoutes} from '../../routes/adminRoutes.ts'
+import {useAuth} from '../../context/AuthContext.tsx'
 import {useTranslation} from 'react-i18next'
-import {refreshMyTemples} from '../../hooks/useActiveTemple'
-import {usePermissions} from '../../hooks/usePermissions'
-import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess'
-import {isAllowed} from '../../data/permissions'
-import {ApiRequestError} from '../../services/authApi'
-import {templeApi, type TempleWritePayload} from '../../services/templeApi'
-import {toTempleRecord} from '../../services/templeRecord'
+import {refreshMyTemples} from '../../hooks/useActiveTemple.ts'
+import {usePermissions} from '../../hooks/usePermissions.ts'
+import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess.ts'
+import {isAllowed} from '../../data/permissions.ts'
+import {ApiRequestError} from '../../services/authApi.ts'
+import {templeApi, type TempleWritePayload} from '../../services/templeApi.ts'
+import {toTempleRecord} from '../../services/templeRecord.ts'
 
 /* --------------------------------- form ------------------------------------ */
 
@@ -666,7 +666,7 @@ export const AddTemplePage = () => {
                                        placeholder={t('temple.form.phName')}/>
                             </Field>
                             {/* Open list: temples use many types, so anything can be typed. */}
-                            <SelectField id="type" label={t('temple.form.fType')} creatable searchable
+                            <SelectField variant="kit" id="type" label={t('temple.form.fType')} creatable searchable
                                          icon={<MaterialGlyph name="category"/>}
                                          placeholder={t('temple.form.phType')}
                                          optionLabel={(value) => opt('type', value)} texts={selectTexts}
@@ -733,7 +733,7 @@ export const AddTemplePage = () => {
                                        value={form.postalCode}
                                        onChange={(event) => set('postalCode', event.target.value)} placeholder="11500"/>
                             </Field>
-                            <SelectField id="district" label={t('temple.form.fDistrict')} searchable
+                            <SelectField variant="kit" id="district" label={t('temple.form.fDistrict')} searchable
                                          icon={<MaterialGlyph name="map"/>}
                                          placeholder={t('temple.form.phDistrict')} options={DISTRICTS_EN}
                                          optionLabel={districtLabel} texts={selectTexts}
@@ -741,7 +741,7 @@ export const AddTemplePage = () => {
                                          error={errors.district}/>
                             {/* Filled in from the district; still changeable. */}
                             <div className="min-w-0">
-                                <SelectField id="province" label={t('temple.form.fProvince')}
+                                <SelectField variant="kit" id="province" label={t('temple.form.fProvince')}
                                              icon={<MaterialGlyph name="map"/>}
                                              placeholder={t('temple.form.phProvince')} options={PROVINCES}
                                              optionLabel={(value) => opt('province', value)} texts={selectTexts}
@@ -837,7 +837,7 @@ export const AddTemplePage = () => {
                                                        placeholder="+94 77 000 0000"
                                                        onChange={(event) => setCoAdmin(admin.id, {phone: event.target.value})}/>
                                             </Field>
-                                            <SelectField id={`${admin.id}-status`}
+                                            <SelectField variant="kit" id={`${admin.id}-status`}
                                                          label={t('temple.form.fAppStatus')}
                                                          icon={<MaterialGlyph name="verified_user"/>}
                                                          placeholder={t('temple.form.phStatus')}
@@ -860,7 +860,8 @@ export const AddTemplePage = () => {
                                     phones; the hint sits under the row so the two controls stay aligned. */}
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                                     <div className="min-w-0 sm:max-w-sm sm:flex-1">
-                                        <SelectField id="appoint-role" label={t('temple.form.fDesignation')}
+                                        <SelectField variant="kit" id="appoint-role"
+                                                     label={t('temple.form.fDesignation')}
                                                      icon={<MaterialGlyph name="person_add"/>} creatable searchable
                                                      placeholder={t('temple.form.phDesignation')}
                                                      optionLabel={(value) => opt('role', value)} texts={selectTexts}
@@ -868,8 +869,10 @@ export const AddTemplePage = () => {
                                                      value={appointRole}
                                                      onChange={setAppointRole}/>
                                     </div>
+                                    {/* Same height as the select beside it (h-12, 42px on large screens), so the
+                                        two controls sit on one line instead of the button standing taller. */}
                                     <button type="button"
-                                            className="w-full flex-none rounded-xl border-[1.5px] border-sky-300 bg-white px-4 py-3 text-[13px] font-bold text-[#0369A1] shadow-2xs transition hover:bg-sky-50 sm:w-auto"
+                                            className="w-full flex-none h-12 lg:h-10.5 inline-flex items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-sky-300 bg-white px-4 text-[13px] font-bold text-sage-700 shadow-2xs transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                                             disabled={!appointRole.trim()}
                                             onClick={() => {
                                                 addCoAdmin(appointRole.trim())
@@ -1009,9 +1012,9 @@ export const AddTemplePage = () => {
                                      title={t('temple.form.secMedia')} seal={t('temple.form.optional')}
                                      columns={1}>
                             <label htmlFor="photo"
-                                   className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-sky-200 bg-sky-50/40 px-4 py-7 text-center transition hover:border-[#0284C7] hover:bg-sky-50">
+                                   className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-sky-200 bg-sky-50/40 px-4 py-7 text-center transition hover:border-sage-600 hover:bg-sky-50">
                                 <span
-                                    className="material-symbols-outlined text-[26px] text-[#0284C7]">add_photo_alternate</span>
+                                    className="material-symbols-outlined text-[26px] text-sage-600">add_photo_alternate</span>
                                 <span className="text-[13px] font-bold text-[#0F172A]">
                                     {photo ?? t('temple.form.photoChoose')}
                                 </span>
@@ -1026,12 +1029,12 @@ export const AddTemplePage = () => {
                                      title={t('temple.form.completeness')} seal={`${filled}%`} columns={1}>
                             <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                                 <div className="flex items-baseline justify-between">
-                                    <span className="font-serif text-[1.4rem] font-bold text-[#0C4A6E]">{filled}%</span>
+                                    <span className="font-serif text-[1.4rem] font-bold text-sage-900">{filled}%</span>
                                     <span className="text-[11.5px] text-[#64748B]">{t('temple.form.filled')}</span>
                                 </div>
                                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
                                     <div
-                                        className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] via-[#059669] to-[#0C4A6E] transition-all duration-500"
+                                        className="h-full rounded-full bg-linear-to-r from-[#38BDF8] via-[#059669] to-[#0C4A6E] transition-all duration-500"
                                         style={{width: `${filled}%`}}/>
                                 </div>
                                 <ul className="m-0 mt-3 grid list-none gap-1.5 p-0 text-[12px] sm:grid-cols-2">
@@ -1049,7 +1052,7 @@ export const AddTemplePage = () => {
                             </div>
 
                             <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-4">
-                                <p className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-[#0369A1] uppercase">
+                                <p className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-sage-700 uppercase">
                                     <span className="material-symbols-outlined text-[16px]">description</span>
                                     {t('temple.form.howApproval')}
                                 </p>
@@ -1057,7 +1060,7 @@ export const AddTemplePage = () => {
                                     {['temple.form.approval1', 'temple.form.approval2', 'temple.form.approval3'].map((key, index) => (
                                         <li key={key} className="flex gap-2">
                                             <span
-                                                className="material-symbols-outlined mt-0.5 text-[15px] text-[#0284C7]">
+                                                className="material-symbols-outlined mt-0.5 text-[15px] text-sage-600">
                                                 {['verified_user', 'groups', 'account_balance'][index]}
                                             </span>
                                             {t(key)}
@@ -1076,7 +1079,7 @@ export const AddTemplePage = () => {
                                 </Link>
                             }>
                             <button type="submit"
-                                    className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-[#0284C7] hover:bg-[#0369A1] text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-wait disabled:opacity-70"
+                                    className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-sage-600 hover:bg-sage-700 text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-wait disabled:opacity-70"
                                     disabled={saving} aria-busy={saving}>
                                 <span className="material-symbols-outlined text-[18px]">
                                     {saving ? 'progress_activity' : 'how_to_reg'}

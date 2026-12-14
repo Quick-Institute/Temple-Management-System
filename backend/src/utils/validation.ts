@@ -1,4 +1,5 @@
 import {validatePassword} from "./password.js";
+import {normalisePhone, PHONE_MESSAGE} from "./phone.js";
 import {
     ADMIN_DESIGNATIONS,
     canonicalDistrict,
@@ -147,9 +148,10 @@ export function validateRegistration(body: RegistrationInput): ValidationResult 
     else if (!isValidEmail(email))
         errors.email = "Enter a valid email address.";
 
+    /* Ten digits, stored as typed-in-the-canonical way - see utils/phone.ts. */
+    const phoneNormalised = normalisePhone(phone);
     if (!phone) errors.phone = "Phone number is required.";
-    else if (phone.length > 30)
-        errors.phone = "Phone number must be 30 characters or fewer.";
+    else if (!phoneNormalised) errors.phone = PHONE_MESSAGE;
 
     const passwordErrors = validatePassword(password);
     if (passwordErrors.length > 0) errors.password = passwordErrors.join(" ");
@@ -261,7 +263,7 @@ export function validateRegistration(body: RegistrationInput): ValidationResult 
             firstName,
             lastName,
             email,
-            phone,
+            phone: phoneNormalised as string,
             designation: designation || null,
             designationOther:
                 designation === OTHER ? designationOther : null,

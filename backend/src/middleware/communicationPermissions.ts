@@ -1,6 +1,6 @@
-
-import type { AuthedRequest } from "./auth.js";
+import type {AuthedRequest} from "./auth.js";
 import pool from "../config/database.js";
+import ApiError from "../utils/errors.js";
 
 export type CommunicationRole =
     | "superAdmin"
@@ -49,9 +49,9 @@ export const resolveCommunicationPermissions = async (
     }
 
     // Retrieve the authenticated user's registration details.
-    const { rows } = await pool.query<RegistrationUser>(
+    const {rows} = await pool.query<RegistrationUser>(
         `SELECT id, role, designation, temple_id
-         FROM registration.users
+         FROM users
          WHERE id = $1
            AND LOWER(email) = LOWER($2)
            AND status = 'active'
@@ -133,7 +133,7 @@ export const resolveCommunicationPermissions = async (
     if (
         registrationUser.role === "committee-member" &&
         registrationUser.designation?.trim().toLowerCase() ===
-            "authorized religious representative"
+        "authorized religious representative"
     ) {
         return {
             role: "religiousRepresentative",
@@ -166,7 +166,6 @@ export const resolveCommunicationPermissions = async (
         templeId,
     };
 };
-import ApiError from "../utils/errors.js";
 
 export const requireAnnouncementView = (
     permissions: CommunicationPermissionResult
@@ -175,7 +174,7 @@ export const requireAnnouncementView = (
         throw new ApiError(
             403,
             "You do not have permission to view announcements.",
-            { code: "ANNOUNCEMENT_VIEW_DENIED" }
+            {code: "ANNOUNCEMENT_VIEW_DENIED"}
         );
     }
 };
@@ -191,7 +190,7 @@ export const requireAnnouncementManage = (
         throw new ApiError(
             403,
             "You do not have permission to manage announcements.",
-            { code: "ANNOUNCEMENT_MANAGE_DENIED" }
+            {code: "ANNOUNCEMENT_MANAGE_DENIED"}
         );
     }
 };

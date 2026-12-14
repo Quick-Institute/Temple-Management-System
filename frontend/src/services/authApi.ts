@@ -61,6 +61,8 @@ export type RegisterResult = {
 export type LoginResult = {
     success: true
     message: string
+    /** True for a Temple Admin whose registration the temple office has not approved yet. */
+    pendingApproval?: boolean
     user: ApiUser
     token: string
 }

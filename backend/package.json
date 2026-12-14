@@ -17,7 +17,9 @@
     "seed:demo": "tsx script/seed-demo-users.ts",
     "seed:requests": "tsx script/seed-temple-admin-requests.ts",
     "reset": "tsx script/reset.ts",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test test/*.test.mjs",
+    "migrate:unified": "tsx script/migrate-unified-schema.ts",
+    "fix:phones": "tsx script/normalise-phones.ts"
   },
   "keywords": [],
   "author": "",

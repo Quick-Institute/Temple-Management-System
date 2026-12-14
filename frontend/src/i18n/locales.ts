@@ -295,6 +295,14 @@ export const en: Record<string, string> = {
     'banner.skippedTitle': 'You skipped a few details.',
     'banner.action': 'Complete now',
 
+    /* ---------------- waiting for approval (Temple Admin before the office approves) ---------------- */
+    'pendingApproval.title': 'Your account is waiting for approval.',
+    'pendingApproval.body':
+        'You can sign in and see your account, but the rest of the system stays closed until the temple office approves your registration. Nothing is needed from you.',
+
+    'pendingApproval.whatNow': 'The temple office reviews the registration. The account opens the moment it is approved - sign in again then and the rest of the system is available.',
+    'pendingApproval.viewAccount': 'View my account',
+    'pendingApproval.signOut': 'Sign out',
     /* ---------------- Dana management (Temple Admin) ---------------- */
     'danaAdmin.eyebrow': 'Temple Admin',
     'danaAdmin.title': 'Dana Management',
@@ -456,6 +464,8 @@ export const en: Record<string, string> = {
     'auth.errFirstNameRequired': 'Enter your first name.',
     'auth.errLastNameRequired': 'Enter your last name.',
     'auth.errPhoneRequired': 'Enter your phone number.',
+    'auth.errPhoneFormat': 'Phone number must be 10 digits starting with 0 (for example 0771234567).',
+    'auth.errPhoneTaken': 'This phone number is already registered to another account.',
     'auth.errDesignationRequired': 'Select your designation.',
     'auth.errEmailInvalidShort': 'Enter a valid email address.',
     'auth.errPostalRequired': 'Enter your postal code.',
@@ -1244,7 +1254,7 @@ export const en: Record<string, string> = {
     'families.transferModal.customTempleName': 'Custom Temple Name',
     'families.transferModal.customTemplePlaceholder': 'e.g. Paramitha Bodhi Viharaya',
     'families.transferModal.templesInDistrict': '{{count}} registered temple(s) found in {{district}}',
-    'families.transferModal.noTemplesInDistrict': 'No registered temples found in {{district}} — enter custom details below',
+    'families.transferModal.noTemplesInDistrict': 'No registered temples found in {{district}} - enter custom details below',
     'families.transferModal.loadingTemples': 'Loading registered temples...',
     'families.transferModal.regCodeLabel': 'Temple Registration / Sasanarakshaka Code',
     'families.transferModal.regCodePlaceholder': 'e.g. TPL-2026-9999',
@@ -2366,6 +2376,14 @@ export const si: Record<string, string> = {
     'banner.skippedTitle': 'ඔබ විස්තර කිහිපයක් මඟ හැරියා.',
     'banner.action': 'දැන් සම්පූර්ණ කරන්න',
 
+    /* ---------------- අනුමැතිය සඳහා රැඳී සිටීම ---------------- */
+    'pendingApproval.title': 'ඔබේ ගිණුම අනුමැතිය සඳහා රැඳී සිටී.',
+    'pendingApproval.body':
+        'ඔබට පිළිබඳින්න හා ගිණුම බැලීමට හැකිය, නමුත් පන්සල් කාර්යාලය ඔබේ ලියාපදිංචිය අනුමත කරන තෙක් සෙසු පද්ධතිය වසා තබයි. ඔබට කිසිවක් කළ යුතු නැත.',
+
+    'pendingApproval.whatNow': 'පන්සල් කාර්යාලය ලියාපදිංචිය සමාලෝචනය කරයි. අනුමැතිය ලැබුණු වහාම ගිණුම විවෘත වේ - එවිට නැවත පිළිබඳින්න.',
+    'pendingApproval.viewAccount': 'මගේ ගිණුම බලන්න',
+    'pendingApproval.signOut': 'ඉවත් වන්න',
     /* ---------------- දාන කළමනාකරණය (පන්සල් පරිපාලක) ---------------- */
     'danaAdmin.eyebrow': 'පන්සල් පරිපාලක',
     'danaAdmin.title': 'දාන කළමනාකරණය',
@@ -2527,6 +2545,8 @@ export const si: Record<string, string> = {
     'auth.errFirstNameRequired': 'ඔබේ මුල් නම ඇතුළත් කරන්න.',
     'auth.errLastNameRequired': 'ඔබේ වාසගම ඇතුළත් කරන්න.',
     'auth.errPhoneRequired': 'ඔබේ දුරකථන අංකය ඇතුළත් කරන්න.',
+    'auth.errPhoneFormat': 'දුරකථන අංකය 0 න් ආරම්භ වන ඉලක්කම් 10ක් විය යුතුය (උදා: 0771234567).',
+    'auth.errPhoneTaken': 'මෙම දුරකථන අංකය දැනටමත් වෙනත් ගිණුමකට ලියාපදිංචි කර ඇත.',
     'auth.errDesignationRequired': 'ඔබේ තනතුර තෝරන්න.',
     'auth.errEmailInvalidShort': 'වලංගු ඊමේල් ලිපිනයක් ඇතුළත් කරන්න.',
     'auth.errPostalRequired': 'ඔබේ තැපැල් කේතය ඇතුළත් කරන්න.',
@@ -3315,7 +3335,7 @@ export const si: Record<string, string> = {
     'families.transferModal.customTempleName': 'විහාරස්ථානයේ නම',
     'families.transferModal.customTemplePlaceholder': 'උදා: පාරමිතා බෝධි විහාරය',
     'families.transferModal.templesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන {{count}}ක් හමුවිය',
-    'families.transferModal.noTemplesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන හමු නොවීය — පහතින් විස්තර ඇතුළත් කරන්න',
+    'families.transferModal.noTemplesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන හමු නොවීය - පහතින් විස්තර ඇතුළත් කරන්න',
     'families.transferModal.loadingTemples': 'ලියාපදිංචි විහාරස්ථාන පූරණය වෙමින්...',
     'families.transferModal.regCodeLabel': 'විහාර ලියාපදිංචි / ශාසනාරක්ෂක කේතය',
     'families.transferModal.regCodePlaceholder': 'උදා: TPL-2026-9999',

@@ -22,6 +22,8 @@ export type LoginCredentials = {
 
 const USER_KEY = 'tms.session.user'
 const TOKEN_KEY = 'tms.session.token'
+/* '1' while a Temple Admin's registration is still waiting for the temple office. */
+const PENDING_KEY = 'tms.session.pendingApproval'
 
 /** The API's four roles onto the six the screens were designed around. */
 const ROLE_BY_API: Record<ApiUser['role'], DemoRole> = {
@@ -107,7 +109,7 @@ export const authService = {
      * sign-in screen can offer the right next step.
      */
     login: async ({identifier, password, remember}: LoginCredentials): Promise<DemoUser> => {
-        const {user, token} = await authApi.login(identifier.trim(), password)
+        const {user, token, pendingApproval} = await authApi.login(identifier.trim(), password)
         const session = toSessionUser(user)
 
         const [local, sessionStore] = stores()
@@ -116,8 +118,11 @@ export const authService = {
         try {
             target.setItem(USER_KEY, JSON.stringify(session))
             target.setItem(TOKEN_KEY, token)
+            if (pendingApproval) target.setItem(PENDING_KEY, '1')
+            else target.removeItem(PENDING_KEY)
             other.removeItem(USER_KEY)
             other.removeItem(TOKEN_KEY)
+            other.removeItem(PENDING_KEY)
         } catch {
             /* private mode - the session still works for this tab */
         }
@@ -159,11 +164,27 @@ export const authService = {
         return null
     },
 
+    /**
+     * True while the signed-in Temple Admin is still waiting for the temple office to approve the
+     * registration. Every operation is refused by the API until then; the shell says so in a banner.
+     */
+    pendingApproval: (): boolean => {
+        try {
+            for (const store of stores()) {
+                if (store.getItem(PENDING_KEY)) return true
+            }
+        } catch {
+            /* private mode */
+        }
+        return false
+    },
+
     signOut: () => {
         try {
             for (const store of stores()) {
                 store.removeItem(USER_KEY)
                 store.removeItem(TOKEN_KEY)
+                store.removeItem(PENDING_KEY)
             }
         } catch {
             /* nothing to clear */

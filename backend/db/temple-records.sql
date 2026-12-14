@@ -144,7 +144,11 @@ CREATE TABLE IF NOT EXISTS public."temple_co_admins"
 ALTER TABLE public."temple_co_admins"
     ADD COLUMN IF NOT EXISTS "permissions" JSONB NOT NULL DEFAULT '{}'::jsonb;
 
-CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_email_key" ON public."temple_co_admins" (LOWER("email"));
+/* Unique per temple, not across the whole system: one person can serve on more than one
+   temple's committee, and with a single temples table those rows are no longer distinct. */
+DROP INDEX IF EXISTS "temple_co_admins_email_key";
+CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_temple_email_key"
+    ON public."temple_co_admins" ("templeId", LOWER("email"));
 CREATE INDEX IF NOT EXISTS "temple_co_admins_temple_idx" ON public."temple_co_admins" ("templeId", "position");
 
 /* Dayaka Sabha committee members, as listed on the details page. */

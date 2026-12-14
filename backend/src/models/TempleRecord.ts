@@ -56,6 +56,7 @@ export type TempleRow = {
     bankAccountName: string | null;
     bankAccountNumber: string | null;
     submittedOn: Date | null;
+    createdAt: Date | null;
     approvedOn: Date | null;
     deletionRequestedOn: Date | null;
     /** The day the Super Administrator confirmed the deletion. */
@@ -211,7 +212,7 @@ export type TempleSummary = {
 };
 
 /**
- * Whether `registration.users` exists. The temple register (db/schema.sql) and the registration
+ * Whether `users` exists. The temple register (db/schema.sql) and the registration
  * schema (script/schema.sql) are created separately, so a deployment can have one without the other.
  * The applicant columns are only selected when the table is there; otherwise they are nulls and the
  * list keeps working. Asked once per process.
@@ -219,7 +220,7 @@ export type TempleSummary = {
 let registrationUsers: Promise<boolean> | null = null;
 const hasRegistrationUsers = (): Promise<boolean> => {
     registrationUsers ??= pool
-        .query<{ present: boolean }>("SELECT to_regclass('registration.users') IS NOT NULL AS present")
+        .query<{ present: boolean }>("SELECT to_regclass('users') IS NOT NULL AS present")
         .then((result) => Boolean(result.rows[0]?.present))
         .catch(() => false);
     return registrationUsers;
@@ -252,7 +253,7 @@ const COLUMNS = `
     t."dsDivision", t."district", t."province", t."postalCode", t."phone", t."phoneAlt",
     t."email", t."website", t."landExtent", t."facilities", t."danaSessions",
     t."bankName", t."bankBranch", t."bankAccountName", t."bankAccountNumber",
-    t."submittedOn", t."approvedOn", t."deletionRequestedOn", t."deletionScheduledOn",
+    t."submittedOn", t."createdAt", t."approvedOn", t."deletionRequestedOn", t."deletionScheduledOn",
     t."deleteAfter", t."reviewNote"
 `;
 
@@ -298,7 +299,7 @@ export const publicRecord = (
     })),
     committee: children.committee,
     documents: children.documents,
-    submittedOn: ISO_DATE(row.submittedOn) ?? "",
+    submittedOn: ISO_DATE(row.submittedOn ?? row.createdAt) ?? "",
     approvedOn: ISO_DATE(row.approvedOn),
     deletionRequestedOn: ISO_DATE(row.deletionRequestedOn),
     deletionScheduledOn: ISO_DATE(row.deletionScheduledOn),
@@ -405,7 +406,7 @@ export const list = async (
                       u."phone"                                              AS "phone",
                       u."designation"                                        AS "designation"
                FROM public."temple_owners" o
-                        LEFT JOIN registration.users u ON LOWER(u."email") = LOWER(o."email")
+                        LEFT JOIN users u ON LOWER(u."email") = LOWER(o."email")
                WHERE o."templeId" = t."id"
                ORDER BY o."email"
                LIMIT 1
@@ -420,7 +421,9 @@ export const list = async (
                 t."status",
                 t."village",
                 t."district",
-                t."submittedOn",
+             /* A record saved through the form carries its own date; a temple that came in
+                through the register only has the day it was created, which is the same thing. */
+                COALESCE(t."submittedOn", t."createdAt"::date) AS "submittedOn",
                 t."approvedOn",
                 t."reviewNote",
                 t."deletionRequestedOn",
@@ -530,7 +533,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
     try {
         await client.query("BEGIN");
 
-        await client.query(
+        const templeRow = await client.query(
             `INSERT INTO public."temples" ("id", "code", "registrationId", "name", "type", "status", "established",
                                            "chiefIncumbent", "description", "address", "village", "gnDivision",
                                            "dsDivision",
@@ -540,10 +543,13 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
                                            "bankAccountName", "bankAccountNumber", "submittedOn", "approvedOn",
                                            "deletionRequestedOn", "reviewNote", "updatedAt")
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                     $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31,
-                     CURRENT_TIMESTAMP) ON CONFLICT ("id") DO
-            UPDATE SET "code" = EXCLUDED."code",
-                "registrationId" = EXCLUDED."registrationId",
+                     $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, CURRENT_TIMESTAMP)
+                 /*
+                  * One temple, one row. The code is the identity, so a record for a temple the register
+                  * already knows updates that row instead of inserting a second one.
+                  */
+                 ON CONFLICT ("code") DO
+            UPDATE SET "registrationId" = EXCLUDED."registrationId",
                 "name" = EXCLUDED."name",
                 "type" = EXCLUDED."type",
                 "status" = EXCLUDED."status",
@@ -572,7 +578,8 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
                 "approvedOn" = EXCLUDED."approvedOn",
                 "deletionRequestedOn" = EXCLUDED."deletionRequestedOn",
                 "reviewNote" = EXCLUDED."reviewNote",
-                "updatedAt" = CURRENT_TIMESTAMP`,
+                "updatedAt" = CURRENT_TIMESTAMP
+                RETURNING "id"`,
             [
                 record.id,
                 record.registrationId ?? `PENDING-${record.id}`,
@@ -608,28 +615,34 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
             ]
         );
 
+        /*
+         * The register may already hold this temple (the seeded temples carry the same codes), in which
+         * case the row that exists wins and its id is the one the children hang off.
+         */
+        const templeId: string = templeRow.rows[0]?.id ?? record.id;
+
         /* Children are replaced, not merged: the record is the source of truth. */
         await client.query(`DELETE
                             FROM public."temple_capacity"
-                            WHERE "templeId" = $1`, [record.id]);
+                            WHERE "templeId" = $1`, [templeId]);
         await client.query(`DELETE
                             FROM public."temple_co_admins"
-                            WHERE "templeId" = $1`, [record.id]);
+                            WHERE "templeId" = $1`, [templeId]);
         await client.query(`DELETE
                             FROM public."temple_committee"
-                            WHERE "templeId" = $1`, [record.id]);
+                            WHERE "templeId" = $1`, [templeId]);
         await client.query(`DELETE
                             FROM public."temple_documents"
-                            WHERE "templeId" = $1`, [record.id]);
+                            WHERE "templeId" = $1`, [templeId]);
         await client.query(`DELETE
                             FROM public."temple_owners"
-                            WHERE "templeId" = $1`, [record.id]);
+                            WHERE "templeId" = $1`, [templeId]);
 
         for (const [position, row] of record.capacity.entries()) {
             await client.query(
                 `INSERT INTO public."temple_capacity" ("id", "templeId", "label", "seats", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
-                [`${record.id}-cap-${position + 1}`, record.id, row.label, row.seats, position]
+                [`${templeId}-cap-${position + 1}`, templeId, row.label, row.seats, position]
             );
         }
 
@@ -639,8 +652,8 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
                  ("id", "templeId", "role", "name", "email", "phone", "reference", "appointedOn", "status", "position")
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
                 [
-                    `${record.id}-co-${position + 1}`,
-                    record.id,
+                    `${templeId}-co-${position + 1}`,
+                    templeId,
                     row.role,
                     row.name,
                     row.email,
@@ -657,7 +670,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
             await client.query(
                 `INSERT INTO public."temple_committee" ("templeId", "role", "name", "phone", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
-                [record.id, row.role, row.name, row.phone, position]
+                [templeId, row.role, row.name, row.phone, position]
             );
         }
 
@@ -665,7 +678,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
             await client.query(
                 `INSERT INTO public."temple_documents" ("templeId", "name", "kind", "updated", "position")
                  VALUES ($1, $2, $3, $4, $5)`,
-                [record.id, row.name, row.kind, row.updated, position]
+                [templeId, row.name, row.kind, row.updated, position]
             );
         }
 
@@ -673,7 +686,7 @@ export const upsert = async (record: TempleSeed): Promise<void> => {
             await client.query(
                 `INSERT INTO public."temple_owners" ("templeId", "email")
                  VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-                [record.id, email]
+                [templeId, email]
             );
         }
 

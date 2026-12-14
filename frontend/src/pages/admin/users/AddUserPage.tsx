@@ -1,8 +1,8 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import Sidebar from '../../../components/Sidebar';
-import DashboardHeader from '../../../components/temple-admin/DashboardHeader';
+import Sidebar from '../../../components/Sidebar.tsx';
+import DashboardHeader from '../../../components/temple-admin/DashboardHeader.tsx';
 import TempleFooterWave from '../../../components/TempleFooterWave.tsx';
 import {
     isHookTempleMismatched,
@@ -10,16 +10,16 @@ import {
     type ScopedTempleInfo,
     usersApi,
 } from '../../../services/api.ts';
-import {useAuth} from '../../../context/AuthContext';
-import {useActiveTemple} from '../../../hooks/useActiveTemple';
+import {useAuth} from '../../../context/AuthContext.tsx';
+import {useActiveTemple} from '../../../hooks/useActiveTemple.ts';
 import {
     formatSriLankanNic,
     formatSriLankanPhone,
     getNicValidation,
     isValidSriLankanPhone,
-} from '../../../utils/sriLankanValidation';
-import {secureRandomString} from '../../../utils/cryptoRandom';
-import {saveSessionUser} from '../../../utils/sessionCache';
+} from '../../../utils/sriLankanValidation.ts';
+import {secureRandomString} from '../../../utils/cryptoRandom.ts';
+import {saveSessionUser} from '../../../utils/sessionCache.ts';
 
 export default function AddUserPage() {
     const navigate = useNavigate();
@@ -309,6 +309,15 @@ export default function AddUserPage() {
             }, 1200);
         } catch (err: unknown) {
             console.error('Failed to create user:', err);
+            /*
+             * A 409 carries per-field messages - a phone number that already belongs to an account comes
+             * back as errors.phone. It belongs beside the input, not only in the page banner.
+             */
+            const fieldMessages = (err as { errors?: Record<string, string> }).errors;
+            if (fieldMessages?.phone) {
+                setFieldErrors((prev) => ({...prev, phoneNumber: fieldMessages.phone}));
+                scrollToSection('sec-personal');
+            }
             const msg = err instanceof Error ? err.message : t('users.addPage.createError');
             setErrorMessage(msg);
         }
@@ -398,7 +407,7 @@ export default function AddUserPage() {
                     {/* TOP SACRED PANORAMIC IMAGE HERO BANNER                   */}
                     {/* ======================================================== */}
                     <section
-                        className="relative overflow-hidden rounded-2xl border border-[#BAE6FD] shadow-[0_4px_20px_rgba(2,132,199,0.08)] bg-gradient-to-r from-[#D0E8F9] via-[#E4F2FD] to-[#D5EDFD] min-h-[160px] sm:min-h-[185px] flex items-center justify-between px-5 sm:px-8 lg:px-9 py-5 sm:py-6 select-text animate-fade-up">
+                        className="relative overflow-hidden rounded-2xl border border-[#BAE6FD] shadow-[0_4px_20px_rgba(2,132,199,0.08)] bg-linear-to-r from-[#D0E8F9] via-[#E4F2FD] to-[#D5EDFD] min-h-40 sm:min-h-46.25 flex items-center justify-between px-5 sm:px-8 lg:px-9 py-5 sm:py-6 select-text animate-fade-up">
                         {/* Stupa Panoramic Image on right seamlessly fading into sky blue */}
                         <div
                             className="absolute right-0 top-0 bottom-0 w-[48%] pointer-events-none select-none overflow-hidden">
@@ -424,7 +433,7 @@ export default function AddUserPage() {
                                     <span>{t('users.addPage.back')}</span>
                                 </Link>
                                 <span
-                                    className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-[#0369A1] border border-sky-300/60 shadow-2xs">
+                                    className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#BAE6FD]/70 text-sage-700 border border-sky-300/60 shadow-2xs">
                   {t('common.templeAdmin')}
                 </span>
                                 <span
@@ -436,14 +445,14 @@ export default function AddUserPage() {
                             <span className="text-[12px] sm:text-[13px] font-medium text-sky-800 leading-none mb-1">
                 {t('users.addPage.heroLead')}
               </span>
-                            <h1 className="font-serif text-[22px] sm:text-[27px] font-bold text-[#0C4A6E] tracking-tight leading-tight">
+                            <h1 className="font-serif text-[22px] sm:text-[27px] font-bold text-sage-900 tracking-tight leading-tight">
                                 {temple?.name || t('temple.defaultName', 'Temple')}!
                             </h1>
                             <div className="flex items-center gap-2 mt-1.5 mb-2 flex-wrap">
                                 <div
-                                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0C4A6E]">
+                                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-sage-900">
                                     <span
-                                        className="material-symbols-outlined text-[15px] text-[#0284C7]">location_on</span>
+                                        className="material-symbols-outlined text-[15px] text-sage-600">location_on</span>
                                     <span>{temple?.address || 'Sri Lanka'}</span>
                                 </div>
                             </div>
@@ -454,7 +463,7 @@ export default function AddUserPage() {
 
                         {/* Center Sacred Verse */}
                         <div
-                            className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-[260px] mx-auto flex-shrink-0 select-text">
+                            className="relative z-10 hidden sm:flex flex-col items-center justify-center text-center px-4 max-w-65 mx-auto shrink-0 select-text">
                             <img
                                 src="/banner_lotus.svg"
                                 alt=""
@@ -473,7 +482,7 @@ export default function AddUserPage() {
                         </div>
 
                         {/* Right Spacer to preserve the visual space for the White Stupa */}
-                        <div className="hidden lg:block w-[28%] xl:w-[32%] flex-shrink-0 pointer-events-none"
+                        <div className="hidden lg:block w-[28%] xl:w-[32%] shrink-0 pointer-events-none"
                              aria-hidden="true"/>
                     </section>
 
@@ -490,12 +499,12 @@ export default function AddUserPage() {
                                 className="flex items-center gap-2.5 p-2 rounded-xl transition-all hover:bg-sky-50 text-left border border-transparent hover:border-sky-200 group"
                             >
                                 <div
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-[#0284C7] font-bold text-xs flex-shrink-0 shadow-2xs group-hover:bg-[#0284C7] group-hover:text-white transition-colors">
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-sage-600 font-bold text-xs shrink-0 shadow-2xs group-hover:bg-sage-600 group-hover:text-white transition-colors">
                                     <span className="material-symbols-outlined text-[17px]">temple_buddhist</span>
                                 </div>
                                 <div className="min-w-0">
                                     <div
-                                        className="text-[9.5px] font-bold uppercase tracking-wider text-[#0284C7]">{t('common.step', {num: 1})}</div>
+                                        className="text-[9.5px] font-bold uppercase tracking-wider text-sage-600">{t('common.step', {num: 1})}</div>
                                     <div
                                         className="text-[12px] font-bold text-[#0F172A] truncate">{t('users.step.temple', 'Temple Details')}</div>
                                 </div>
@@ -508,7 +517,7 @@ export default function AddUserPage() {
                                 className="flex items-center gap-2.5 p-2 rounded-xl transition-all hover:bg-sky-50 text-left border border-transparent hover:border-sky-200 group"
                             >
                                 <div
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-100 text-[#059669] font-bold text-xs flex-shrink-0 shadow-2xs group-hover:bg-[#059669] group-hover:text-white transition-colors">
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-100 text-[#059669] font-bold text-xs shrink-0 shadow-2xs group-hover:bg-[#059669] group-hover:text-white transition-colors">
                                     <span className="material-symbols-outlined text-[17px]">person</span>
                                 </div>
                                 <div className="min-w-0">
@@ -526,7 +535,7 @@ export default function AddUserPage() {
                                 className="flex items-center gap-2.5 p-2 rounded-xl transition-all hover:bg-amber-50 text-left border border-transparent hover:border-amber-200 group"
                             >
                                 <div
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-[#D97706] font-bold text-xs flex-shrink-0 shadow-2xs group-hover:bg-[#D97706] group-hover:text-white transition-colors">
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-[#D97706] font-bold text-xs shrink-0 shadow-2xs group-hover:bg-[#D97706] group-hover:text-white transition-colors">
                                     <span className="material-symbols-outlined text-[17px]">diversity_3</span>
                                 </div>
                                 <div className="min-w-0">
@@ -544,7 +553,7 @@ export default function AddUserPage() {
                                 className="flex items-center gap-2.5 p-2 rounded-xl transition-all hover:bg-indigo-50 text-left border border-transparent hover:border-indigo-200 group"
                             >
                                 <div
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-[#4F46E5] font-bold text-xs flex-shrink-0 shadow-2xs group-hover:bg-[#4F46E5] group-hover:text-white transition-colors">
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-[#4F46E5] font-bold text-xs shrink-0 shadow-2xs group-hover:bg-[#4F46E5] group-hover:text-white transition-colors">
                                     <span className="material-symbols-outlined text-[17px]">lock</span>
                                 </div>
                                 <div className="min-w-0">
@@ -562,7 +571,7 @@ export default function AddUserPage() {
                                 className="flex items-center gap-2.5 p-2 rounded-xl transition-all hover:bg-purple-50 text-left border border-transparent hover:border-purple-200 group col-span-2 sm:col-span-1"
                             >
                                 <div
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-purple-100 text-[#7E22CE] font-bold text-xs flex-shrink-0 shadow-2xs group-hover:bg-[#7E22CE] group-hover:text-white transition-colors">
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center bg-purple-100 text-[#7E22CE] font-bold text-xs shrink-0 shadow-2xs group-hover:bg-[#7E22CE] group-hover:text-white transition-colors">
                                     <span className="material-symbols-outlined text-[17px]">verified_user</span>
                                 </div>
                                 <div className="min-w-0">
@@ -579,12 +588,12 @@ export default function AddUserPage() {
                         <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-4">
                             <div className="flex items-center gap-2 text-xs text-gray-500">
                                 <span
-                                    className="font-semibold text-[#0C4A6E]">{t('families.addPage.formCompletion')}</span>
+                                    className="font-semibold text-sage-900">{t('families.addPage.formCompletion')}</span>
                                 <span>{t('families.addPage.sectionsComplete', {done: formProgress})}</span>
                             </div>
                             <div className="w-36 sm:w-48 h-2 rounded-full bg-gray-100 overflow-hidden">
                                 <div
-                                    className="h-full bg-gradient-to-r from-[#38BDF8] via-[#059669] to-[#0C4A6E] transition-all duration-500 rounded-full"
+                                    className="h-full bg-linear-to-r from-[#38BDF8] via-[#059669] to-[#0C4A6E] transition-all duration-500 rounded-full"
                                     style={{width: `${(formProgress / 5) * 100}%`}}
                                 ></div>
                             </div>
@@ -596,12 +605,12 @@ export default function AddUserPage() {
                     {/* ======================================================== */}
                     <div className="card overflow-hidden animate-fade-up border border-sky-100 shadow-md bg-white">
                         {/* Decorative Top Accent Bar */}
-                        <div className="h-1.5 w-full bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#0369A1]"></div>
+                        <div className="h-1.5 w-full bg-linear-to-r from-[#0284C7] via-[#38BDF8] to-[#0369A1]"></div>
 
                         {/* Card Header Strip */}
                         <div className="p-6 md:p-8 flex items-start gap-5 border-b bg-[#F0F9FF] border-sky-100">
                             <div
-                                className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm bg-white text-[#0284C7] border-2 border-sky-300">
+                                className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-sm bg-white text-sage-600 border-2 border-sky-300">
                                 <span className="material-symbols-outlined text-[26px]">person_add</span>
                             </div>
                             <div className="flex-1 min-w-0">
@@ -612,7 +621,7 @@ export default function AddUserPage() {
                                     <span
                                         className="text-[10px] font-mono text-sky-700 font-semibold">Form ID: ADM-{new Date().getFullYear()}-USR</span>
                                 </div>
-                                <h2 className="text-[17px] sm:text-[19px] font-bold leading-tight text-[#0C4A6E]">
+                                <h2 className="text-[17px] sm:text-[19px] font-bold leading-tight text-sage-900">
                                     {t('users.addPage.formHeading')}
                                 </h2>
                                 <p className="text-[13px] mt-1 text-sky-800/80">
@@ -627,10 +636,10 @@ export default function AddUserPage() {
                             {/* ============ SECTION 1: TEMPLE DETAILS (SKY BLUE THEME) ============ */}
                             <div id="sec-temple">
                                 <div
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-sky-100 bg-gradient-to-r from-sky-50/70 via-sky-50/20 to-transparent p-3 rounded-xl">
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-sky-100 bg-linear-to-r from-sky-50/70 via-sky-50/20 to-transparent p-3 rounded-xl">
                                     <div className="flex items-center gap-2.5">
                     <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-[#0284C7] shadow-2xs flex-shrink-0">
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-sage-600 shadow-2xs shrink-0">
                       <span className="material-symbols-outlined text-[19px]">temple_buddhist</span>
                     </span>
                                         <h3 className="text-[14px] sm:text-[15px] font-bold flex flex-wrap items-center gap-1.5 text-[#0F172A] leading-snug">
@@ -708,10 +717,10 @@ export default function AddUserPage() {
                             {/* ============ SECTION 2: PERSONAL & CONTACT INFORMATION (EMERALD GREEN THEME) ============ */}
                             <div id="sec-personal">
                                 <div
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-emerald-50/20 to-transparent p-3 rounded-xl">
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-emerald-100 bg-linear-to-r from-emerald-50/70 via-emerald-50/20 to-transparent p-3 rounded-xl">
                                     <div className="flex items-center gap-2.5">
                     <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-100 text-[#059669] shadow-2xs flex-shrink-0">
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-100 text-[#059669] shadow-2xs shrink-0">
                       <span className="material-symbols-outlined text-[19px]">person</span>
                     </span>
                                         <h3 className="text-[14px] sm:text-[15px] font-bold flex flex-wrap items-center gap-1.5 text-[#0F172A] leading-snug">
@@ -830,8 +839,10 @@ export default function AddUserPage() {
                                                 name="phoneNumber"
                                                 value={formData.phoneNumber}
                                                 onChange={handleChange}
-                                                placeholder="07X-XXXXXXX"
+                                                placeholder="0771234567"
                                                 type="tel"
+                                                inputMode="numeric"
+                                                maxLength={10}
                                             />
                                         </div>
                                         {fieldErrors.phoneNumber ? (
@@ -886,10 +897,10 @@ export default function AddUserPage() {
                             {/* ============ SECTION 3: COMMITTEE & DESIGNATION (WARM AMBER THEME) ============ */}
                             <div id="sec-committee">
                                 <div
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-amber-100 bg-gradient-to-r from-amber-50/70 via-amber-50/20 to-transparent p-3 rounded-xl">
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-amber-100 bg-linear-to-r from-amber-50/70 via-amber-50/20 to-transparent p-3 rounded-xl">
                                     <div className="flex items-center gap-2.5">
                     <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-[#D97706] shadow-2xs flex-shrink-0">
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-[#D97706] shadow-2xs shrink-0">
                       <span className="material-symbols-outlined text-[19px]">groups</span>
                     </span>
                                         <h3 className="text-[14px] sm:text-[15px] font-bold flex flex-wrap items-center gap-1.5 text-[#0F172A] leading-snug">
@@ -943,7 +954,7 @@ export default function AddUserPage() {
                                         {/* Custom Committee Name (If 'Other..' selected) */}
                                         {formData.committeeName === 'Other..' && (
                                             <div className="mt-3">
-                                                <label className="form-label text-[11px] text-[#0284C7]"
+                                                <label className="form-label text-[11px] text-sage-600"
                                                        htmlFor="customCommitteeName">
                                                     {t('users.addPage.specifyCommittee')} <span
                                                     className="text-[#8C2F2F] font-bold">*</span>
@@ -1014,7 +1025,7 @@ export default function AddUserPage() {
                                         {/* Custom Designation (If 'Other' selected) */}
                                         {formData.designation === 'Other' && (
                                             <div className="mt-3">
-                                                <label className="form-label text-[11px] text-[#0284C7]"
+                                                <label className="form-label text-[11px] text-sage-600"
                                                        htmlFor="customDesignation">
                                                     {t('users.addPage.specifyDesignation')} <span
                                                     className="text-[#8C2F2F] font-bold">*</span>
@@ -1044,10 +1055,10 @@ export default function AddUserPage() {
                             {/* ============ SECTION 4: SECURITY PASSWORD (ROYAL INDIGO THEME) ============ */}
                             <div id="sec-password">
                                 <div
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4 pb-2.5 border-b border-indigo-100 bg-gradient-to-r from-indigo-50/70 via-indigo-50/20 to-transparent p-3 rounded-xl">
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4 pb-2.5 border-b border-indigo-100 bg-linear-to-r from-indigo-50/70 via-indigo-50/20 to-transparent p-3 rounded-xl">
                                     <div className="flex items-center gap-2.5">
                     <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-[#4F46E5] shadow-2xs flex-shrink-0">
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-[#4F46E5] shadow-2xs shrink-0">
                       <span className="material-symbols-outlined text-[19px]">lock</span>
                     </span>
                                         <h3 className="text-[14px] sm:text-[15px] font-bold text-[#0F172A] flex flex-wrap items-center gap-1.5 leading-snug">
@@ -1089,7 +1100,7 @@ export default function AddUserPage() {
                                                 type="button"
                                                 onClick={() => setShowPassword(!showPassword)}
                                                 aria-label="Toggle password visibility"
-                                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[20px] transition-colors hover:text-[#0C4A6E] text-[#64748B]"
+                                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[20px] transition-colors hover:text-sage-900 text-[#64748B]"
                                             >
                         <span className="material-symbols-outlined">
                           {showPassword ? 'visibility_off' : 'visibility'}
@@ -1132,7 +1143,7 @@ export default function AddUserPage() {
                                                 type="button"
                                                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                                                 aria-label="Toggle confirm password visibility"
-                                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[20px] transition-colors hover:text-[#0C4A6E] text-[#64748B]"
+                                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[20px] transition-colors hover:text-sage-900 text-[#64748B]"
                                             >
                         <span className="material-symbols-outlined">
                           {showConfirmPassword ? 'visibility_off' : 'visibility'}
@@ -1162,10 +1173,10 @@ export default function AddUserPage() {
                             {/* ============ SECTION 5: PERMISSIONS (PURPLE VIOLET THEME) ============ */}
                             <div id="sec-permissions">
                                 <div
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-purple-100 bg-gradient-to-r from-purple-50/70 via-purple-50/20 to-transparent p-3 rounded-xl">
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 mb-4 pb-2.5 border-b border-purple-100 bg-linear-to-r from-purple-50/70 via-purple-50/20 to-transparent p-3 rounded-xl">
                                     <div className="flex items-center gap-2.5">
                     <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-purple-100 text-[#7E22CE] shadow-2xs flex-shrink-0">
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-purple-100 text-[#7E22CE] shadow-2xs shrink-0">
                       <span className="material-symbols-outlined text-[19px]">verified_user</span>
                     </span>
                                         <h3 className="text-[14px] sm:text-[15px] font-bold flex flex-wrap items-center gap-1.5 text-[#0F172A] leading-snug">
@@ -1181,7 +1192,7 @@ export default function AddUserPage() {
 
                                 <div className="space-y-3.5">
                                     <label
-                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-gradient-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
+                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-linear-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
                                         <input
                                             type="checkbox"
                                             name="perm_family"
@@ -1204,7 +1215,7 @@ export default function AddUserPage() {
                                     </label>
 
                                     <label
-                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-gradient-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
+                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-linear-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
                                         <input
                                             type="checkbox"
                                             name="perm_dana"
@@ -1227,7 +1238,7 @@ export default function AddUserPage() {
                                     </label>
 
                                     <label
-                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-gradient-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
+                                        className="flex items-start gap-3.5 p-4 rounded-xl cursor-pointer transition-all hover:border-[#7E22CE] select-none bg-linear-to-r from-purple-50/25 via-white to-purple-50/10 border-2 border-purple-200 shadow-2xs">
                                         <input
                                             type="checkbox"
                                             name="perm_notices"
@@ -1257,7 +1268,7 @@ export default function AddUserPage() {
                                     className="p-4 rounded-2xl bg-red-50/95 border-2 border-red-300 shadow-sm animate-fade-up">
                                     <div className="flex items-start gap-3">
                                         <span
-                                            className="material-symbols-outlined text-[24px] text-red-600 flex-shrink-0 mt-0.5">error</span>
+                                            className="material-symbols-outlined text-[24px] text-red-600 shrink-0 mt-0.5">error</span>
                                         <div className="flex-1">
                                             <h4 className="text-[14px] font-bold text-red-950">
                                                 {t('families.addPage.missingTitle', {count: Object.keys(fieldErrors).length})}
@@ -1288,12 +1299,12 @@ export default function AddUserPage() {
                                         className="w-full sm:w-auto py-2.5 px-4 sm:px-5 rounded-xl text-[12.5px] sm:text-[13.5px] font-bold transition-all hover:bg-slate-50 bg-white border border-slate-300 text-[#0F172A] flex items-center justify-center gap-2 shadow-2xs cursor-pointer text-center"
                                     >
                                         <span
-                                            className="material-symbols-outlined text-[18px] text-[#0284C7] shrink-0">bookmark_border</span>
+                                            className="material-symbols-outlined text-[18px] text-sage-600 shrink-0">bookmark_border</span>
                                         <span>{t('users.form.saveDraft', 'Save Draft')}</span>
                                     </button>
                                     <button
                                         type="submit"
-                                        className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[12.5px] sm:text-[13.5px] font-bold inline-flex items-center justify-center gap-2 bg-[#0284C7] hover:bg-[#0369A1] text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 text-center"
+                                        className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[12.5px] sm:text-[13.5px] font-bold inline-flex items-center justify-center gap-2 bg-sage-600 hover:bg-sage-700 text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 text-center"
                                     >
                                         <span
                                             className="material-symbols-outlined text-[18px] sm:text-[19px] shrink-0">how_to_reg</span>
@@ -1309,7 +1320,7 @@ export default function AddUserPage() {
                     <div
                         className="mt-6 flex flex-col sm:flex-row items-center justify-between px-2 text-[11px] gap-2 text-[#64748B]">
                         <div className="flex items-center gap-2">
-                            <span className="material-symbols-outlined text-[16px] text-[#0C4A6E]">history_edu</span>
+                            <span className="material-symbols-outlined text-[16px] text-sage-900">history_edu</span>
                             <span>{t('users.addPage.auditFootnote')}</span>
                         </div>
                         <div

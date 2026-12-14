@@ -4,6 +4,7 @@ import * as User from "../models/User.js";
 import {comparePassword, hashPassword, validatePassword} from "../utils/password.js";
 import {destroyFile, uploadFile} from "../services/uploads.js";
 import ApiError from "../utils/errors.js";
+import {normalisePhone, PHONE_MESSAGE} from "../utils/phone.js";
 
 /*
  * The Settings page - everything a signed-in person may change about themselves.
@@ -25,7 +26,6 @@ import ApiError from "../utils/errors.js";
  */
 
 /** The same rule the temple form uses: digits, spaces and dashes, with an optional leading +. */
-const PHONE_PATTERN = /^\+?[0-9\s-]{9,}$/;
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
@@ -64,9 +64,17 @@ export const update = async (req: AuthedRequest, res: Response) => {
     if (!lastName) errors.lastName = "Last name is required.";
     else if (lastName.length > 100) errors.lastName = "Last name must be 100 characters or fewer.";
 
-    const phone = text(body.phone);
-    if (!phone) errors.phone = "Phone number is required.";
-    else if (!PHONE_PATTERN.test(phone)) errors.phone = "Phone number must be at least 9 digits, and may start with +.";
+    /* Ten digits, and no other account may hold them - the same rule as registration. */
+    const phoneInput = text(body.phone);
+    const phone = normalisePhone(phoneInput);
+    if (!phoneInput) errors.phone = "Phone number is required.";
+    else if (!phone) errors.phone = PHONE_MESSAGE;
+    else if (phone !== (row.phone ?? "")) {
+        const clash = await User.findByPhone(phone);
+        if (clash && clash.id !== row.id) {
+            errors.phone = "This phone number is already registered to another account.";
+        }
+    }
 
     /*
      * The address block only exists for a family user - the other roles have no such columns in
@@ -89,7 +97,7 @@ export const update = async (req: AuthedRequest, res: Response) => {
     const updated = await User.updateOwnProfile(row.id, {
         first_name: firstName,
         last_name: lastName,
-        phone,
+        phone: phone as string,
         ...(isFamily
             ? {
                 address: address || null,

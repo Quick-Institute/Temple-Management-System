@@ -33,7 +33,7 @@ const REQUESTS: Request[] = [
         email: "dharmapala@temple.lk",
         firstName: "Dharmapala",
         lastName: "Rathana Thero",
-        phone: "+94 71 224 7781",
+        phone: "0712247781",
         designation: "Chief Incumbent Monk",
         stage: {status: "pending", days: 0},
     },
@@ -41,7 +41,7 @@ const REQUESTS: Request[] = [
         email: "saranankara@temple.lk",
         firstName: "Saranankara",
         lastName: "Wimala Thero",
-        phone: "+94 81 226 3310",
+        phone: "0812263310",
         designation: "Authorized Religious Representative",
         stage: {status: "pending", days: 9},
     },
@@ -49,7 +49,7 @@ const REQUESTS: Request[] = [
         email: "padmasiri@temple.lk",
         firstName: "Padmasiri",
         lastName: "Gunawardana",
-        phone: "+94 77 908 2214",
+        phone: "0779082214",
         designation: "Designated Technical Administrator",
         stage: {status: "pending", days: 3, emailVerified: false},
     },
@@ -57,7 +57,7 @@ const REQUESTS: Request[] = [
         email: "weligama-office@temple.lk",
         firstName: "Upali",
         lastName: "Dhamma Thero",
-        phone: "+94 91 224 6633",
+        phone: "0912246633",
         designation: "Chief Incumbent Monk",
         stage: {
             status: "rejected",
@@ -74,16 +74,17 @@ const run = async () => {
         const {status, days, note, emailVerified = true} = request.stage;
 
         await pool.query(
-            `INSERT INTO registration.users
-             (role, first_name, last_name, email, phone, password_hash, designation,
+            `INSERT INTO users
+             (role, first_name, last_name, name, email, phone, password_hash, designation,
               email_verified, email_verified_at, status,
               approved_at, approved_by, review_note, reviewed_at, created_at, updated_at)
-             VALUES ('temple-admin', $1, $2, $3, $4, $5, $6,
+             VALUES ('temple-admin', $1, $2, $11::text, $3, $4, $5, $6,
                      $7::boolean, CASE WHEN $7::boolean THEN now() ELSE NULL END, $8::text,
                      NULL, NULL, $9, CASE WHEN $8::text = 'rejected' THEN now() ELSE NULL END,
                      now() - ($10 || ' days')::interval, now())
              ON CONFLICT (email) DO UPDATE SET first_name        = EXCLUDED.first_name,
                                                last_name         = EXCLUDED.last_name,
+                                               name              = EXCLUDED.name,
                                                phone             = EXCLUDED.phone,
                                                password_hash     = EXCLUDED.password_hash,
                                                designation       = EXCLUDED.designation,
@@ -107,6 +108,7 @@ const run = async () => {
                 status,
                 note ?? null,
                 days,
+                `${request.firstName} ${request.lastName}`.trim(),
             ]
         );
 
@@ -115,7 +117,7 @@ const run = async () => {
 
     const {rows} = await pool.query<{ status: string; total: number }>(
         `SELECT status, COUNT(*)::int AS total
-         FROM registration.users
+         FROM users
          WHERE role = 'temple-admin'
          GROUP BY status
          ORDER BY status`
@@ -124,7 +126,7 @@ const run = async () => {
     console.log("\nTemple Admin accounts by status:");
     for (const row of rows) console.log(`  ${row.status.padEnd(10)} ${row.total}`);
     console.log("\nCheck: GET /api/temple-admin-requests as the Super Administrator.");
-    console.log("Sign in at POST /api/auth/login, then open /temple-registration.");
+    console.log("Sign in at POST /api/auth/login, then open /temple-");
 };
 
 run()

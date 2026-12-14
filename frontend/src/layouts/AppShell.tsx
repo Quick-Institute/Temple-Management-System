@@ -14,6 +14,7 @@ import {usePermissions} from '../hooks/usePermissions'
 import {type ShellFooter, ShellFooterContext} from './useShellFooter'
 import {useActiveTemple} from '../hooks/useActiveTemple'
 import {ProfileIncompleteBanner} from '../components/ProfileIncompleteBanner'
+import {PendingApprovalBanner} from '../components/PendingApprovalBanner'
 import {assignedTemplesFor} from '../data/templeAccess'
 import {LanguageToggle} from '../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
@@ -343,7 +344,7 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                         to={adminRoutes.templeInformation}
                                         aria-label={t('shell.allTemples')}
                                         title={t('shell.allTemples')}
-                                        className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 text-left transition hover:border-sage-300 hover:bg-cream md:min-w-38 md:gap-2.5 md:py-1.5 md:pr-3 md:pl-2">
+                                        className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 text-left transition hover:border-sage-300 hover:bg-cream md:min-w-[9.5rem] md:gap-2.5 md:py-1.5 md:pr-3 md:pl-2">
                                         <span
                                             className="grid h-7 w-7 flex-none place-items-center rounded-full bg-sage-800 text-white">
                                             <Landmark size={14} strokeWidth={2}/>
@@ -649,6 +650,7 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                     </div>
 
                     <main className="px-3 py-5 sm:px-5 sm:py-6 xl:px-7">
+                        <PendingApprovalBanner/>
                         <ProfileIncompleteBanner/>
                         {children}
                     </main>

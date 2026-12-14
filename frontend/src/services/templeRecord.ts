@@ -7,7 +7,8 @@
  * `?? ''`.
  */
 
-import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord, TempleStatus} from '../data/templeStatus'
+import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord} from '../data/templeStatus'
+import {normaliseTempleStatus} from '../data/templeStatus'
 import {toPermissions} from '../data/coAdminPermissions'
 import type {TempleApiRecord} from './templeApi'
 
@@ -32,7 +33,7 @@ export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
     name: record.name,
     type: text(record.type),
     typeOther: text(record.typeOther),
-    status: record.status as TempleStatus,
+    status: normaliseTempleStatus(record.status),
     established: text(record.established),
     chiefIncumbent: text(record.chiefIncumbent),
     description: text(record.description),

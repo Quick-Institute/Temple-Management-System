@@ -7,10 +7,10 @@ import pool from "../src/config/database.js";
  */
 const run = async () => {
     console.log("Dropping password_reset_tokens, email_verification_tokens, users, temples ...");
-    await pool.query("DROP TABLE IF EXISTS registration.password_reset_tokens CASCADE");
-    await pool.query("DROP TABLE IF EXISTS registration.email_verification_tokens CASCADE");
-    await pool.query("DROP TABLE IF EXISTS registration.users CASCADE");
-    await pool.query("DROP TABLE IF EXISTS registration.temples CASCADE");
+    await pool.query("DROP TABLE IF EXISTS password_reset_tokens CASCADE");
+    await pool.query("DROP TABLE IF EXISTS email_verification_tokens CASCADE");
+    await pool.query("DROP TABLE IF EXISTS users CASCADE");
+    await pool.query("DROP TABLE IF EXISTS temples CASCADE");
 };
 
 run()

@@ -96,13 +96,13 @@ export const register = async (req: Request, res: Response) => {
                     "Temple code not found. Check the code or pick a temple from GET /api/temples.",
             });
         }
-        if (temple.status === "suspended" || temple.status === "rejected") {
+        if (["suspended", "rejected", "pending"].includes(temple.availability)) {
             throw ApiError.badRequest("Validation failed.", {
                 templeCode: "That temple is not accepting registrations at the moment.",
             });
         }
         templeId = temple.id;
-        data.templeName = temple.name_en;
+        data.templeName = temple.name;
     }
 
     if (await User.findByEmail(data.email)) {
@@ -114,6 +114,16 @@ export const register = async (req: Request, res: Response) => {
     if (data.nic && (await User.findByNic(data.nic))) {
         throw ApiError.conflict("An account with this NIC already exists.", {
             nic: "This NIC is already registered.",
+        });
+    }
+
+    /*
+     * Ten digits, one owner. `data.phone` is already normalised by validateRegistration, so
+     * "+94 77 123 4567" and "0771234567" are the same number here as well as in the index.
+     */
+    if (await User.findByPhone(data.phone)) {
+        throw ApiError.conflict("An account with this phone number already exists.", {
+            phone: "This phone number is already registered to another account.",
         });
     }
 
@@ -525,21 +535,18 @@ export const login = async (req: Request, res: Response) => {
     }
 
     /*
-     * A Temple Admin account is created by the public registration form, so it is not usable until
-     * the platform office approves it. Other roles belong to a temple that already admitted them,
-     * which is why this gate names the role.
+     * A Temple Admin account created by the public registration form signs in before the office
+     * approves it: the person can see their own account and the approval state, and nothing else.
+     * Every other operation is refused by the auth middleware while status is 'pending'.
      */
-    if (user.role === "temple-admin" && user.status === "pending") {
-        throw new ApiError(
-            403,
-            "Your registration is waiting for approval. You can sign in once the temple office has approved it.",
-            {code: "ACCOUNT_PENDING_APPROVAL"}
-        );
-    }
+    const pendingApproval = user.role === "temple-admin" && user.status === "pending";
 
     res.json({
         success: true,
-        message: "Signed in.",
+        message: pendingApproval
+            ? "Signed in. Your account is waiting for approval from the temple office."
+            : "Signed in.",
+        pendingApproval,
         user: User.publicUser(user),
         token: sign({id: user.id, email: user.email, role: user.role}),
     });

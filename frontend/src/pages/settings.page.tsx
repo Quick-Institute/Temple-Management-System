@@ -19,9 +19,9 @@ import {
     X,
     ZoomIn,
 } from 'lucide-react'
-import {useAuth} from '../context/AuthContext'
-import {usePermissions} from '../hooks/usePermissions'
-import {prettyDate} from '../data/templeStatus'
+import {useAuth} from '../context/AuthContext.tsx'
+import {usePermissions} from '../hooks/usePermissions.ts'
+import {prettyDate} from '../data/templeStatus.ts'
 import {
     AuditFootnote,
     FormActions,
@@ -31,11 +31,11 @@ import {
     PageHero,
     type RailStep,
     StepRail,
-} from '../components/temple/FormPageKit'
-import {adminRoutes} from '../routes/adminRoutes'
-import {ApiRequestError} from '../services/authApi'
-import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi'
-import {UserAvatar} from '../components/UserAvatar'
+} from '../components/temple/FormPageKit.tsx'
+import {adminRoutes} from '../routes/adminRoutes.ts'
+import {ApiRequestError} from '../services/authApi.ts'
+import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi.ts'
+import {UserAvatar} from '../components/UserAvatar.tsx'
 
 /*
  * Settings - the signed-in person's own account.
@@ -211,7 +211,10 @@ export const SettingsPage = () => {
     const field = (key: keyof Form) => ({
         value: form?.[key] ?? '',
         onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-            const value = event.target.value
+            /* A phone box takes ten digits; everything else is layout the API would strip anyway. */
+            const value = key === 'phone'
+                ? event.target.value.replace(/\D/g, '').slice(0, 10)
+                : event.target.value
             setForm((current) => (current ? {...current, [key]: value} : current))
             setFormErrors((current) => ({...current, [key]: ''}))
             setSaved(false)
@@ -227,6 +230,13 @@ export const SettingsPage = () => {
         setSaved(false)
         setSaveError('')
         setFormErrors({})
+
+        /* Ten digits, starting with 0 - the same rule the API applies (and one number, one account). */
+        if (!/^0\d{9}$/.test(form.phone)) {
+            setFormErrors({phone: t('auth.errPhoneFormat')})
+            setSaving(false)
+            return
+        }
 
         try {
             const answer = await profileApi.save({
@@ -742,8 +752,8 @@ export const SettingsPage = () => {
                                     <label className="field-label" htmlFor="settings-phone">
                                         {t('settings.phone')}
                                     </label>
-                                    <input id="settings-phone" className="field-input" inputMode="tel"
-                                           autoComplete="tel" {...field('phone')}/>
+                                    <input id="settings-phone" className="field-input" inputMode="numeric"
+                                           autoComplete="tel" maxLength={10} {...field('phone')}/>
                                     {formErrors.phone ? (
                                         <p className="field-error">{formErrors.phone}</p>
                                     ) : (
@@ -948,7 +958,7 @@ export const SettingsPage = () => {
                             </button>
                         }>
                         <button type="submit" form="settings-profile-form"
-                                className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-[#0284C7] hover:bg-[#0369A1] text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-not-allowed disabled:opacity-60"
+                                className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-sage-600 hover:bg-sage-700 text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-not-allowed disabled:opacity-60"
                                 disabled={saving || !dirty}>
                                 <span className="material-symbols-outlined text-[18px]">
                                     {saving ? 'progress_activity' : 'save'}

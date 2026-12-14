@@ -146,6 +146,24 @@ export const daysUntilErase = (deleteAfter: string | null): number | null => {
     return Math.max(Math.ceil((end.getTime() - today.getTime()) / 86_400_000), 0)
 }
 
+/**
+ * A temple's review state, as the record screens talk about it.
+ *
+ * Registration writes its own verdict into the same row - a temple that comes in through the
+ * registration form starts as 'approved'. That word means "the office let this temple in", which on
+ * these screens is simply an Active temple, and a status that is not in the union would leave every
+ * colour map below without a key (the crash was `Cannot read properties of undefined (reading 'ring')`).
+ * Everything is funnelled through here, so a new or unexpected value can never do that again.
+ */
+const KNOWN: TempleStatus[] = ['Active', 'Pending approval', 'Changes requested', 'Deletion requested', 'Deletion scheduled']
+
+export const normaliseTempleStatus = (value: unknown): TempleStatus => {
+    const raw = typeof value === 'string' ? value.trim() : ''
+    if ((KNOWN as string[]).includes(raw)) return raw as TempleStatus
+    if (raw.toLowerCase() === 'approved') return 'Active'
+    return 'Active'
+}
+
 export const statusTone: Record<TempleStatus, string> = {
     Active: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     'Pending approval': 'border-accent-blue/30 bg-accent-blue-50 text-status-blue',
