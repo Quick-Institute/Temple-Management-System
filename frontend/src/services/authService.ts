@@ -22,7 +22,7 @@ export type LoginCredentials = {
 
 const USER_KEY = 'tms.session.user'
 const TOKEN_KEY = 'tms.session.token'
-/* '1' while a Temple Admin's registration is still waiting for the temple office. */
+/* '1' while a Temple Admin's registration is still waiting for Quick Solutions (PVT) Ltd. */
 const PENDING_KEY = 'tms.session.pendingApproval'
 
 /** The API's four roles onto the six the screens were designed around. */
@@ -165,7 +165,7 @@ export const authService = {
     },
 
     /**
-     * True while the signed-in Temple Admin is still waiting for the temple office to approve the
+     * True while the signed-in Temple Admin is still waiting for Quick Solutions (PVT) Ltd. to approve the
      * registration. Every operation is refused by the API until then; the shell says so in a banner.
      */
     pendingApproval: (): boolean => {

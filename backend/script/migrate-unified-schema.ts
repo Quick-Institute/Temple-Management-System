@@ -75,8 +75,16 @@ const run = async () => {
         await pool.query(`DROP TABLE IF EXISTS public.temples CASCADE`);
     }
 
-    for (const file of ["../db/schema.sql", "../db/temple-records.sql", "../db/communications.sql"]) {
-        console.log(`Applying ${file.replace("../", "")} ...`);
+    /*
+     * The display name is written out rather than peeled off the path: `file.replace("../", "")` only
+     * replaces the first match, which CodeQL (rightly) reads as an incomplete escape.
+     */
+    for (const {name, file} of [
+        {name: "db/schema.sql", file: "../db/schema.sql"},
+        {name: "db/temple-records.sql", file: "../db/temple-records.sql"},
+        {name: "db/communications.sql", file: "../db/communications.sql"},
+    ]) {
+        console.log(`Applying ${name} ...`);
         await pool.query(readFileSync(join(here, file), "utf-8"));
     }
 

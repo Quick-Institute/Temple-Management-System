@@ -1,5 +1,5 @@
 /*
- * Temple Admin approvals - the platform office's queue for the public registration form.
+ * Temple Admin approvals - Quick Solutions (PVT) Ltd.'s queue for the public registration form.
  *
  *   GET  /api/temple-admin-requests                the queue, with a count per status
  *   POST /api/temple-admin-requests/:id/approve    the account becomes usable

@@ -61,7 +61,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr'},
         /*
-         * No Dana Management row for the platform office: dana sessions are booked and run by a
+         * No Dana Management row for Quick Solutions (PVT) Ltd.: dana sessions are booked and run by a
          * temple, and Quick Solutions (PVT) Ltd. has no temple of its own to schedule.
          */
         {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},

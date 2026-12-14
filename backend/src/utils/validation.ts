@@ -170,7 +170,7 @@ export function validateRegistration(body: RegistrationInput): ValidationResult 
             errors.templeName = "Temple name must be 255 characters or fewer.";
 
         if (!templeCode)
-            errors.templeCode = "Enter the temple code given by the temple office.";
+            errors.templeCode = "Enter the temple code given by Quick Solutions (PVT) Ltd.";
         else if (templeCode.length > 32)
             errors.templeCode = "Temple code must be 32 characters or fewer.";
 

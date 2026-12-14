@@ -3,7 +3,7 @@ export type TempleLanguage = 'si' | 'en'
 export type Bilingual = { si: string; en: string }
 
 export type Temple = {
-    /** The register code a temple office gives out, e.g. SMB-VIH-0042. */
+    /** The register code a Quick Solutions (PVT) Ltd. gives out, e.g. SMB-VIH-0042. */
     code: string
     name: Bilingual
     village: Bilingual

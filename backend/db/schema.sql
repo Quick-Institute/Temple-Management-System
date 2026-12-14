@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS "temples"
        form is Active - whether the office let it in is `availability` below, not this column, so the
        two vocabularies never meet. */
     "status"       TEXT         NOT NULL DEFAULT 'Active',
-    /* Whether the platform office lets this temple take registrations: approved / pending / rejected /
+    /* Whether Quick Solutions (PVT) Ltd. lets this temple take registrations: approved / pending / rejected /
        suspended. Kept apart from the workflow column so the register's wording never decides access. */
     "availability" TEXT         NOT NULL DEFAULT 'approved',
     "createdAt"    TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

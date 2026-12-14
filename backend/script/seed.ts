@@ -20,14 +20,19 @@ const run = async () => {
      * account/temple tables, then the temple-record columns and the communications tables are added
      * on top. There is no second schema and no separate registration schema any more.
      */
-    for (const file of [
-        "../db/schema.sql",
-        "../db/temple-records.sql",
-        "../db/communications.sql",
-        "../db/seed-temples.sql",
+    /*
+     * Each file carries its own display name. Stripping the leading "../" with a string replace was
+     * flagged by CodeQL (it only ever replaces the first match, which is the shape of a broken escape);
+     * writing the name out is both exact and clearer in the log.
+     */
+    for (const {name, file} of [
+        {name: "db/schema.sql", file: "../db/schema.sql"},
+        {name: "db/temple-records.sql", file: "../db/temple-records.sql"},
+        {name: "db/communications.sql", file: "../db/communications.sql"},
+        {name: "db/seed-temples.sql", file: "../db/seed-temples.sql"},
     ]) {
         const sql = readFileSync(join(here, file), "utf-8");
-        console.log(`Applying ${file.replace("../../", "")} ...`);
+        console.log(`Applying ${name} ...`);
         await pool.query(sql);
     }
 

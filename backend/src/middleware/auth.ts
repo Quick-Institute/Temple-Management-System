@@ -7,7 +7,7 @@ export type AuthedRequest = Request & {
 };
 
 /*
- * A Temple Admin signs in as soon as they register, and the temple office approves the account
+ * A Temple Admin signs in as soon as they register, and Quick Solutions (PVT) Ltd. approves the account
  * afterwards. Until it does, the account may look at itself and sign out - nothing else. The check
  * lives here rather than on a screen, so a pending account cannot reach an operation by typing a
  * URL or by calling the API directly.
@@ -67,7 +67,7 @@ export const auth = async (req: AuthedRequest, res: Response, next: NextFunction
                     res.status(403).json({
                         success: false,
                         message:
-                            "Your account is waiting for approval from the temple office. You can sign in and view your account, but no other operation is available until it is approved.",
+                            "Your account is waiting for approval from Quick Solutions (PVT) Ltd. You can sign in and view your account, but no other operation is available until it is approved.",
                         code: "ACCOUNT_PENDING_APPROVAL",
                     });
                     return;

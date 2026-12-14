@@ -53,7 +53,7 @@ const ENTRIES: Seed[] = [
         targetName: "Thilini Amarasinghe",
         targetId: "FAM-2026-0010",
         action: "Created",
-        reason: "Household registered at the temple office from the Dana register.",
+        reason: "Household registered at the temple from the Dana register.",
         statusBadge: "active",
     },
     {

@@ -1,9 +1,9 @@
 import type {FormEvent, ReactNode} from 'react'
 import {useState} from 'react'
 import {Link, Navigate, useParams} from 'react-router-dom'
-import {LotusMark, TempleMark} from '../../components/AuthIcons.tsx'
-import {passwordLengthError, withLimits} from '../../components/PasswordRules.tsx'
-import {TempleCombobox} from '../../components/TempleCombobox.tsx'
+import {LotusMark, TempleMark} from '../../components/AuthIcons'
+import {passwordLengthError, withLimits} from '../../components/PasswordRules'
+import {TempleCombobox} from '../../components/TempleCombobox'
 import {
     detectLanguage,
     districtOptions,
@@ -11,14 +11,14 @@ import {
     findTempleByNameAndDistrict,
     type Temple,
     type TempleLanguage,
-} from '../../data/temples.ts'
-import {PasswordStrength} from '../../components/PasswordStrength.tsx'
-import {SelectField} from '../../components/SelectField.tsx'
-import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell.tsx'
-import {LanguageToggle} from '../../components/LanguageToggle.tsx'
+} from '../../data/temples'
+import {PasswordStrength} from '../../components/PasswordStrength'
+import {SelectField} from '../../components/SelectField'
+import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
+import {LanguageToggle} from '../../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
-import {authRoutes} from '../../routes/authRoutes.ts'
-import {ApiRequestError, authApi, type RegisterPayload, type RegisterResult} from '../../services/authApi.ts'
+import {authRoutes} from '../../routes/authRoutes'
+import {ApiRequestError, authApi, type RegisterPayload, type RegisterResult} from '../../services/authApi'
 
 /* ------------------------------------------------------------------ */
 /* Icons - hand-drawn to match the line icons used on the login screen */
@@ -498,7 +498,7 @@ export const RegisterPage = () => {
 
         if (role !== 'temple-admin') {
             required('templeName', 'Enter the name of your temple.')
-            required('templeCode', 'Enter the temple code given by the temple office.')
+            required('templeCode', 'Enter the temple code given by Quick Solutions (PVT) Ltd.')
         }
 
         required('firstName', t('auth.errFirstNameRequired'))

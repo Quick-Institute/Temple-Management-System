@@ -100,7 +100,7 @@ const editable = ["Active", "Pending approval", "Changes requested"];
 const droppable = ["Pending approval", "Changes requested"];
 
 /*
- * Co-Administrators are the temple office's own staff, so this one corner is not the system
+ * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this one corner is not the system
  * administrator's to touch: only the Temple Admin named in temple_owners manages them and sets what
  * each one may do. A Super Administrator can read the list (it is part of the record they review) but
  * every write here answers 403, which is what the Settings and Temple Information screens rely on.

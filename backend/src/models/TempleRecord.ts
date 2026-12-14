@@ -88,7 +88,7 @@ export type CoAdminRow = {
  * which is the safe default and keeps the stored object small.
  *
  * Levels are deliberately three, not a bag of verbs: `view` reads, `full` reads and writes, `none`
- * takes it away. That is enough for the temple office and simple to render as a matrix.
+ * takes it away. That is enough for Quick Solutions (PVT) Ltd. and simple to render as a matrix.
  * ------------------------------------------------------------------------- */
 
 export const CO_ADMIN_MODULES = [
@@ -713,7 +713,8 @@ export const nextId = async (): Promise<string> => {
          FROM public."temples"
          WHERE "id" ~ '^t-rec-[0-9]+$'`
     );
-    const highest = rows.reduce((max, row) => Math.max(max, Number(row.id.replace("t-rec-", ""))), 0);
+    /* The query above only returns ids shaped `t-rec-<digits>`, so the prefix comes off exactly. */
+    const highest = rows.reduce((max, row) => Math.max(max, Number(row.id.slice("t-rec-".length))), 0);
     return `t-rec-${highest + 1}`;
 };
 

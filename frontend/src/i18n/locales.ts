@@ -300,7 +300,7 @@ export const en: Record<string, string> = {
     'pendingApproval.body':
         'You can sign in and see your account, but the rest of the system stays closed until the temple office approves your registration. Nothing is needed from you.',
 
-    'pendingApproval.whatNow': 'The temple office reviews the registration. The account opens the moment it is approved — sign in again then and the rest of the system is available.',
+    'pendingApproval.whatNow': 'The temple office reviews the registration. The account opens the moment it is approved - sign in again then and the rest of the system is available.',
     'pendingApproval.viewAccount': 'View my account',
     'pendingApproval.signOut': 'Sign out',
     /* ---------------- Dana management (Temple Admin) ---------------- */
@@ -1309,7 +1309,7 @@ export const en: Record<string, string> = {
     'families.transferModal.customTempleName': 'Custom Temple Name',
     'families.transferModal.customTemplePlaceholder': 'e.g. Paramitha Bodhi Viharaya',
     'families.transferModal.templesInDistrict': '{{count}} registered temple(s) found in {{district}}',
-    'families.transferModal.noTemplesInDistrict': 'No registered temples found in {{district}} — enter custom details below',
+    'families.transferModal.noTemplesInDistrict': 'No registered temples found in {{district}} - enter custom details below',
     'families.transferModal.loadingTemples': 'Loading registered temples...',
     'families.transferModal.regCodeLabel': 'Temple Registration / Sasanarakshaka Code',
     'families.transferModal.regCodePlaceholder': 'e.g. TPL-2026-9999',
@@ -2436,7 +2436,7 @@ export const si: Record<string, string> = {
     'pendingApproval.body':
         'ඔබට පිළිබඳින්න හා ගිණුම බැලීමට හැකිය, නමුත් පන්සල් කාර්යාලය ඔබේ ලියාපදිංචිය අනුමත කරන තෙක් සෙසු පද්ධතිය වසා තබයි. ඔබට කිසිවක් කළ යුතු නැත.',
 
-    'pendingApproval.whatNow': 'පන්සල් කාර්යාලය ලියාපදිංචිය සමාලෝචනය කරයි. අනුමැතිය ලැබුණු වහාම ගිණුම විවෘත වේ — එවිට නැවත පිළිබඳින්න.',
+    'pendingApproval.whatNow': 'පන්සල් කාර්යාලය ලියාපදිංචිය සමාලෝචනය කරයි. අනුමැතිය ලැබුණු වහාම ගිණුම විවෘත වේ - එවිට නැවත පිළිබඳින්න.',
     'pendingApproval.viewAccount': 'මගේ ගිණුම බලන්න',
     'pendingApproval.signOut': 'ඉවත් වන්න',
     /* ---------------- දාන කළමනාකරණය (පන්සල් පරිපාලක) ---------------- */
@@ -3445,7 +3445,7 @@ export const si: Record<string, string> = {
     'families.transferModal.customTempleName': 'විහාරස්ථානයේ නම',
     'families.transferModal.customTemplePlaceholder': 'උදා: පාරමිතා බෝධි විහාරය',
     'families.transferModal.templesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන {{count}}ක් හමුවිය',
-    'families.transferModal.noTemplesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන හමු නොවීය — පහතින් විස්තර ඇතුළත් කරන්න',
+    'families.transferModal.noTemplesInDistrict': '{{district}} දිස්ත්‍රික්කයේ ලියාපදිංචි විහාරස්ථාන හමු නොවීය - පහතින් විස්තර ඇතුළත් කරන්න',
     'families.transferModal.loadingTemples': 'ලියාපදිංචි විහාරස්ථාන පූරණය වෙමින්...',
     'families.transferModal.regCodeLabel': 'විහාර ලියාපදිංචි / ශාසනාරක්ෂක කේතය',
     'families.transferModal.regCodePlaceholder': 'උදා: TPL-2026-9999',

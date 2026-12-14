@@ -99,7 +99,7 @@ export default function approvalEmail({
                         <p style="${CSS.paragraph}">Hello ${name},</p>
 
                         <p style="${CSS.paragraph}">
-                            The temple office has approved your registration as a Temple Administrator.
+                            Quick Solutions (PVT) Ltd. has approved your registration as a Temple Administrator.
                             You can sign in now and register the details of your temple.
                         </p>
 
@@ -134,7 +134,7 @@ export default function approvalEmail({
     const text = [
         `Hello ${firstName?.trim() || "there"},`,
         "",
-        "The temple office has approved your registration as a Temple Administrator. You can sign in now and register the details of your temple.",
+        "Quick Solutions (PVT) Ltd. has approved your registration as a Temple Administrator. You can sign in now and register the details of your temple.",
         "",
         "Sign in:",
         signInUrl,
@@ -185,7 +185,7 @@ export function rejectionEmail({
                         <p style="${CSS.paragraph}">Hello ${name},</p>
 
                         <p style="${CSS.paragraph}">
-                            The temple office has reviewed your registration as a Temple Administrator and could
+                            Quick Solutions (PVT) Ltd. has reviewed your registration as a Temple Administrator and could
                             not approve it. This is the reason they gave:
                         </p>
 
@@ -221,7 +221,7 @@ export function rejectionEmail({
     const text = [
         `Hello ${firstName?.trim() || "there"},`,
         "",
-        "The temple office has reviewed your registration as a Temple Administrator and could not approve it. This is the reason they gave:",
+        "Quick Solutions (PVT) Ltd. has reviewed your registration as a Temple Administrator and could not approve it. This is the reason they gave:",
         "",
         reason?.trim() || "No reason was given.",
         "",
@@ -260,7 +260,7 @@ export function awaitingApproval(firstName: string): { subject: string; html: st
 
                         <p style="${CSS.paragraph}">
                             Your email address has been confirmed. Because this is a Temple Administrator
-                            account, the temple office now reviews the registration before it can be used.
+                            account, Quick Solutions (PVT) Ltd. now reviews the registration before it can be used.
                         </p>
 
                         <p style="${CSS.paragraph}">
@@ -274,7 +274,7 @@ export function awaitingApproval(firstName: string): { subject: string; html: st
     const text = [
         `Hello ${firstName?.trim() || "there"},`,
         "",
-        "Your email address has been confirmed. Because this is a Temple Administrator account, the temple office now reviews the registration before it can be used.",
+        "Your email address has been confirmed. Because this is a Temple Administrator account, Quick Solutions (PVT) Ltd. now reviews the registration before it can be used.",
         "",
         "You do not have to do anything else. You will get another email as soon as the decision is made, and you can sign in from that point if it is approved.",
         "",

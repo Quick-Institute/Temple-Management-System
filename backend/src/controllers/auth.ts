@@ -159,7 +159,7 @@ export const register = async (req: Request, res: Response) => {
         success: true,
         message: verification.sent
             ? data.role === "temple-admin"
-                ? "Registration successful. Confirm your email address, then wait for the temple office to approve the account."
+                ? "Registration successful. Confirm your email address, then wait for Quick Solutions (PVT) Ltd. to approve the account."
                 : "Registration successful. Check your inbox to confirm your email address."
             : "Registration successful, but the confirmation email could not be sent. Use /auth/resend-verification once SMTP is configured.",
         user: User.publicUser(user),
@@ -309,7 +309,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
         return;
     }
 
-    /* A suspended account keeps its password: the temple office has to lift the suspension. */
+    /* A suspended account keeps its password: Quick Solutions (PVT) Ltd. has to lift the suspension. */
     if (user.status === "suspended") {
         res.json(generic);
         return;
@@ -387,7 +387,7 @@ const resetTokenProblem = async (token: string): Promise<ResetTokenProblem | und
     if (user.status === "suspended") {
         return {
             status: 403,
-            message: "This account is suspended. Contact the temple office.",
+            message: "This account is suspended. Contact Quick Solutions (PVT) Ltd.",
             code: "ACCOUNT_SUSPENDED",
         };
     }
@@ -510,7 +510,7 @@ export const login = async (req: Request, res: Response) => {
     }
 
     if (user.status === "suspended") {
-        throw new ApiError(403, "This account is suspended. Contact the temple office.", {
+        throw new ApiError(403, "This account is suspended. Contact Quick Solutions (PVT) Ltd.", {
             code: "ACCOUNT_SUSPENDED",
         });
     }
@@ -518,7 +518,7 @@ export const login = async (req: Request, res: Response) => {
     if (user.status === "rejected") {
         throw new ApiError(
             403,
-            "This registration was rejected. Check the reason in the email from the temple office, or register again.",
+            "This registration was rejected. Check the reason in the email from Quick Solutions (PVT) Ltd., or register again.",
             {code: "ACCOUNT_REJECTED"}
         );
     }
@@ -544,7 +544,7 @@ export const login = async (req: Request, res: Response) => {
     res.json({
         success: true,
         message: pendingApproval
-            ? "Signed in. Your account is waiting for approval from the temple office."
+            ? "Signed in. Your account is waiting for approval from Quick Solutions (PVT) Ltd."
             : "Signed in.",
         pendingApproval,
         user: User.publicUser(user),

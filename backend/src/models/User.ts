@@ -409,7 +409,7 @@ export const setAvatar = async (id: string, avatar: Avatar): Promise<Avatar> => 
  * Temple Admin approvals
  *
  * A Temple Admin registers themselves through the public form, so the account is created as
- * 'pending' and the platform office decides. These read that queue and write the decision; nothing
+ * 'pending' and Quick Solutions (PVT) Ltd. decides. These read that queue and write the decision; nothing
  * here touches any other role, because nobody else's account is approved by the office.
  * ------------------------------------------------------------------------- */
 

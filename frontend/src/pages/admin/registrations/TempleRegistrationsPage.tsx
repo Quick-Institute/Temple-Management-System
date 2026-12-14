@@ -2,7 +2,7 @@
  * Temple Admin approvals - the Super Administrator's queue for the public registration form.
  *
  * Anybody can fill in the Temple Admin registration form, so the account it creates is not usable on
- * its own: it waits as `pending` until the platform office approves it. This page is that gate -
+ * its own: it waits as `pending` until Quick Solutions (PVT) Ltd. approves it. This page is that gate -
  * approve (the account can sign in), reject (with the reason the person will be told), or reopen a
  * decision that has to be taken back.
  *
@@ -379,7 +379,7 @@ const RequestForm = ({
                             {row.status === 'pending' && (
                                 <>
                                     <button type="button" onClick={onApprove} disabled={busy}
-                                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0284C7] px-4 text-[12.5px] font-bold text-white shadow-md shadow-sky-600/25 transition-all hover:bg-[#0369A1] disabled:cursor-wait disabled:opacity-60">
+                                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sage-600 px-4 text-[12.5px] font-bold text-white shadow-md shadow-sky-600/25 transition-all hover:bg-[#0369A1] disabled:cursor-wait disabled:opacity-60">
                                         {busy ? <RefreshCw size={15} className="animate-spin"/> :
                                             <BadgeCheck size={15}/>}
                                         {t('reg.approve')}
@@ -631,7 +631,7 @@ export const TempleRegistrationsPage = () => {
                         {staleOpen && (
                             <FormAlert tone="info" icon="info" title={t('reg.form.movedNotice')}>
                                 <button type="button" onClick={() => setOpenId(null)}
-                                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:bg-[#0369A1]">
+                                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-sage-600 px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:bg-sage-700">
                                     {t('reg.form.backToQueue')}
                                 </button>
                             </FormAlert>
@@ -728,7 +728,7 @@ export const TempleRegistrationsPage = () => {
                                                     }}
                                                     className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-bold whitespace-nowrap transition ${
                                                         selected
-                                                            ? 'bg-[#0284C7] text-white shadow-sm shadow-sky-600/25'
+                                                            ? 'bg-sage-600 text-white shadow-sm shadow-sky-600/25'
                                                             : 'text-[#334155] hover:bg-sky-50 hover:text-sky-800'
                                                     }`}>
                                                     {t(item.labelKey)}
@@ -776,7 +776,7 @@ export const TempleRegistrationsPage = () => {
                                     </div>
                                 ) : (
                                     <div className="table-wrap">
-                                        <table className="tbl min-w-[56rem]">
+                                        <table className="tbl min-w-4xl">
                                             <thead>
                                             <tr>
                                                 <th scope="col">{t('reg.colApplicant')}</th>
@@ -807,7 +807,7 @@ export const TempleRegistrationsPage = () => {
                                                                     <div className="min-w-0">
                                                                         <button type="button"
                                                                                 onClick={() => setOpenId(row.id)}
-                                                                                className="text-left text-[12.5px] font-bold whitespace-nowrap text-[#0F172A] underline-offset-2 transition hover:text-[#0284C7] hover:underline">
+                                                                                className="text-left text-[12.5px] font-bold whitespace-nowrap text-[#0F172A] underline-offset-2 transition hover:text-sage-600 hover:underline">
                                                                             {name}
                                                                         </button>
                                                                         <p className="text-[11.5px] break-all text-[#64748B]">{row.email}</p>
@@ -869,7 +869,7 @@ export const TempleRegistrationsPage = () => {
                                                                                 type="button"
                                                                                 onClick={() => decide(row.id, () => approvalApi.approve(row.id), 'reg.doneApproved')}
                                                                                 disabled={busy !== null}
-                                                                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#0284C7] px-2.5 text-[12px] font-bold text-white transition hover:bg-[#0369A1] disabled:cursor-wait disabled:opacity-60">
+                                                                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-sage-600 px-2.5 text-[12px] font-bold text-white transition hover:bg-sage-700 disabled:cursor-wait disabled:opacity-60">
                                                                                 {isBusy ? <RefreshCw size={13}
                                                                                                      className="animate-spin"/> :
                                                                                     <BadgeCheck
@@ -940,7 +940,7 @@ export const TempleRegistrationsPage = () => {
                                                     aria-current={number === page ? 'page' : undefined}
                                                     className={`min-h-8 min-w-8 rounded-lg border px-2 text-[12px] font-bold tabular-nums transition ${
                                                         number === page
-                                                            ? 'border-[#0284C7] bg-[#0284C7] text-white'
+                                                            ? 'border-sage-600 bg-sage-600 text-white'
                                                             : 'border-[#E2E8F0] bg-white text-[#334155] hover:bg-[#F8FAFC]'
                                                     }`}>
                                                     {number}

@@ -2,12 +2,12 @@ import type {ReactNode} from 'react'
 import {useLocation, useNavigate} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
 import {Clock, LogOut, UserRound} from 'lucide-react'
-import {AppShell} from '../layouts/AppShell.tsx'
-import {useAuth} from '../context/AuthContext.tsx'
-import {adminRoutes} from '../routes/adminRoutes.ts'
+import {AppShell} from '../layouts/AppShell'
+import {useAuth} from '../context/AuthContext'
+import {adminRoutes} from '../routes/adminRoutes'
 
 /*
- * A Temple Admin signs in the moment they register; the temple office approves the account
+ * A Temple Admin signs in the moment they register; Quick Solutions (PVT) Ltd. approves the account
  * afterwards. Until it does, the API refuses every operation (403 ACCOUNT_PENDING_APPROVAL) and this
  * gate stops the screens from being opened at all.
  *
