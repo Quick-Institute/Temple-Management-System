@@ -10,6 +10,7 @@ import {
     CircleCheck,
     FileText,
     Landmark,
+    Loader2,
     Lock,
     Mail,
     MapPin,
@@ -26,17 +27,18 @@ import {
     UserCog,
     UserPlus,
     Users2,
+    X,
 } from 'lucide-react'
-import {AppShell} from '../../layouts/AppShell'
-import TempleFooterWave from '../../components/TempleFooterWave'
+import {AppShell} from '../../layouts/AppShell.tsx'
+import TempleFooterWave from '../../components/TempleFooterWave.tsx'
 import {useTranslation} from 'react-i18next'
-import type {CoAdministrator, TempleRecord} from '../../data/templeStatus'
-import {canDrop, coAdminRoleShort, daysUntilErase, prettyDate, statusTone} from '../../data/templeStatus'
-import {DISTRICTS} from '../../data/temples'
-import {adminRoutes} from '../../routes/adminRoutes'
-import {useAuth} from '../../context/AuthContext'
-import {refreshMyTemples} from '../../hooks/useActiveTemple'
-import {usePermissions} from '../../hooks/usePermissions'
+import type {CoAdministrator, TempleRecord} from '../../data/templeStatus.ts'
+import {canDrop, coAdminRoleShort, daysUntilErase, prettyDate} from '../../data/templeStatus.ts'
+import {DISTRICTS} from '../../data/temples.ts'
+import {adminRoutes} from '../../routes/adminRoutes.ts'
+import {useAuth} from '../../context/AuthContext.tsx'
+import {refreshMyTemples} from '../../hooks/useActiveTemple.ts'
+import {usePermissions} from '../../hooks/usePermissions.ts'
 import {
     canAppointCoAdminFor,
     canCreateTemple,
@@ -44,12 +46,15 @@ import {
     canEditTempleRecord,
     canRestoreTempleRecord,
     canReviewTemples,
-} from '../../data/templeAccess'
-import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess'
-import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision'
-import {ApiRequestError} from '../../services/authApi'
-import {templeApi} from '../../services/templeApi'
-import {toTempleRecord} from '../../services/templeRecord'
+} from '../../data/templeAccess.ts'
+import {PageHero} from '../../components/temple/FormPageKit.tsx'
+import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess.tsx'
+import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision.tsx'
+import {CoAdminPermissionTable} from '../../components/temple/CoAdminPermissionTable.tsx'
+import {CO_ADMIN_MODULES, grantedCount} from '../../data/coAdminPermissions.ts'
+import {ApiRequestError} from '../../services/authApi.ts'
+import {templeApi} from '../../services/templeApi.ts'
+import {toTempleRecord} from '../../services/templeRecord.ts'
 
 /** A message from the API that reads the way the screen needs it to. */
 const messageOf = (error: unknown): string =>
@@ -57,9 +62,9 @@ const messageOf = (error: unknown): string =>
 
 /** One label above one value - the only row style on this page. */
 const Row = ({label, children}: { label: string; children: React.ReactNode }) => (
-    <div className="border-b border-line-soft py-3">
-        <div className="text-[0.92rem] font-semibold tracking-[0.06em] text-muted uppercase">{label}</div>
-        <div className="mt-0.5 text-[1.18rem] font-medium wrap-break-word text-ink">{children}</div>
+    <div className="border-b border-[#E7EEF5] py-3 last:border-b-0">
+        <div className="text-[11px] font-bold tracking-wider text-sage-900 uppercase">{label}</div>
+        <div className="mt-1 text-[0.95rem] leading-relaxed font-medium wrap-break-word text-[#0F172A]">{children}</div>
     </div>
 )
 
@@ -69,11 +74,11 @@ const Card = ({icon, title, action, children}: {
     action?: React.ReactNode
     children: React.ReactNode
 }) => (
-    <section className="section-card">
-        <div className="section-card-head">
+    <section className="rounded-2xl border border-[#DBE7F1] bg-white shadow-[0_1px_2px_rgba(15,43,61,0.05)]">
+        <div className="flex items-center gap-3 border-b border-[#E7EEF5] px-4 py-3 sm:px-5">
             <span
-                className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-accent-gold-50 text-status-amber">{icon}</span>
-            <h2 className="font-temple text-[1.32rem] font-semibold text-ink">{title}</h2>
+                className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-[#E6F3FB] text-[#0c7bb3]">{icon}</span>
+            <h2 className="text-[0.98rem] font-bold text-[#0F172A]">{title}</h2>
             {action && <span className="ml-auto">{action}</span>}
         </div>
         <div className="px-4 sm:px-5">{children}</div>
@@ -108,6 +113,10 @@ export const TempleDetailsPage = () => {
     const [actionError, setActionError] = useState<string | null>(null)
     /* Which Co-Administrator is open in the form: a new one (null draft) or one being edited. */
     const [coAdminForm, setCoAdminForm] = useState<{ admin: CoAdministrator | null } | null>(null)
+    /* Which Co-Administrator's permission table is open - one at a time keeps the card readable. */
+    const [permissionFor, setPermissionFor] = useState<string | null>(null)
+    /* Which Co-Administrator is waiting for the "Remove this appointment?" confirmation. */
+    const [removing, setRemoving] = useState<string | null>(null)
     const location = useLocation()
     const [tab, setTab] = useState<TabKey>('summary')
     const flashState = location.state as { flash?: string; warning?: string } | null
@@ -231,43 +240,33 @@ export const TempleDetailsPage = () => {
         <AppShell footer={<TempleFooterWave/>}>
             <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
 
-                {/* Header */}
-                <header className="flex flex-col gap-3">
-                    <Link to={adminRoutes.templeInformation}
-                          className="inline-flex w-fit items-center gap-2 text-[1rem] font-semibold text-ink-soft hover:text-ink">
-                        <ArrowLeft size={18}/> {t('details.backToAll')}
-                    </Link>
+                {/* Header - the same hero the Add Temple form opens with, so a record and its form
+                    read as one screen. */}
+                <PageHero
+                    backTo={adminRoutes.templeInformation}
+                    backLabel={t('details.backToAll')}
+                    badges={[
+                        {label: t(`temple.status.${temple.status}`), tone: 'sky'},
+                        {label: t('common.templeAdmin'), tone: 'emerald'},
+                    ]}
+                    lead={`${temple.village}, ${district(temple.district)}`}
+                    title={temple.name}
+                    meta={temple.registrationId ?? t('list.onApproval')}
+                    tagline={t('common.heroTagline')}
+                    verse={{line1: t('common.heroBlessingLine1'), line2: t('common.heroBlessingLine2')}}
+                />
 
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="min-w-0">
-                            <h1 className="font-temple text-[1.85rem] leading-tight font-semibold text-ink sm:text-[2.2rem]">
-                                {temple.name}
-                            </h1>
-                            <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                                <span
-                                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-[1.02rem] font-semibold ${statusTone[temple.status]}`}>
-                                    <span
-                                        className="h-2 w-2 rounded-full bg-current"/>{t(`temple.status.${temple.status}`)}
-                                </span>
-                                <span className="text-[1.08rem] text-ink-soft">
-                                    {temple.village}, {district(temple.district)}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                            {mayEdit && (
-                                <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${temple.id}`}
-                                      className="btn btn-primary">
-                                    <Pencil size={18}/> {t('details.editTemple')}
-                                </Link>
-                            )}
-                            <button type="button" className="btn btn-outline" onClick={() => window.print()}>
-                                <Printer size={18}/> {t('common.print')}
-                            </button>
-                        </div>
-                    </div>
-                </header>
+                <div className="flex flex-wrap gap-2">
+                    {mayEdit && (
+                        <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${temple.id}`}
+                              className="btn btn-primary btn-sm">
+                            <Pencil size={16}/> {t('details.editTemple')}
+                        </Link>
+                    )}
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
+                        <Printer size={16}/> {t('common.print')}
+                    </button>
+                </div>
 
                 {role === 'coAdmin' && (
                     <div
@@ -420,31 +419,36 @@ export const TempleDetailsPage = () => {
                         },
                     ].map((item) => (
                         <div key={item.label}
-                             className="flex items-center gap-3.5 rounded-2xl border border-line bg-paper px-4 py-4">
+                             className="flex items-center gap-3.5 rounded-2xl border border-[#DBE7F1] bg-white px-4 py-4 shadow-[0_1px_2px_rgba(15,43,61,0.05)]">
                             <span className={`grid h-12 w-12 flex-none place-items-center rounded-xl ${item.tone}`}>
                                 {item.icon}
                             </span>
                             <div className="min-w-0">
-                                <div className="text-[1.42rem] leading-tight font-semibold wrap-break-word text-ink">
+                                <div className="text-[1.28rem] leading-tight font-bold wrap-break-word text-[#0F172A]">
                                     {item.value}
                                 </div>
-                                <div className="text-[1.02rem] text-muted">{item.label}</div>
+                                <div
+                                    className="mt-0.5 text-[11px] font-bold tracking-wider text-sage-900 uppercase">
+                                    {item.label}
+                                </div>
                             </div>
                         </div>
                     ))}
                 </div>
 
-                {/* Sections as big tabs - one thing on screen at a time */}
-                <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('details.tabsAria')}>
+                {/* Sections as tabs - one thing on screen at a time, drawn like the form sections */}
+                <div
+                    className="grid grid-cols-2 gap-2 rounded-2xl border border-[#DBE7F1] bg-white p-1.5 sm:grid-cols-3 lg:grid-cols-5"
+                    role="tablist" aria-label={t('details.tabsAria')}>
                     {TABS.map((item) => {
                         const active = tab === item.key
                         return (
                             <button key={item.key} type="button" role="tab" aria-selected={active}
                                     onClick={() => setTab(item.key)}
-                                    className={`min-h-12 rounded-full border px-5 text-[1.08rem] font-semibold transition ${
+                                    className={`min-h-11 rounded-xl px-3 text-[0.88rem] font-bold transition ${
                                         active
-                                            ? 'border-sage-800 bg-sage-800 text-white'
-                                            : 'border-line bg-white text-ink-soft hover:border-sage-300 hover:bg-sage-50'
+                                            ? 'bg-[#E6F3FB] text-sage-900 shadow-[inset_0_0_0_1px_#BAE6FD]'
+                                            : 'text-[#64748B] hover:bg-[#F4F9FD] hover:text-[#0F172A]'
                                     }`}>
                                 {t(item.labelKey)}
                             </button>
@@ -515,7 +519,7 @@ export const TempleDetailsPage = () => {
                 )}
 
                 {tab === 'people' && (
-                    <div className="flex flex-col gap-4">
+                    <div className="flex w-full flex-col gap-4">
                         <Card icon={<UserCog size={19}/>} title={t('details.coAdmins')}
                               action={mayAppoint ? (
                                   <button type="button" className="btn btn-outline btn-sm"
@@ -585,7 +589,60 @@ export const TempleDetailsPage = () => {
                                                             <Pause size={16}/> {t('details.suspend')}
                                                         </button>
                                                     )}
+                                                    {/* The permission table: what this person may reach. */}
+                                                    <button type="button" className="btn btn-outline btn-sm"
+                                                            aria-expanded={permissionFor === admin.id}
+                                                            onClick={() => setPermissionFor((current) => current === admin.id ? null : admin.id)}>
+                                                        <ShieldCheck size={16}/> {t('details.permissions')}
+                                                        <span className="badge badge-muted ml-1">
+                                                            {grantedCount(admin.permissions)}/{CO_ADMIN_MODULES.length}
+                                                        </span>
+                                                    </button>
+                                                    {/* Withdrawing the appointment - asked twice, because it cannot be undone. */}
+                                                    {removing === admin.id ? (
+                                                        <span className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-[0.9rem] text-ink-soft">
+                                                                {t('details.removeCoAdminAsk')}
+                                                            </span>
+                                                            <button type="button"
+                                                                    className="btn btn-sm border-status-rose/40 bg-lotus-50 text-status-rose"
+                                                                    disabled={busy !== null}
+                                                                    onClick={() => run(`co-remove-${admin.id}`, async () => {
+                                                                        await templeApi.removeCoAdmin(templeId, admin.id)
+                                                                        setRemoving(null)
+                                                                        setPermissionFor(null)
+                                                                    })}>
+                                                                {busy === `co-remove-${admin.id}`
+                                                                    ? <Loader2 size={15} className="animate-spin"/>
+                                                                    : <Trash2 size={15}/>}
+                                                                {t('details.removeCoAdmin')}
+                                                            </button>
+                                                            <button type="button" className="btn btn-outline btn-sm"
+                                                                    onClick={() => setRemoving(null)}>
+                                                                <X size={15}/> {t('common.cancel')}
+                                                            </button>
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-outline btn-sm"
+                                                                onClick={() => setRemoving(admin.id)}>
+                                                            <Trash2 size={16}/> {t('details.removeCoAdmin')}
+                                                        </button>
+                                                    )}
                                                 </div>
+                                            )}
+
+                                            {mayAppoint && permissionFor === admin.id && (
+                                                <CoAdminPermissionTable
+                                                    templeId={templeId}
+                                                    coAdminId={admin.id}
+                                                    permissions={admin.permissions}
+                                                    busy={busy !== null}
+                                                    onSaved={(saved) => setTemple((current) => current && ({
+                                                        ...current,
+                                                        coAdmins: current.coAdmins.map((person) => person.id === admin.id
+                                                            ? {...person, permissions: saved}
+                                                            : person),
+                                                    }))}/>
                                             )}
                                         </div>
                                     ))}

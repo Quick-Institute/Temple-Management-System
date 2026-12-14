@@ -30,7 +30,15 @@ import {useTranslation} from 'react-i18next'
 import {refreshMyTemples} from '../../hooks/useActiveTemple'
 import {usePermissions} from '../../hooks/usePermissions'
 import {canReviewTemples, isAwaitingReview} from '../../data/templeAccess'
-import {canDrop, daysUntilErase, isEditable, prettyDate, statusTone, type TempleStatus} from '../../data/templeStatus'
+import {
+    canDrop,
+    daysUntilErase,
+    isEditable,
+    normaliseTempleStatus,
+    prettyDate,
+    statusTone,
+    type TempleStatus
+} from '../../data/templeStatus'
 import {adminRoutes} from '../../routes/adminRoutes'
 import {TempleTransfersCard} from './temple.transfers'
 import {ReviewApproveButton} from '../../components/temple/TempleReviewAccess'
@@ -116,9 +124,9 @@ const StatusBadge = ({status}: { status: TempleStatus }) => {
     const {t} = useTranslation()
     return (
         <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.85rem] font-semibold ${statusTone[status]}`}>
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.85rem] font-semibold ${statusTone[normaliseTempleStatus(status)]}`}>
             <span className="h-1.5 w-1.5 rounded-full bg-current"/>
-            {t(`temple.status.${status}`)}
+            {t(`temple.status.${normaliseTempleStatus(status)}`, {defaultValue: normaliseTempleStatus(status)})}
         </span>
     )
 }
@@ -182,7 +190,8 @@ const TempleCard = ({
     const seats = record.seats
     const place = [record.village, record.district].filter(Boolean).join(', ')
     const details = `${adminRoutes.templeInformation}/${record.id}`
-    const tone = ROW_TONE[record.status]
+    /* Belt and braces: an unknown status renders as Active instead of throwing. */
+    const tone = ROW_TONE[normaliseTempleStatus(record.status)]
 
     return (
         <article

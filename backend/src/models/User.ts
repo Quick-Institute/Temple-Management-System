@@ -18,13 +18,16 @@ export type UserRow = {
     temple_code: string | null;
     designation: string | null;
     designation_other: string | null;
-    committee: string | null;
-    committee_other: string | null;
+    committee_name: string | null;
+    custom_committee_name: string | null;
     nic: string | null;
     address: string | null;
     village: string | null;
     district: string | null;
     postal_code: string | null;
+    /** The picture (`/uploads/avatar/...`) and its key (`avatar/<file>`); both may be absent on an older row. */
+    avatar_url: string | null;
+    avatar_public_id: string | null;
     email_verified: boolean;
     email_verified_at: Date | null;
     status: string;
@@ -36,10 +39,11 @@ export type UserRow = {
 export type PublicUser = ReturnType<typeof publicUser>;
 
 const COLUMNS = `
-    id, role, first_name, last_name, email, phone, password_hash,
+    id, role, first_name, last_name, name, email, phone, password_hash,
     temple_id, temple_name, temple_code,
-    designation, designation_other, committee, committee_other,
+    designation, designation_other, committee_name, custom_committee_name,
     nic, address, village, district, postal_code,
+    avatar_url, avatar_public_id,
     email_verified, email_verified_at, status, created_at, updated_at
 `;
 
@@ -57,13 +61,16 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
         templeCode: row.temple_code ?? null,
         designation: row.designation ?? null,
         designationOther: row.designation_other ?? null,
-        committee: row.committee ?? null,
-        committeeOther: row.committee_other ?? null,
+        committee: row.committee_name ?? null,
+        committeeOther: row.custom_committee_name ?? null,
         nic: row.nic ?? null,
         address: row.address ?? null,
         village: row.village ?? null,
         district: row.district ?? null,
         postalCode: row.postal_code ?? null,
+        /* Every endpoint that returns a user now returns the picture with it, so a listing can draw
+           the same avatar the top bar draws without a second request per row. */
+        avatarUrl: row.avatar_url ?? null,
         emailVerified: Boolean(row.email_verified),
         emailVerifiedAt: row.email_verified_at ?? null,
         status: row.status,
@@ -75,7 +82,7 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
 export const findByEmail = async (email: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM registration.users
+         FROM users
          WHERE LOWER(email) = LOWER($1)`,
         [email]
     );
@@ -85,9 +92,23 @@ export const findByEmail = async (email: string): Promise<UserRow | undefined> =
 export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM registration.users
+         FROM users
          WHERE UPPER(nic) = UPPER($1)`,
         [nic]
+    );
+    return rows[0];
+};
+
+/**
+ * The account holding this number, if any. `phone` is unique across the system: one number, one
+ * person - a number that already registered cannot be used to register again.
+ */
+export const findByPhone = async (phone: string): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `SELECT ${COLUMNS}
+         FROM users
+         WHERE phone = $1`,
+        [phone]
     );
     return rows[0];
 };
@@ -95,7 +116,7 @@ export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
 export const findById = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM registration.users
+         FROM users
          WHERE id = $1`,
         [id]
     );
@@ -114,8 +135,8 @@ export type NewUser = {
     templeCode: string | null;
     designation: string | null;
     designationOther: string | null;
-    committee: string | null;
-    committeeOther: string | null;
+    committee?: string | null;
+    committeeOther?: string | null;
     nic: string | null;
     address: string | null;
     village: string | null;
@@ -125,16 +146,18 @@ export type NewUser = {
 
 export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO registration.users (role, first_name, last_name, email, phone, password_hash,
-                                         temple_id, temple_name, temple_code,
-                                         designation, designation_other, committee, committee_other,
-                                         nic, address, village, district, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        `INSERT INTO users (role, first_name, last_name, name, email, phone, password_hash,
+                            temple_id, temple_name, temple_code,
+                            designation, designation_other, committee_name, custom_committee_name,
+                            nic, address, village, district, postal_code)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
          RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
             user.lastName,
+            /* The module lists and prints the full name; one row, one name. */
+            `${user.firstName} ${user.lastName}`.trim(),
             user.email,
             user.phone,
             user.passwordHash,
@@ -158,7 +181,7 @@ export const create = async (user: NewUser): Promise<UserRow> => {
 /** Saves a new password hash. Used by POST /api/auth/reset-password. */
 export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `UPDATE registration.users
+        `UPDATE users
          SET password_hash = $2,
              updated_at    = now()
          WHERE id = $1
@@ -170,7 +193,7 @@ export const updatePassword = async (id: string, passwordHash: string): Promise<
 
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `UPDATE registration.users
+        `UPDATE users
          SET email_verified    = TRUE,
              email_verified_at = now()
          WHERE id = $1
@@ -191,10 +214,10 @@ export const upsertSuperAdmin = async (input: {
     phone: string;
 }): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO registration.users
-         (role, first_name, last_name, email, phone, password_hash,
+        `INSERT INTO users
+         (role, first_name, last_name, name, email, phone, password_hash,
           email_verified, email_verified_at, status)
-         VALUES ('super-admin', $1, $2, $3, $4, $5, TRUE, now(), 'active')
+         VALUES ('super-admin', $1, $2, $3, $4, $5, $6, TRUE, now(), 'active')
          ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
                                            password_hash     = EXCLUDED.password_hash,
                                            email_verified    = TRUE,
@@ -202,7 +225,14 @@ export const upsertSuperAdmin = async (input: {
                                            status            = 'active',
                                            updated_at        = now()
          RETURNING ${COLUMNS}`,
-        [input.firstName, input.lastName, input.email, input.phone, input.passwordHash]
+        [
+            input.firstName,
+            input.lastName,
+            `${input.firstName} ${input.lastName}`.trim(),
+            input.email,
+            input.phone,
+            input.passwordHash,
+        ]
     );
     return rows[0];
 };
@@ -269,7 +299,7 @@ export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise
 
     params.push(id);
     const {rows} = await pool.query<UserRow>(
-        `UPDATE registration.users
+        `UPDATE users
          SET ${sets.join(", ")},
              updated_at = now()
          WHERE id = $${params.length}
@@ -282,7 +312,7 @@ export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise
 /** Replaces the hash after the current password has been checked by the controller. */
 export const setPassword = async (id: string, passwordHash: string): Promise<void> => {
     await pool.query(
-        `UPDATE registration.users
+        `UPDATE users
          SET password_hash = $2,
              updated_at = now()
          WHERE id = $1`,
@@ -299,7 +329,7 @@ export const readPreferences = async (id: string): Promise<Preferences> => {
     try {
         const {rows} = await pool.query<{ preferences: Partial<Preferences> | null }>(
             `SELECT preferences
-             FROM registration.users
+             FROM users
              WHERE id = $1`,
             [id]
         );
@@ -315,7 +345,7 @@ export const writePreferences = async (id: string, patch: Partial<Preferences>):
     const merged = {...(await readPreferences(id)), ...patch};
     try {
         await pool.query(
-            `UPDATE registration.users
+            `UPDATE users
              SET preferences = $2::jsonb,
                  updated_at = now()
              WHERE id = $1`,
@@ -326,4 +356,252 @@ export const writePreferences = async (id: string, patch: Partial<Preferences>):
         if (!missingColumn(error)) throw error;
     }
     return merged;
+};
+
+/* ---------------------------------------------------------------------------
+ * The profile picture
+ *
+ * `avatar_url` is what the screens render, `avatar_public_id` is the key the upload service needs to delete
+ * the asset when it is replaced or removed. Both are read and written through these two functions
+ * only, so an older database (without the columns) degrades to "no picture" instead of failing the
+ * sign-in and profile screens.
+ * ------------------------------------------------------------------------- */
+
+export type Avatar = { url: string | null; publicId: string | null };
+
+export const NO_AVATAR: Avatar = {url: null, publicId: null};
+
+export const readAvatar = async (id: string): Promise<Avatar> => {
+    try {
+        const {rows} = await pool.query<{ avatar_url: string | null; avatar_public_id: string | null }>(
+            `SELECT avatar_url, avatar_public_id
+             FROM users
+             WHERE id = $1`,
+            [id]
+        );
+        const row = rows[0];
+        return row ? {url: row.avatar_url ?? null, publicId: row.avatar_public_id ?? null} : NO_AVATAR;
+    } catch (error) {
+        if (missingColumn(error)) return NO_AVATAR;
+        throw error;
+    }
+};
+
+/** Stores a new picture and answers what was there before, so the caller can destroy the old asset. */
+export const setAvatar = async (id: string, avatar: Avatar): Promise<Avatar> => {
+    const previous = await readAvatar(id);
+    try {
+        await pool.query(
+            `UPDATE users
+             SET avatar_url = $2,
+                 avatar_public_id = $3,
+                 updated_at = now()
+             WHERE id = $1`,
+            [id, avatar.url, avatar.publicId]
+        );
+    } catch (error) {
+        if (!missingColumn(error)) throw error;
+    }
+    return previous;
+};
+
+/* ---------------------------------------------------------------------------
+ * Temple Admin approvals
+ *
+ * A Temple Admin registers themselves through the public form, so the account is created as
+ * 'pending' and Quick Solutions (PVT) Ltd. decides. These read that queue and write the decision; nothing
+ * here touches any other role, because nobody else's account is approved by the office.
+ * ------------------------------------------------------------------------- */
+
+/** The statuses a Temple Admin account can be in, in the order the office meets them. */
+export const TEMPLE_ADMIN_STATUSES = ["pending", "active", "rejected", "suspended"] as const;
+export type TempleAdminStatus = (typeof TEMPLE_ADMIN_STATUSES)[number];
+
+/** One row of the approval queue - everything needed to decide without opening another screen. */
+export type TempleAdminRequest = {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    /** Their post at the temple, from the registration form. */
+    designation: string | null;
+    /** Filled in only when the post was "Other" - the words they typed. */
+    designationOther: string | null;
+    status: TempleAdminStatus;
+    /** False while the person has not clicked the link in the confirmation email. */
+    emailVerified: boolean;
+    createdAt: string;
+    approvedAt: string | null;
+    approvedBy: string | null;
+    /** The office person who took the decision, resolved from approved_by for the detail form. */
+    approvedByName: string | null;
+    /** Why it was rejected - sent back to the person and shown on the row. */
+    reviewNote: string | null;
+    reviewedAt: string | null;
+};
+
+export type ApprovalList = {
+    requests: TempleAdminRequest[];
+    total: number;
+    counts: Record<string, number>;
+};
+
+const APPROVAL_COLUMNS = `
+    u."id", u."first_name", u."last_name", u."email", u."phone",
+    u."designation", u."designation_other", u."status", u."email_verified", u."created_at",
+    u."approved_at", u."approved_by", u."review_note", u."reviewed_at",
+    NULLIF(TRIM(COALESCE(a."first_name", '') || ' ' || COALESCE(a."last_name", '')), '') AS "approver_name"`;
+
+type ApprovalDbRow = {
+    id: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone: string;
+    designation: string | null;
+    designation_other: string | null;
+    status: TempleAdminStatus;
+    email_verified: boolean;
+    created_at: Date | string;
+    approved_at: Date | string | null;
+    approved_by: string | null;
+    review_note: string | null;
+    reviewed_at: Date | string | null;
+    approver_name: string | null;
+};
+
+const isoOrNull = (value: Date | string | null): string | null => {
+    if (!value) return null;
+    return value instanceof Date ? value.toISOString() : String(value);
+};
+
+const toRequest = (row: ApprovalDbRow): TempleAdminRequest => ({
+    id: row.id,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    email: row.email,
+    phone: row.phone,
+    designation: row.designation,
+    designationOther: row.designation_other,
+    status: row.status,
+    emailVerified: Boolean(row.email_verified),
+    createdAt: isoOrNull(row.created_at) as string,
+    approvedAt: isoOrNull(row.approved_at),
+    approvedBy: row.approved_by,
+    approvedByName: row.approver_name ?? null,
+    reviewNote: row.review_note,
+    reviewedAt: isoOrNull(row.reviewed_at),
+});
+
+export type ApprovalListOptions = {
+    /** One of TEMPLE_ADMIN_STATUSES, or "all". */
+    status?: string;
+    /** Matched against name, email and their post. */
+    search?: string;
+    page?: number;
+    limit?: number;
+};
+
+/** The queue, newest registration first, with a count per status for the tabs. */
+export const listTempleAdminRequests = async (options: ApprovalListOptions): Promise<ApprovalList> => {
+    const where: string[] = [`u."role" = 'temple-admin'`];
+    const params: unknown[] = [];
+
+    const status = options.status && options.status !== "all" ? options.status : "";
+    if (status) {
+        params.push(status);
+        where.push(`u."status" = $${params.length}`);
+    }
+
+    if (options.search) {
+        params.push(`%${options.search}%`);
+        const p = `$${params.length}`;
+        where.push(
+            `(u."first_name" ILIKE ${p} OR u."last_name" ILIKE ${p} OR u."email" ILIKE ${p}
+              OR u."designation" ILIKE ${p} OR u."designation_other" ILIKE ${p}
+              OR (u."first_name" || ' ' || u."last_name") ILIKE ${p})`
+        );
+    }
+
+    const clause = `WHERE ${where.join(" AND ")}`;
+
+    /* The counts keep the search (so the tabs describe what is on screen) and drop the status. */
+    const countWhere = where.filter((part) => !part.startsWith('u."status"'));
+    const countParams = params.filter((param) => param !== status);
+    const countColumns = TEMPLE_ADMIN_STATUSES.map(
+        (value, index) =>
+            `SUM(CASE WHEN u."status" = '${value}' THEN 1 ELSE 0 END)::int AS "s${index}"`
+    ).join(",\n                ");
+
+    const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
+    const page = Math.max(options.page ?? 1, 1);
+
+    const [totalResult, countResult, rows] = await Promise.all([
+        pool.query<{ total: number }>(
+            `SELECT COUNT(*)::int AS total
+             FROM users u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+            countParams
+        ),
+        pool.query<Record<string, number>>(
+            `SELECT ${countColumns}
+             FROM users u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+            countParams
+        ),
+        pool.query<ApprovalDbRow>(
+            `SELECT ${APPROVAL_COLUMNS}
+             FROM users u
+                      LEFT JOIN users a ON a."id"::text = u."approved_by"
+                 ${clause}
+             ORDER BY u."created_at" DESC
+             LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+            [...params, limit, (page - 1) * limit]
+        ),
+    ]);
+
+    const counts: Record<string, number> = {all: 0};
+    const countRow = countResult.rows[0] ?? {};
+    TEMPLE_ADMIN_STATUSES.forEach((value, index) => {
+        const count = Number(countRow[`s${index}`] ?? 0);
+        counts[value] = count;
+        counts.all += count;
+    });
+
+    return {requests: rows.rows.map(toRequest), total: totalResult.rows[0]?.total ?? 0, counts};
+};
+
+export const findTempleAdminRequest = async (id: string): Promise<TempleAdminRequest | undefined> => {
+    const {rows} = await pool.query<ApprovalDbRow>(
+        `SELECT ${APPROVAL_COLUMNS}
+         FROM users u
+                  LEFT JOIN users a ON a."id"::text = u."approved_by"
+         WHERE u."id" = $1
+           AND u."role" = 'temple-admin'`,
+        [id]
+    );
+    return rows[0] ? toRequest(rows[0]) : undefined;
+};
+
+/**
+ * Writes one decision. Approving sets the account live and stamps who did it; rejecting stores the
+ * reason and leaves the account unusable; reopening puts it back in the queue.
+ */
+export const decideTempleAdminRequest = async (
+    id: string,
+    decision: { status: TempleAdminStatus; note?: string | null; by: string }
+): Promise<TempleAdminRequest | undefined> => {
+    const {rows} = await pool.query<ApprovalDbRow>(
+        `UPDATE users u
+         SET "status"      = $2::text,
+             "approved_at" = CASE WHEN $2::text = 'active' THEN now() ELSE NULL END,
+             "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text ELSE NULL END,
+             "review_note" = $4,
+             "reviewed_at" = now(),
+             "updated_at"  = now()
+         WHERE u."id" = $1
+           AND u."role" = 'temple-admin'
+         RETURNING ${APPROVAL_COLUMNS}`,
+        [id, decision.status, decision.by, decision.note ?? null]
+    );
+    return rows[0] ? toRequest(rows[0]) : undefined;
 };

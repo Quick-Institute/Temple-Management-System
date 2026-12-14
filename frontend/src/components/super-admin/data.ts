@@ -6,7 +6,7 @@ export const summary = [
         change: '12 this month',
         icon: 'landmark-dome',
         tone: 'blue',
-        to: '/temples'
+        to: '/temple'
     },
     {
         title: 'Total Users',
@@ -35,7 +35,7 @@ export const workflow = [
 ];
 
 export const quickActions = [
-    {title: 'Review Registrations', icon: 'landmark-dome', tone: 'green', to: '/temples', query: '?status=pending'},
+    {title: 'Review Registrations', icon: 'landmark-dome', tone: 'green', to: '/temple-registration', query: ''},
     {title: 'Manage Platform Users', icon: 'users', tone: 'purple', to: '/user-management'},
     {title: 'Manage User Roles', icon: 'fa6-solid:key', tone: 'blue', to: '/user-management', query: '?tab=roles'},
     {title: 'System Configuration', icon: 'gear', tone: 'amber', to: '/system-settings'},

@@ -17,6 +17,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Uploaded files (profile pictures, attachments) - runtime data, not source
+uploads/
+
 # Runtime files
 *.pid
 *.seed
@@ -54,4 +57,3 @@ desktop.ini
 *.pem
 *.key
 *.cert
-

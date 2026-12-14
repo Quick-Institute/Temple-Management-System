@@ -11,8 +11,8 @@ import ApiError from "./utils/errors.js";
 import eventAttendanceRoutes from "./routes/eventAttendance.routes.js";
 import announcementRoutes from "./routes/announcement.routes.js";
 import notificationRoutes from "./routes/notification.routes.js";
-import donationsRoutes from "./routes/donations.routes.js";
-import suggestionsRoutes from "./routes/suggestions.routes.js";
+import path from "node:path";
+
 /**
  * Express app for the whole backend.
  *
@@ -20,6 +20,13 @@ import suggestionsRoutes from "./routes/suggestions.routes.js";
  * registration:      /api/auth/*, /api/registration/*, /api/temples           (registration schema)
  */
 const app = express();
+
+/*
+ * Where locally stored files live: backend/uploads/<section>. Announcement attachments are written
+ * here by src/config/announcementUpload.ts, which also creates its folder on import.
+ * Profile pictures do not use this folder - they go to Cloudinary (src/services/uploads.ts).
+ */
+const LOCAL_UPLOAD_ROOT = path.resolve(process.cwd(), "uploads");
 
 app.use(
     cors({
@@ -49,8 +56,6 @@ app.get("/", (_req, res) => {
             templeByCode: "/api/temples/:code",
             registrationOptions: "/api/registration/options",
             districts: "/api/registration/districts",
-            donations: "/api/donations",
-            suggestions: "/api/suggestions",
         },
     });
 });
@@ -59,8 +64,6 @@ app.use("/api/health", healthRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/families", familyRoutes);
 app.use("/api/audit-logs", auditRoutes);
-app.use("/api/donations", donationsRoutes);
-app.use("/api/suggestions", suggestionsRoutes);
 app.use("/api", eventRoutes);
 app.use("/api", eventAttendanceRoutes);
 app.use("/api", announcementRoutes);
@@ -68,6 +71,21 @@ app.use("/api", notificationRoutes);
 
 /* Registration + email verification routes, mounted last so the specific prefixes above win. */
 app.use("/api", registrationRoutes);
+
+/*
+ * The locally stored files: /uploads/announcements/<uuid>.pdf and friends. Served from this origin so
+ * a link needs no second host; the names are UUIDs, so a URL cannot be guessed. A missing file falls
+ * through to the 404 below instead of becoming a 500.
+ */
+app.use(
+    "/uploads",
+    express.static(LOCAL_UPLOAD_ROOT, {
+        index: false,
+        dotfiles: "ignore",
+        maxAge: "7d",
+        setHeaders: (response) => response.setHeader("X-Content-Type-Options", "nosniff"),
+    })
+);
 
 /* Unknown route */
 app.use((req: Request, res: Response) => {

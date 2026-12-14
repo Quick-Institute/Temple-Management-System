@@ -32,6 +32,8 @@ export type ApiUser = {
     emailVerified: boolean
     emailVerifiedAt: string | null
     status: string
+    /** The URL of the uploaded picture (`/uploads/avatar/...`), or null. */
+    avatarUrl?: string | null
     createdAt?: string
     updatedAt?: string
 }
@@ -59,6 +61,8 @@ export type RegisterResult = {
 export type LoginResult = {
     success: true
     message: string
+    /** True for a Temple Admin whose registration Quick Solutions (PVT) Ltd. has not approved yet. */
+    pendingApproval?: boolean
     user: ApiUser
     token: string
 }

@@ -7,41 +7,41 @@ import pool from "../config/database.js";
 export type TempleRow = {
     id: string;
     code: string;
-    name_en: string;
+    name: string;
     name_si: string | null;
-    village_en: string | null;
+    village: string | null;
     village_si: string | null;
-    district_en: string | null;
+    district: string | null;
     district_si: string | null;
-    postal_code: string | null;
-    status: string;
-    created_at: Date;
-    updated_at: Date;
+    postalCode: string | null;
+    availability: string;
+    createdAt: Date;
+    updatedAt: Date;
 };
 
 const COLUMNS = `
-    id, code, name_en, name_si, village_en, village_si,
-    district_en, district_si, postal_code, status, created_at, updated_at
+    "id", "code", "name", "name_si", "village", "village_si",
+    "district", "district_si", "postalCode", "status", "availability", "createdAt", "updatedAt"
 `;
 
 export const publicTemple = (row: TempleRow) => ({
     id: row.id,
     code: row.code,
-    nameEn: row.name_en,
+    nameEn: row.name,
     nameSi: row.name_si,
-    villageEn: row.village_en,
+    villageEn: row.village,
     villageSi: row.village_si,
-    districtEn: row.district_en,
+    districtEn: row.district,
     districtSi: row.district_si,
-    postalCode: row.postal_code,
-    status: row.status,
+    postalCode: row.postalCode,
+    status: row.availability,
 });
 
 export const list = async (): Promise<TempleRow[]> => {
     const {rows} = await pool.query<TempleRow>(
         `SELECT ${COLUMNS}
-         FROM registration.temples
-         ORDER BY name_en ASC`
+         FROM temples
+         ORDER BY "name" ASC`
     );
     return rows;
 };
@@ -50,7 +50,7 @@ export const list = async (): Promise<TempleRow[]> => {
 export const findByCode = async (code: string): Promise<TempleRow | undefined> => {
     const {rows} = await pool.query<TempleRow>(
         `SELECT ${COLUMNS}
-         FROM registration.temples
+         FROM temples
          WHERE UPPER(code) = UPPER($1)`,
         [code]
     );
