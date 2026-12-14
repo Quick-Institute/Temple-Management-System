@@ -43,7 +43,8 @@ export interface NotificationItem {
 }
 
 export interface UserOfficial {
-    id: number;
+    /* The API's users.id is a uuid; the seeded fallback roster uses small numbers. */
+    id: number | string;
     templeName: string;
     templeCode: string;
     firstName: string;

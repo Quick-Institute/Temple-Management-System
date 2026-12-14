@@ -1,4 +1,5 @@
 import {Request, Response} from "express";
+import type {AuthedRequest} from "../middleware/auth.js";
 import bcrypt from "bcrypt";
 import pool from "../config/database.js";
 import {logAuditTrail, resolveAuditActor} from "../services/audit.service.js";
@@ -108,7 +109,9 @@ export async function getUsers(req: Request, res: Response) {
                 conditions.push(`t."id" = $${queryParams.length}`);
             }
             if (conditions.length > 0) {
-                queryText += ` AND (${conditions.join(" OR ")})`;
+                /* A Super Administrator belongs to no temple, so a temple-scoped screen would otherwise
+                 * never show the system accounts it is allowed to manage. */
+                queryText += ` AND (${conditions.join(" OR ")} OR u."role" = 'super-admin')`;
             }
         }
 
@@ -190,8 +193,21 @@ export async function getUserById(req: Request, res: Response) {
     }
 }
 
+/* The screens send role names in several shapes ("official", "committee", "temple_admin",
+ * "super-admin"). users.role has one vocabulary, so every write goes through here first. */
+type AccountRole = "super-admin" | "temple-admin" | "committee-member" | "family-user";
+
+const normaliseRole = (raw: unknown): AccountRole | null => {
+    const value = String(raw ?? "").trim().toLowerCase().replace(/[_\s]+/g, "-");
+    if (["super-admin", "superadmin", "system-admin", "sysadmin"].includes(value)) return "super-admin";
+    if (["temple-admin", "templeadmin", "admin"].includes(value)) return "temple-admin";
+    if (["family-user", "family"].includes(value)) return "family-user";
+    if (["committee-member", "committee", "official", "member", ""].includes(value)) return "committee-member";
+    return null;
+};
+
 // POST /api/users - Create User (FR-01, FR-08, FR-14)
-export async function createUser(req: Request, res: Response) {
+export async function createUser(req: AuthedRequest, res: Response) {
     try {
         const {
             templeName,
@@ -241,6 +257,26 @@ export async function createUser(req: Request, res: Response) {
         const cleanPhone = phoneInput ? normalisePhone(phoneInput)! : "";
         const cleanNic = (nic || nic_id || "").trim();
         const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+
+        /*
+         * Only a Super Administrator may mint another Super Administrator, and that account is
+         * system-wide: it belongs to no temple, so it must not be attached to one (an empty temple
+         * payload used to create a placeholder temple called "Buddhist Temple").
+         */
+        const accountRole = normaliseRole(role);
+        if (!accountRole) {
+            return res.status(400).json({
+                success: false,
+                message: `Unknown role "${role}". Use super-admin, temple-admin, committee-member or family-user.`,
+            });
+        }
+        if (accountRole === "super-admin" && req.user?.role !== "super-admin") {
+            return res.status(403).json({
+                success: false,
+                message: "Only a Super Administrator can create another Super Administrator.",
+            });
+        }
+        const isSuperAdmin = accountRole === "super-admin";
 
         // Check duplicate email
         const existingEmail = await pool.query(
@@ -293,10 +329,16 @@ export async function createUser(req: Request, res: Response) {
         }
 
         // Resolve Temple ID dynamically from request payload
-        const templeId = await getOrCreateTemple(
-            templeCode || "",
-            templeName || ""
-        );
+        const templeId = isSuperAdmin
+            ? null
+            : await getOrCreateTemple(templeCode || "", templeName || "");
+
+        const effectiveCommittee = isSuperAdmin
+            ? "System Administration"
+            : committeeName || "Dayaka Sabhawa";
+        const effectiveDesignation = isSuperAdmin
+            ? "Super Administrator"
+            : designation || "Committee Member";
 
         // Hash Password (FR-01)
         const salt = await bcrypt.genSalt(10);
@@ -328,11 +370,11 @@ export async function createUser(req: Request, res: Response) {
                 cleanPhone,
                 cleanNic,
                 passwordHash,
-                committeeName || "Dayaka Sabhawa",
+                effectiveCommittee,
                 customCommitteeName || null,
-                designation || "Committee Member",
+                effectiveDesignation,
                 customDesignation || null,
-                role,
+                accountRole,
                 avatar,
                 avatarBg,
                 avatarColor,
@@ -343,24 +385,35 @@ export async function createUser(req: Request, res: Response) {
             ]
         );
 
-        const newUser = insertResult.rows[0];
-        delete newUser.passwordHash;
+        /* RETURNING * is snake_case and carries password_hash; toApiUser strips it and renames the rest. */
+        const newUser = toApiUser(insertResult.rows[0]);
 
-        await syncRegistrationUser({
-            role: role === "temple_admin" ? "temple-admin" : "committee-member",
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            email: cleanEmail,
-            phone: cleanPhone,
-            passwordHash,
-            templeId,
-            templeCode: templeCode || null,
-            templeName: templeName || null,
-            designation: designation || "Committee Member",
-            committee: committeeName || "Dayaka Sabhawa",
-            nic: cleanNic || null,
-            status: "active",
-        });
+        if (isSuperAdmin) {
+            /* No registration mirror: a system account is not tied to a temple register. */
+            await pool.query(
+                `UPDATE users
+                 SET email_verified = TRUE,
+                     email_verified_at = now()
+                 WHERE "id" = $1`,
+                [newUser.id]
+            );
+        } else {
+            await syncRegistrationUser({
+                role: accountRole,
+                firstName: firstName.trim(),
+                lastName: lastName.trim(),
+                email: cleanEmail,
+                phone: cleanPhone,
+                passwordHash,
+                templeId,
+                templeCode: templeCode || null,
+                templeName: templeName || null,
+                designation: effectiveDesignation,
+                committee: effectiveCommittee,
+                nic: cleanNic || null,
+                status: "active",
+            });
+        }
 
         const actor = await resolveAuditActor(req);
 
@@ -373,7 +426,9 @@ export async function createUser(req: Request, res: Response) {
             targetName: fullName,
             targetId: `USR-${newUser.id}`,
             action: "Created",
-            reason: `Assigned as ${newUser.designation} (${newUser.committeeName})`,
+            reason: isSuperAdmin
+                ? "Granted Super Administrator (system-wide) access"
+                : `Assigned as ${newUser.designation} (${newUser.committeeName})`,
             statusBadge: "active",
         });
 

@@ -19,7 +19,9 @@
     "reset": "tsx script/reset.ts",
     "test": "npm run build && node --test test/*.test.mjs",
     "migrate:unified": "tsx script/migrate-unified-schema.ts",
-    "fix:phones": "tsx script/normalise-phones.ts"
+    "fix:phones": "tsx script/normalise-phones.ts",
+    "seed:families": "tsx script/seed-families.ts",
+    "seed:audit": "tsx script/seed-audit-logs.ts"
   },
   "keywords": [],
   "author": "",

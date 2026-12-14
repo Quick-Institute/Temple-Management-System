@@ -20,7 +20,14 @@ import ApiError from "../utils/errors.js";
  *   ... a new section is one entry, no .env change and no new service.
  *
  * The two calls Cloudinary needs (upload one file, destroy one file) are signed form posts made with
- * `fetch` and a SHA-1 signature, so no SDK dependency was added to package.json.
+ * `fetch` and a SHA-256 signature, so no SDK dependency was added to package.json.
+ *
+ * Why SHA-256 and not Cloudinary's default SHA-1: the signature is a keyed digest of parameters with
+ * CLOUDINARY_API_SECRET appended, so the hash function is the only thing standing between the secret
+ * and a collision attack, and SHA-1 is broken for that purpose (GitHub code scanning flags it as
+ * "Use of a broken or weak cryptographic algorithm"). Cloudinary accepts SHA-256 when the request
+ * carries `signature_algorithm=sha256` - signing that parameter along with the rest is what selects
+ * it, and it must be in the signed string as well as in the form body.
  */
 
 /** The parent folder inside the Cloudinary media library. In code, not in .env. */
@@ -108,15 +115,22 @@ const assertConfigured = () => {
 };
 
 /**
+ * The signature algorithm every request declares. It is signed like any other parameter, which is how
+ * Cloudinary is told which digest to check - SHA-1 stays its default only for callers that do not say.
+ */
+const SIGNATURE_ALGORITHM = "sha256";
+
+/**
  * Cloudinary's signature: the signed parameters, sorted by name, joined as `k=v&k=v`, with the API
- * secret appended and hashed with SHA-1. `file`, `api_key` and the resource type are never part of it.
+ * secret appended and hashed with SHA-256. `file`, `api_key` and the resource type are never part of
+ * it; `signature_algorithm` is, and is sent in the form as well.
  */
 const sign = (params: Record<string, string>): string => {
     const toSign = Object.keys(params)
         .sort()
         .map((key) => `${key}=${params[key]}`)
         .join("&");
-    return createHash("sha1").update(`${toSign}${API_SECRET()}`).digest("hex");
+    return createHash("sha256").update(`${toSign}${API_SECRET()}`).digest("hex");
 };
 
 export type StoredFile = {
@@ -173,6 +187,7 @@ export const uploadFile = async (
     const params: Record<string, string> = {
         folder,
         public_id: `file-${randomUUID()}`,
+        signature_algorithm: SIGNATURE_ALGORITHM,
         timestamp: String(Math.floor(Date.now() / 1000)),
     };
 
@@ -210,6 +225,7 @@ export const destroyFile = async (publicId: string, kind: UploadKind = "avatar")
 
     const params: Record<string, string> = {
         public_id: publicId,
+        signature_algorithm: SIGNATURE_ALGORITHM,
         timestamp: String(Math.floor(Date.now() / 1000)),
     };
 

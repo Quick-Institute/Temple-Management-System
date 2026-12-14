@@ -80,3 +80,26 @@ export const auth = async (req: AuthedRequest, res: Response, next: NextFunction
 
     next();
 };
+
+/**
+ * Attaches `req.user` when the caller sends a valid token, and never rejects.
+ *
+ * Some routes have always been reachable without a token, so requiring one outright would break
+ * them. Where a route only needs to know *who* is asking for one particular decision (for example
+ * "may this caller mint a Super Administrator?"), this is enough.
+ */
+export const identify = async (req: AuthedRequest, _res: Response, next: NextFunction) => {
+    const header = req.headers.authorization ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+
+    if (token) {
+        try {
+            const payload = verify(token);
+            req.user = {id: payload.sub, email: payload.email, role: payload.role};
+        } catch {
+            /* An unusable token is simply no identity here; `auth` is what rejects. */
+        }
+    }
+
+    next();
+};
