@@ -4620,6 +4620,7 @@ export const si: Record<string, string> = {
     'review.cancel': 'අවලංගු කරන්න',
     'review.notReviewable': 'මෙම විහාරය සමාලෝචනයක් බලාපොරොත්තුවෙන් නොමැත. මැකීමේ ඉල්ලීම් පහත විස්තරවලින් කළ හැක.',
     'review.activeNote': 'ක්‍රියාකාරීය. ඉහත ලියාපදිංචි අංකය විහාරයේ ස්ථිර යොමුවයි.',
+    
     /* ---------------- Temple Admin approvals (Super Administrator) ---------------- */
     'reg.eyebrow': 'ලියාපදිංචි අනුමැතීන්',
     'reg.title': 'විහාර පරිපාලක අනුමැතීන්',

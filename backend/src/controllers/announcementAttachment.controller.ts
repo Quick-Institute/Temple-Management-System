@@ -1,9 +1,7 @@
 
 import type { Request, Response, NextFunction } from "express";
-import path from "node:path";
 import {createHash} from "node:crypto";
-import {readFile} from "node:fs/promises";
-import { unlink } from "node:fs/promises";
+import {readFile, unlink} from "node:fs/promises";
 import ApiError from "../utils/errors.js";
 import type { AuthedRequest } from "../middleware/auth.js";
 import {
@@ -15,7 +13,8 @@ import * as Announcement from "../models/Announcement.js";
 import * as Attachment from "../models/AnnouncementAttachment.js";
 import {canViewAnnouncement} from "../services/communicationAudience.js";
 import {hasAllowedAnnouncementFileSignature} from "../services/announcementFileValidation.js";
-import {isValidAnnouncementUploadIdentity} from "../services/announcementUploadIdempotency.js";
+import {isValidAnnouncementUploadIdentity, singleUploadHeader} from "../services/announcementUploadIdempotency.js";
+import {resolveAnnouncementAttachmentPath} from "../services/announcementAttachmentPath.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 import {isEditableAnnouncement} from "../services/announcementLifecycle.js";
 
@@ -110,15 +109,15 @@ export const uploadAnnouncementAttachments = async (
         if (uploadedFiles.length === 0) {
             throw new ApiError(400, "Please select at least one file.");
         }
-        const uploadId = req.get("x-upload-id");
-        const contentHash = req.get("x-upload-content-sha256");
+        const uploadId = singleUploadHeader(req.headers["x-upload-id"]);
+        const contentHash = singleUploadHeader(req.headers["x-upload-content-sha256"]);
         idempotent = Boolean(uploadId || contentHash);
-        if (idempotent && (uploadedFiles.length !== 1 || !isValidAnnouncementUploadIdentity({uploadId: uploadId ?? "", contentHash: contentHash ?? ""}))) {
+        if (idempotent && (uploadedFiles.length !== 1 || !isValidAnnouncementUploadIdentity({uploadId, contentHash}))) {
             throw ApiError.badRequest("The attachment retry token is invalid.");
         }
         if (idempotent) {
             const actualHash = createHash("sha256").update(await readFile(uploadedFiles[0].path)).digest("hex");
-            if (actualHash.toLowerCase() !== contentHash!.toLowerCase()) throw ApiError.badRequest("The attachment changed during upload. Please select it again.");
+            if (actualHash.toLowerCase() !== contentHash.toLowerCase()) throw ApiError.badRequest("The attachment changed during upload. Please select it again.");
         }
 
         const existingAttachments = await Attachment.listByAnnouncement(announcementId, templeId);
@@ -180,7 +179,7 @@ export const uploadAnnouncementAttachments = async (
                     status: announcement?.status,
                 });
             } catch (auditError) {
-                console.error(`Could not persist attachment audit for announcement ${announcementId}:`, auditError);
+                console.error("Could not persist attachment audit for announcement %s:", announcementId, auditError);
             }
         }
 
@@ -306,12 +305,7 @@ export const downloadAnnouncementAttachment = async (
             throw new ApiError(404, "Attachment not found.");
         }
 
-        const filePath = path.resolve(
-            process.cwd(),
-            "uploads",
-            "announcements",
-            path.basename(attachment.fileUrl)
-        );
+        const filePath = resolveAnnouncementAttachmentPath(attachment.fileUrl);
 
         res.download(filePath, attachment.fileName, (error) => {
             if (error) {
@@ -358,12 +352,7 @@ export const deleteAnnouncementAttachment = async (
 
         await Attachment.remove(attachmentId, templeId);
 
-        const filePath = path.resolve(
-            process.cwd(),
-            "uploads",
-            "announcements",
-            path.basename(attachment.fileUrl)
-        );
+        const filePath = resolveAnnouncementAttachmentPath(attachment.fileUrl);
 
         await removeUploadedFile(filePath);
 
@@ -378,7 +367,7 @@ export const deleteAnnouncementAttachment = async (
                 status: announcement.status,
             });
         } catch (auditError) {
-            console.error(`Could not persist attachment audit for announcement ${announcementId}:`, auditError);
+            console.error("Could not persist attachment audit for announcement %s:", announcementId, auditError);
         }
 
         res.status(200).json({

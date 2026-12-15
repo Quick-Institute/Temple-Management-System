@@ -6,7 +6,7 @@ import { uploadDirFor } from "./paths.js";
 import type { ErrorRequestHandler } from "express";
 import ApiError from "../utils/errors.js";
 import type {AuthedRequest} from "../middleware/auth.js";
-import {announcementUploadFilename, isValidAnnouncementUploadIdentity} from "../services/announcementUploadIdempotency.js";
+import {announcementUploadFilename, isValidAnnouncementUploadIdentity, singleUploadHeader} from "../services/announcementUploadIdempotency.js";
 import {
     ANNOUNCEMENT_MAX_FILES,
     ANNOUNCEMENT_MAX_FILE_SIZE_BYTES,
@@ -44,16 +44,16 @@ const storage = multer.diskStorage({
 
     filename: (req, file, callback) => {
         const extension = path.extname(file.originalname).toLowerCase();
-        const uploadId = req.get("x-upload-id");
-        const contentHash = req.get("x-upload-content-sha256");
+        const uploadId = singleUploadHeader(req.headers["x-upload-id"]);
+        const contentHash = singleUploadHeader(req.headers["x-upload-content-sha256"]);
         if (uploadId || contentHash) {
             const user = (req as AuthedRequest).user;
             const identity = {
                 templeId: String(req.params.templeId ?? ""),
                 announcementId: String(req.params.announcementId ?? ""),
                 userId: user?.id ?? "",
-                uploadId: uploadId ?? "",
-                contentHash: contentHash ?? "",
+                uploadId,
+                contentHash,
                 originalName: file.originalname,
             };
             if (!user || !isValidAnnouncementUploadIdentity(identity)) {

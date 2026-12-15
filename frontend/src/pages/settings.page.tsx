@@ -958,7 +958,6 @@ export const SettingsPage = () => {
                             </button>
                         }>
                         <button type="submit" form="settings-profile-form"
-                                className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-[#0284C7] hover:bg-[#0369A1] text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-not-allowed disabled:opacity-60"
                                 className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-sage-600 hover:bg-sage-700 text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-not-allowed disabled:opacity-60"
                                 disabled={saving || !dirty}>
                                 <span className="material-symbols-outlined text-[18px]">

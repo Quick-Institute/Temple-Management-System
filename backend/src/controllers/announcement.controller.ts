@@ -1,6 +1,5 @@
 
 import type { NextFunction, Request, Response } from "express";
-import path from "node:path";
 import {unlink} from "node:fs/promises";
 import {
     resolveCommunicationPermissions,
@@ -22,6 +21,7 @@ import {notifyCancelledAnnouncement, notifyPublishedAnnouncement} from "../servi
 import pool from "../config/database.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 import {canTransitionAnnouncement, isEditableAnnouncement, normalizeCancellationReason} from "../services/announcementLifecycle.js";
+import {resolveAnnouncementAttachmentPath} from "../services/announcementAttachmentPath.js";
 
 const getRouteParam = (value: string | string[] | undefined): string => {
     return Array.isArray(value) ? value[0] : value ?? "";
@@ -738,12 +738,7 @@ export const deleteAnnouncement = async (
             name: existing.title, action: "Deleted", status: "deleted",
         });
         for (const attachment of attachments) {
-            const filePath = path.resolve(
-                process.cwd(),
-                "uploads",
-                "announcements",
-                path.basename(attachment.fileUrl)
-            );
+            const filePath = resolveAnnouncementAttachmentPath(attachment.fileUrl);
             try { await unlink(filePath); }
             catch (cleanupError) {
                 console.warn("Could not remove deleted announcement attachment file:", cleanupError);

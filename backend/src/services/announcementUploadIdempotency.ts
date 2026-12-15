@@ -4,6 +4,10 @@ import path from "node:path";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/i;
 
+/** Request headers can be repeated; only a single string value is a valid upload token. */
+export const singleUploadHeader = (value: string | string[] | undefined): string =>
+    typeof value === "string" ? value.trim() : Array.isArray(value) ? (value[0] ?? "").trim() : "";
+
 export type AnnouncementUploadIdentity = {
     templeId: string;
     announcementId: string;
