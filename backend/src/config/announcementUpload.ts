@@ -1,17 +1,18 @@
-
 import multer from "multer";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import {randomUUID} from "node:crypto";
+import {mkdirSync} from "node:fs";
+import {uploadDirFor} from "./paths.js";
 
-const uploadDirectory = path.resolve(
-    process.cwd(),
-    "uploads",
-    "announcements"
-);
+/*
+ * Attachments are written to disk, which is fine locally and inside /tmp on Vercel - but /tmp does
+ * not survive a cold start, so a hosted deployment should move these to Cloudinary or a bucket.
+ * DEPLOYMENT.md says the same in one line.
+ */
+const uploadDirectory = uploadDirFor("announcements");
 
 // Ensure upload directory exists.
-mkdirSync(uploadDirectory, { recursive: true });
+mkdirSync(uploadDirectory, {recursive: true});
 
 const allowedMimeTypes = [
     "image/jpeg",

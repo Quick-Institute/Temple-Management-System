@@ -2,11 +2,11 @@
 
 Two hosted pieces:
 
-| Piece                    | Host                                  | Region                                                      |
-|--------------------------|---------------------------------------|-------------------------------------------------------------|
-| PostgreSQL database      | **Supabase**                          | **South Asia (Mumbai) - `ap-south-1`**                      |
-| Express API (``) | **Vercel** (Node serverless function) | `bom1` (Mumbai) - the closest Vercel region to the database |
-| React app (`../frontend`)  | anywhere static (Vercel works)        | -                                                           |
+| Piece                     | Host                                  | Region                                                      |
+|---------------------------|---------------------------------------|-------------------------------------------------------------|
+| PostgreSQL database       | **Supabase**                          | **South Asia (Mumbai) - `ap-south-1`**                      |
+| Express API (``)          | **Vercel** (Node serverless function) | `bom1` (Mumbai) - the closest Vercel region to the database |
+| React app (`../frontend`) | anywhere static (Vercel works)        | -                                                           |
 
 Everything below was checked against this repo: the API runs through a serverless entry (`backend/api/index.mjs`), reads
 Supabase over SSL, and answers `/api/health` even as a cold start.
@@ -70,7 +70,9 @@ The API is its own Vercel project. `backend/vercel.json` is already in the repo:
 ```json
 {
   "framework": null,
+  "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build",
+  "outputDirectory": "public",
   "rewrites": [
     {
       "source": "/(.*)",
@@ -80,7 +82,7 @@ The API is its own Vercel project. `backend/vercel.json` is already in the repo:
   "functions": {
     "api/index.mjs": {
       "maxDuration": 30,
-      "includeFiles": "dist/**"
+      "includeFiles": "{dist/**,node_modules/bcrypt/**}"
     }
   },
   "crons": [
@@ -92,9 +94,30 @@ The API is its own Vercel project. `backend/vercel.json` is already in the repo:
 }
 ```
 
-`api/index.mjs` is the serverless entry: it connects once per cold start, then hands every request to
-the compiled Express app in `dist/app.js`. Nothing calls `app.listen()` there - a serverless function
-has no port.
+`"installCommand": "npm install --include=dev"` is not decoration. The build needs `tsc`, and
+`typescript` is a **devDependency**; because `NODE_ENV=production` is set in the project's environment
+variables, npm would otherwise skip devDependencies and the build would die with
+`sh: line 1: tsc: command not found` / `BUILD_UTILS_SPAWN_127`.
+
+`"outputDirectory": "public"` plus the committed `backend/public/robots.txt` satisfy a check Vercel
+runs *after* a successful build: with the framework preset on "Other" and a build command set, it
+requires a static output directory and fails with `STATIC_BUILD_NO_OUT_DIR` when there is none. This
+API has no static assets, so `public/` holds a single `robots.txt` that disallows everything. Static
+files are served before rewrites, so only `/robots.txt` comes from disk and every other path still
+reaches the function. Do **not** point the output directory at `dist` - that would publish the
+compiled server code as downloadable files.
+
+`"includeFiles": "{dist/**,node_modules/bcrypt/**}"` ships two things the file tracer cannot always
+find for you: the compiled app, and bcrypt's native binary. `bcrypt` loads
+`prebuilds/linux-x64/bcrypt.glibc.node` through `node-gyp-build`, which scans the folder with `fs` at
+runtime, so the binary is invisible to Vercel's tracer and the function dies on load (`500 FUNCTION_INVOCATION_FAILED`
+on every path) if it is left out. The glob must be **one string**:
+Vercel rejects an array with `functions.api/index.mjs.includeFiles should be string`.
+
+`api/index.mjs` is the serverless entry: it imports the compiled Express app lazily, inside
+`try/catch`, so a boot failure answers with JSON (`{"success":false,...,"detail":"..."}`) instead of
+Vercel's opaque error page. It connects once per cold start, then hands every request to the app in
+`dist/app.js`. Nothing calls `app.listen()` there - a serverless function has no port.
 
 **CLI** (recommended, from ``):
 
@@ -150,6 +173,20 @@ curl -X POST https://temple-api.vercel.app/api/auth/login `
 cannot reach Supabase - almost always the direct `db.…supabase.co` host instead of the pooler, or a
 password with `@`/`#` in it that needs URL-encoding (`@` → `%40`).
 
+## Troubleshooting
+
+| Symptom in the Vercel log                                                                        | Cause                                                                                                                                                                                                                                                   | Fix                                                                                                                                                                                                                      |
+|--------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sh: line 1: tsc: command not found`, `BUILD_UTILS_SPAWN_127`, `added ~110 packages` just before | `NODE_ENV=production` in the env vars makes `npm install` skip devDependencies, so `typescript` is never installed                                                                                                                                      | keep `"installCommand": "npm install --include=dev"`, or remove `NODE_ENV` from the dashboard - Vercel sets it for you                                                                                                   |
+| `[STATIC_BUILD_NO_OUT_DIR] No Output Directory named "public" found after the Build completed`   | the "Other" preset demands a static output dir once a build command is set                                                                                                                                                                              | keep `"outputDirectory": "public"` and the committed `backend/public/robots.txt`                                                                                                                                         |
+| `500 FUNCTION_INVOCATION_FAILED` on **every** path, including `/`                                | the function died while loading, before any of our code ran. Two known causes: `mkdirSync()` on the read-only filesystem (an upload config that resolves against `process.cwd()` instead of `/tmp`), and bcrypt's native binary missing from the bundle | upload paths must go through `src/config/paths.ts` (`uploadDirFor`), and `includeFiles` must ship `node_modules/bcrypt/**`. If you would rather delete the class of problem, swap native `bcrypt` for pure-JS `bcryptjs` |
+| `500` with `{"detail": "..."}` in the body                                                       | `api/index.mjs` could not boot and is telling you why                                                                                                                                                                                                   | `Cannot find module '/var/task/dist/app.js'` → build output missing; `No native build was found` → the bcrypt line above; `JWT_SECRET is not set` → add the variable and redeploy                                        |
+| `ENOTFOUND` / `ETIMEDOUT` on the database, or `/api/health` → 503                                | the direct `db.<ref>.supabase.co` host (IPv6-only), a missing `DATABASE_URL`, or a password with `@` `#` `/` that needs URL-encoding                                                                                                                    | use the pooler host on port 6543, re-check the variable, redeploy                                                                                                                                                        |
+| Browser shows a CORS error, API itself responds fine                                             | frontend origin not in `CORS_ORIGIN`                                                                                                                                                                                                                    | add it (comma separated) and redeploy                                                                                                                                                                                    |
+| `Removed N ignored files` mentioning `.env.example`                                              | `.vercelignore` drops `.env.*`                                                                                                                                                                                                                          | expected - env vars come from the dashboard, and the files stay in git                                                                                                                                                   |
+| Announcement attachment uploads vanish after a while                                             | `/tmp` is per-instance on Vercel                                                                                                                                                                                                                        | expected; move attachments to Cloudinary / Supabase Storage                                                                                                                                                              |
+| `Warning: Due to "engines": { "node": "22.x" } … Project Settings ("26.x") will not apply`       | `engines` wins over the dashboard                                                                                                                                                                                                                       | harmless - 22.x is deliberate (prebuilt `bcrypt`)                                                                                                                                                                        |
+
 ## 5. Point the frontend at it
 
 The React app already reads `VITE_API_URL` (five services fall back to `/api` when it is unset):
@@ -191,6 +228,7 @@ Other things worth knowing:
 backend/vercel.json                     build + rewrite + function config + retention cron
 backend/api/index.mjs                   serverless entry (no app.listen, connects once per cold start)
 backend/.vercelignore                   uploads/, test/, .env are not uploaded
+backend/public/robots.txt               placeholder static output dir Vercel's post-build check needs
 backend/src/config/paths.ts             upload root: env UPLOAD_DIR -> /tmp on Vercel -> ./uploads locally
 backend/src/config/database.ts          SSL for Supabase hosts, pool cap, ensureDB() for cold starts
 backend/src/routes/cron.routes.ts       GET /api/cron/retention, guarded by CRON_SECRET
