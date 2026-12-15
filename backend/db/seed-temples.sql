@@ -70,5 +70,4 @@ WHERE t.code = v.code
 -- ----------------------------------------------------------------------------
 UPDATE temples
 SET "registrationId" = "code"
-WHERE "registrationId" IS NULL
-  AND "code" IS NOT NULL;
+WHERE "registrationId" IS NULL;

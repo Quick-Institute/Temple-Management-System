@@ -109,14 +109,6 @@ export const one = async (req: Request, res: Response) => {
 const editable = ["Active", "Pending approval", "Changes requested"];
 const droppable = ["Pending approval", "Changes requested"];
 
-/*
- * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this one corner is not the system
- * administrator's to touch: only the Temple Admin named in temple_owners manages them and sets what
- * each one may do. A Super Administrator can read the list (it is part of the record they review) but
- * every write here answers 403, which is what the Settings and Temple Information screens rely on.
- */
-const CO_ADMIN_WRITE_ROLES = ["Temple Admin"];
-
 const callerEmail = (req: AuthedRequest): string => {
     const email = req.user?.email;
     if (!email) throw ApiError.unauthorized("Sign in again to change a temple.");
@@ -345,7 +337,14 @@ export const cancelDeletion = async (req: AuthedRequest, res: Response) => {
     res.json({success: true, message: "Deletion cancelled.", temple: updated});
 };
 
-/* ------------------------------ Co-Administrators ------------------------- */
+/* ------------------------------ Co-Administrators -------------------------
+ *
+ * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this corner is not the system
+ * administrator's to touch: every write below passes {templeAdminOnly: true} to loadForWrite, which
+ * means only the Temple Admin named in temple_owners may appoint, change or remove one. A Super
+ * Administrator can still read the list - it is part of the record they review - and gets a 403 on
+ * every write here, which is what the Settings and Temple Information screens rely on.
+ */
 
 const coAdminConflict = async (email: string, templeId: string) => {
     const existing = await TempleRecord.coAdminAssignment(email);

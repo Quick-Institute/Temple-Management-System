@@ -457,6 +457,11 @@ export default function FamiliesPage() {
 
     // Multi-tenancy: isolate records to the currently active temple
     const templeFamilies = useMemo(() => {
+        /*
+     * A household belongs to the active temple when any of the three identifiers agree. An empty
+     * identifier on either side is not a match - comparing `'' === ''` would pull in every household
+     * whose temple is unknown.
+     */
         return families.filter((f) => {
             if (!temple) return true;
             const curName = (temple.name || '').trim().toLowerCase();
@@ -465,10 +470,9 @@ export default function FamiliesPage() {
             const fName = (f.templeName || '').trim().toLowerCase();
             const fCode = (f.templeCode || '').trim().toLowerCase();
             const fId = String((f as unknown as { templeId?: string }).templeId || '').trim().toLowerCase();
-            if (curId && fId && curId === fId) return true;
-            if (curCode && fCode && curCode === fCode) return true;
-            if (curName && fName && curName === fName) return true;
-            return false;
+            return (curId !== '' && curId === fId)
+                || (curCode !== '' && curCode === fCode)
+                || (curName !== '' && curName === fName);
         });
     }, [families, temple]);
 
