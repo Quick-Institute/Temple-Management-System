@@ -22,3 +22,20 @@ export const resolveAnnouncementAttachmentPath = (fileUrl: string): string => {
 
     return filePath;
 };
+
+/** Resolve the path Multer supplied for an upload, constrained to the announcement upload directory. */
+export const resolveAnnouncementUploadedFilePath = (uploadedPath: string): string => {
+    const fileName = path.basename(uploadedPath);
+    if (!SAFE_UPLOAD_FILENAME.test(fileName)) {
+        throw ApiError.badRequest("The attachment upload path is invalid.");
+    }
+
+    const uploadDirectory = path.resolve(uploadDirFor("announcements"));
+    const filePath = path.resolve(uploadDirectory, fileName);
+    const relativePath = path.relative(uploadDirectory, filePath);
+    if (!relativePath || relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+        throw ApiError.badRequest("The attachment upload path is invalid.");
+    }
+
+    return filePath;
+};

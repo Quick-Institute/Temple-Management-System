@@ -13,8 +13,11 @@ import * as Announcement from "../models/Announcement.js";
 import * as Attachment from "../models/AnnouncementAttachment.js";
 import {canViewAnnouncement} from "../services/communicationAudience.js";
 import {hasAllowedAnnouncementFileSignature} from "../services/announcementFileValidation.js";
-import {isValidAnnouncementUploadIdentity, singleUploadHeader} from "../services/announcementUploadIdempotency.js";
-import {resolveAnnouncementAttachmentPath} from "../services/announcementAttachmentPath.js";
+import {isValidAnnouncementUploadIdentity} from "../services/announcementUploadIdempotency.js";
+import {
+    resolveAnnouncementAttachmentPath,
+    resolveAnnouncementUploadedFilePath,
+} from "../services/announcementAttachmentPath.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 import {isEditableAnnouncement} from "../services/announcementLifecycle.js";
 
@@ -109,14 +112,23 @@ export const uploadAnnouncementAttachments = async (
         if (uploadedFiles.length === 0) {
             throw new ApiError(400, "Please select at least one file.");
         }
-        const uploadId = singleUploadHeader(req.headers["x-upload-id"]);
-        const contentHash = singleUploadHeader(req.headers["x-upload-content-sha256"]);
+        const uploadIdHeader: unknown = req.headers["x-upload-id"];
+        const contentHashHeader: unknown = req.headers["x-upload-content-sha256"];
+        if (
+            (uploadIdHeader !== undefined && typeof uploadIdHeader !== "string") ||
+            (contentHashHeader !== undefined && typeof contentHashHeader !== "string")
+        ) {
+            throw ApiError.badRequest("The attachment retry token is invalid.");
+        }
+        const uploadId = typeof uploadIdHeader === "string" ? uploadIdHeader.trim() : "";
+        const contentHash = typeof contentHashHeader === "string" ? contentHashHeader.trim() : "";
         idempotent = Boolean(uploadId || contentHash);
         if (idempotent && (uploadedFiles.length !== 1 || !isValidAnnouncementUploadIdentity({uploadId, contentHash}))) {
             throw ApiError.badRequest("The attachment retry token is invalid.");
         }
         if (idempotent) {
-            const actualHash = createHash("sha256").update(await readFile(uploadedFiles[0].path)).digest("hex");
+            const uploadPath = resolveAnnouncementUploadedFilePath(uploadedFiles[0].path);
+            const actualHash = createHash("sha256").update(await readFile(uploadPath)).digest("hex");
             if (actualHash.toLowerCase() !== contentHash.toLowerCase()) throw ApiError.badRequest("The attachment changed during upload. Please select it again.");
         }
 
@@ -137,7 +149,8 @@ export const uploadAnnouncementAttachments = async (
         }
 
         for (const file of pendingUploads) {
-            if (!(await hasAllowedAnnouncementFileSignature(file))) {
+            const uploadPath = resolveAnnouncementUploadedFilePath(file.path);
+            if (!(await hasAllowedAnnouncementFileSignature({...file, path: uploadPath}))) {
                 throw ApiError.badRequest(`The file ${file.originalname} does not match an allowed JPEG, PNG, WebP or PDF file.`);
             }
         }
@@ -219,7 +232,13 @@ export const uploadAnnouncementAttachments = async (
                     committed = true;
                 }
             }
-            if (!committed) await removeUploadedFile(file.path);
+            if (!committed) {
+                try {
+                    await removeUploadedFile(resolveAnnouncementUploadedFilePath(file.path));
+                } catch {
+                    // Ignore cleanup errors for an invalid upload path.
+                }
+            }
         }
 
         next(error);

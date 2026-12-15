@@ -11,9 +11,11 @@ import {
 import {
   announcementUploadFilename,
   isValidAnnouncementUploadIdentity,
-  singleUploadHeader,
 } from '../src/services/announcementUploadIdempotency.ts'
-import {resolveAnnouncementAttachmentPath} from '../dist/services/announcementAttachmentPath.js'
+import {
+  resolveAnnouncementAttachmentPath,
+  resolveAnnouncementUploadedFilePath,
+} from '../dist/services/announcementAttachmentPath.js'
 import {uploadDirFor} from '../dist/config/paths.js'
 
 test('announcement upload limits are five files at five MiB each', () => {
@@ -38,18 +40,15 @@ test('retry tokens produce stable, announcement-scoped attachment paths', () => 
   assert.throws(() => announcementUploadFilename({...identity, contentHash: 'bad'}))
 })
 
-test('upload headers are normalised to a single validated string', () => {
-  assert.equal(singleUploadHeader(' 3f45ea5c-0905-4b86-8e42-91c2ac86bede '), '3f45ea5c-0905-4b86-8e42-91c2ac86bede')
-  assert.equal(singleUploadHeader(['first', 'second']), 'first')
-  assert.equal(singleUploadHeader(undefined), '')
-})
-
 test('attachment paths stay inside the announcement upload directory', () => {
   const expected = path.join(uploadDirFor('announcements'), 'notice.pdf')
   assert.equal(resolveAnnouncementAttachmentPath('/uploads/announcements/notice.pdf'), expected)
+  assert.equal(resolveAnnouncementUploadedFilePath('/tmp/uploads/announcements/notice.pdf'), expected)
   assert.throws(() => resolveAnnouncementAttachmentPath('/uploads/announcements/../../etc/passwd'))
   assert.throws(() => resolveAnnouncementAttachmentPath('/uploads/announcements/..'))
   assert.throws(() => resolveAnnouncementAttachmentPath('/uploads/announcements/notice.exe'))
+  assert.throws(() => resolveAnnouncementUploadedFilePath('/tmp/uploads/announcements/../../etc/passwd'))
+  assert.throws(() => resolveAnnouncementUploadedFilePath('/tmp/uploads/announcements/notice.exe'))
 })
 
 test('attachment content signatures accept supported formats and reject MIME spoofing', async () => {

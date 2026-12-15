@@ -6,7 +6,7 @@ import { uploadDirFor } from "./paths.js";
 import type { ErrorRequestHandler } from "express";
 import ApiError from "../utils/errors.js";
 import type {AuthedRequest} from "../middleware/auth.js";
-import {announcementUploadFilename, isValidAnnouncementUploadIdentity, singleUploadHeader} from "../services/announcementUploadIdempotency.js";
+import {announcementUploadFilename, isValidAnnouncementUploadIdentity} from "../services/announcementUploadIdempotency.js";
 import {
     ANNOUNCEMENT_MAX_FILES,
     ANNOUNCEMENT_MAX_FILE_SIZE_BYTES,
@@ -44,8 +44,17 @@ const storage = multer.diskStorage({
 
     filename: (req, file, callback) => {
         const extension = path.extname(file.originalname).toLowerCase();
-        const uploadId = singleUploadHeader(req.headers["x-upload-id"]);
-        const contentHash = singleUploadHeader(req.headers["x-upload-content-sha256"]);
+        const uploadIdHeader: unknown = req.headers["x-upload-id"];
+        const contentHashHeader: unknown = req.headers["x-upload-content-sha256"];
+        if (
+            (uploadIdHeader !== undefined && typeof uploadIdHeader !== "string") ||
+            (contentHashHeader !== undefined && typeof contentHashHeader !== "string")
+        ) {
+            callback(ApiError.badRequest("The attachment retry token is invalid."), "");
+            return;
+        }
+        const uploadId = typeof uploadIdHeader === "string" ? uploadIdHeader.trim() : "";
+        const contentHash = typeof contentHashHeader === "string" ? contentHashHeader.trim() : "";
         if (uploadId || contentHash) {
             const user = (req as AuthedRequest).user;
             const identity = {
