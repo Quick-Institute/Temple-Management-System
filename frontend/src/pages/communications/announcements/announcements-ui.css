@@ -1,0 +1,459 @@
+/* Announcement Management page polish — scoped to this page only. */
+.communications-announcements {
+  --ann-navy: #0b3157;
+  --ann-blue: #087ebd;
+  --ann-blue-dark: #075985;
+  --ann-page: #eef6fd;
+  --ann-border: #d5e6f4;
+  --ann-muted: #60788e;
+  color: var(--ann-navy);
+}
+
+.communications-announcements :is(button, input, select, textarea):focus-visible {
+  outline: 3px solid rgb(8 126 189 / 28%);
+  outline-offset: 2px;
+}
+
+.communications-announcements .announcements-table-wrap {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-color: #9fc5df #edf5fb;
+  scrollbar-width: thin;
+}
+
+.communications-announcements .announcements-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.communications-announcements .announcements-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--ann-border);
+}
+
+.communications-announcements .announcements-table tbody td {
+  border-bottom: 1px solid #e8f0f7;
+  vertical-align: middle;
+}
+
+.communications-announcements .announcements-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.communications-announcements .announcements-table-title {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.communications-announcements .form-input {
+  border-color: #cbddec;
+  background-color: #fff;
+  color: #173e5e;
+  border-radius: 0.75rem;
+  min-height: 2.75rem;
+}
+
+.communications-announcements .form-input:hover {
+  border-color: #91bddb;
+}
+
+.communications-announcements .form-input:focus {
+  border-color: var(--ann-blue);
+  box-shadow: 0 0 0 3px rgb(8 126 189 / 10%);
+}
+
+@media (max-width: 1279px) {
+  .communications-announcements .announcements-table-wrap {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .communications-announcements *,
+  .communications-announcements *::before,
+  .communications-announcements *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+
+/* Compact announcement table and action menu. */
+.communications-announcements .announcements-table-wrap {
+  overflow: visible;
+}
+
+.communications-announcements .announcements-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.communications-announcements .announcements-table th,
+.communications-announcements .announcements-table td {
+  padding-left: clamp(0.45rem, 0.8vw, 0.85rem);
+  padding-right: clamp(0.45rem, 0.8vw, 0.85rem);
+}
+
+.communications-announcements .announcements-table th {
+  font-size: 0.7rem;
+  letter-spacing: 0.045em;
+}
+
+.communications-announcements .announcements-table td {
+  overflow-wrap: anywhere;
+}
+
+.communications-announcements .announcements-table td:nth-child(5),
+.communications-announcements .announcements-table td:nth-child(6),
+.communications-announcements .announcements-table td:nth-child(7) {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  white-space: normal;
+}
+
+.communications-announcements .announcement-actions-menu {
+  position: relative;
+}
+
+.communications-announcements .announcement-actions-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.communications-announcements .announcement-actions-menu[open] > summary {
+  border-color: #8bbbdc;
+  background: #eff7fd;
+}
+
+.communications-announcements .announcement-actions-popover {
+  min-width: 12rem;
+  max-height: min(20rem, 65vh);
+  overflow-y: auto;
+}
+
+.communications-announcements .announcement-actions-popover button {
+  cursor: pointer;
+}
+
+.communications-announcements .announcement-actions-popover button:focus-visible {
+  outline: 2px solid #087ebd;
+  outline-offset: -2px;
+}
+
+@media (min-width: 1280px) and (max-width: 1450px) {
+  .communications-announcements .announcements-table th,
+  .communications-announcements .announcements-table td {
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+  }
+  .communications-announcements .announcements-table td:nth-child(5),
+  .communications-announcements .announcements-table td:nth-child(6),
+  .communications-announcements .announcements-table td:nth-child(7) {
+    font-size: 0.66rem;
+  }
+}
+
+
+/* Final visual system: temple-photo hero, stronger metric cards and refined library. */
+.communications-announcements .announcement-hero {
+  min-height: 150px;
+  background-color: #dceffc;
+  background-image:
+    linear-gradient(90deg,
+      rgb(232 246 255 / 96%) 0%,
+      rgb(226 242 253 / 92%) 38%,
+      rgb(226 242 253 / 62%) 58%,
+      rgb(226 242 253 / 12%) 100%),
+    url('/announcement-temple-banner.webp');
+  background-size: cover, 58% 100%;
+  background-position: center, right center;
+  background-repeat: no-repeat;
+  border-color: #b8ddf6;
+}
+
+.communications-announcements .announcement-hero > div {
+  min-height: inherit;
+}
+
+.communications-announcements .announcement-hero h1 {
+  color: #073b60;
+  text-shadow: 0 1px 2px rgb(255 255 255 / 55%);
+}
+
+.communications-announcements .announcement-hero p {
+  text-shadow: 0 1px 1px rgb(255 255 255 / 55%);
+}
+
+.communications-announcements .announcement-hero button {
+  backdrop-filter: blur(8px);
+}
+
+.communications-announcements .announcement-hero button:focus-visible {
+  outline-color: #075985;
+}
+
+.communications-announcements .section-card {
+  border-radius: 1rem;
+}
+
+.communications-announcements .announcements-table-wrap {
+  overflow: visible;
+  border-radius: 0 0 1rem 1rem;
+}
+
+.communications-announcements .announcements-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.communications-announcements .announcements-table th,
+.communications-announcements .announcements-table td {
+  padding: 0.85rem clamp(0.4rem, 0.7vw, 0.8rem);
+}
+
+.communications-announcements .announcements-table td:last-child {
+  overflow: visible;
+}
+
+.communications-announcements .announcement-actions-menu {
+  z-index: 2;
+}
+
+.communications-announcements .announcement-actions-menu[open] {
+  z-index: 20;
+}
+
+.communications-announcements .announcement-actions-popover {
+  min-width: 13rem;
+  max-width: min(15rem, calc(100vw - 2rem));
+  max-height: min(20rem, 65vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.communications-announcements .announcement-actions-popover button {
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .communications-announcements .announcement-hero {
+    background-position: center, right center;
+    background-size: cover, 54% 100%;
+    background-image:
+      linear-gradient(90deg,
+        rgb(232 246 255 / 97%) 0%,
+        rgb(226 242 253 / 88%) 58%,
+        rgb(226 242 253 / 45%) 100%),
+      url('/announcement-temple-banner.webp');
+  }
+}
+
+@media (max-width: 640px) {
+  .communications-announcements .announcement-hero {
+    min-height: 0;
+    background-position: center, right center;
+    background-size: cover, 42% 100%;
+    background-image:
+      linear-gradient(90deg,
+        rgb(232 246 255 / 97%) 0%,
+        rgb(226 242 253 / 91%) 72%,
+        rgb(226 242 253 / 70%) 100%),
+      url('/announcement-temple-banner.webp');
+  }
+
+  .communications-announcements .announcement-hero > div {
+    min-height: 0;
+  }
+
+  .communications-announcements .announcement-hero h1 {
+    font-size: 1.55rem;
+  }
+
+  .communications-announcements .announcement-hero > div > div:last-child {
+    width: 100%;
+  }
+
+  .communications-announcements .announcement-hero > div > div:last-child button {
+    flex: 1 1 auto;
+  }
+
+  .communications-announcements .announcements-table-wrap {
+    display: none;
+  }
+}
+
+
+/* Scoped refinements for Announcement Management. Does not alter AppShell navigation. */
+.communications-announcements .announcement-hero {
+  /* Keep the existing header dimensions; only the background treatment changes. */
+  background-image:
+    linear-gradient(90deg, rgba(232, 246, 255, .97) 0%, rgba(232, 246, 255, .91) 43%, rgba(232, 246, 255, .28) 100%),
+    url("/announcement-temple-banner.webp");
+  background-size: cover;
+  background-position: center right;
+  background-repeat: no-repeat;
+  isolation: isolate;
+}
+.communications-announcements .announcement-hero > div {
+  min-height: 0;
+}
+.communications-announcements .announcement-stat {
+  min-height: 7rem;
+}
+.communications-announcements .announcement-stat p:first-child {
+  line-height: 1.25;
+}
+.communications-announcements .announcement-library-toolbar {
+  background: #fbfdff;
+}
+.communications-announcements .announcement-filter-grid {
+  align-items: end;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.communications-announcements .announcement-search-field {
+  grid-column: span 2;
+}
+.communications-announcements .announcement-filter-control {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  border: 1px solid #c7dced;
+  border-radius: .8rem;
+  background-color: #fff;
+  color: #173f5f;
+  padding: .65rem .85rem;
+  box-shadow: 0 1px 2px rgba(11,49,87,.025);
+}
+.communications-announcements .announcement-search-field .announcement-filter-control {
+  padding-left: 2.5rem;
+}
+.communications-announcements .announcement-filter-control:hover {
+  border-color: #8bbfe0;
+  background-color: #f8fcff;
+}
+.communications-announcements .announcement-filter-control:focus {
+  border-color: #087ebd;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(8,126,189,.13);
+}
+.communications-announcements .announcement-filter-grid label {
+  display: block;
+  min-width: 0;
+  color: #315873;
+  font-size: .75rem;
+  font-weight: 600;
+}
+.communications-announcements .announcement-filter-grid label > input {
+  margin-top: .35rem;
+}
+.communications-announcements .announcement-sort-control {
+  grid-column: 8;
+}
+@media (max-width: 1279px) {
+  .communications-announcements .announcement-filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .communications-announcements .announcement-search-field {
+    grid-column: span 2;
+  }
+  .communications-announcements .announcement-sort-control {
+    grid-column: auto;
+  }
+}
+@media (max-width: 767px) {
+  .communications-announcements .announcement-hero {
+    background-image:
+      linear-gradient(90deg, rgba(232,246,255,.97), rgba(232,246,255,.82)),
+      url("/announcement-temple-banner.webp");
+    background-position: 68% center;
+  }
+  .communications-announcements .announcement-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+  }
+  .communications-announcements .announcement-search-field {
+    grid-column: 1 / -1;
+  }
+  .communications-announcements .announcement-filter-grid label {
+    font-size: .7rem;
+  }
+  .communications-announcements .announcement-filter-control {
+    min-height: 2.65rem;
+    padding: .55rem .65rem;
+    font-size: .82rem;
+  }
+}
+@media (max-width: 420px) {
+  .communications-announcements .announcement-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .communications-announcements .announcement-search-field {
+    grid-column: auto;
+  }
+}
+
+
+/* Final table refinement: one compact timestamp column and a focused action menu. */
+.communications-announcements .announcement-filter-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.communications-announcements .announcement-sort-control {
+  grid-column: auto;
+}
+.communications-announcements .announcements-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.communications-announcements .announcements-table th,
+.communications-announcements .announcements-table td {
+  padding: .8rem clamp(.45rem, .75vw, .8rem);
+}
+.communications-announcements .announcements-table th:nth-child(1) { width: 22%; }
+.communications-announcements .announcements-table th:nth-child(2) { width: 9%; }
+.communications-announcements .announcements-table th:nth-child(3) { width: 13%; }
+.communications-announcements .announcements-table th:nth-child(4) { width: 11%; }
+.communications-announcements .announcements-table th:nth-child(5) { width: 12%; }
+.communications-announcements .announcements-table th:nth-child(6) { width: 12%; }
+.communications-announcements .announcements-table th:nth-child(7) { width: 21%; }
+.communications-announcements .announcement-created-cell {
+  white-space: normal;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.communications-announcements .announcement-actions-cell {
+  position: relative;
+  overflow: visible !important;
+}
+.communications-announcements .announcement-actions-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+.communications-announcements .announcement-actions-menu > summary {
+  list-style: none;
+}
+.communications-announcements .announcement-actions-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.communications-announcements .announcement-actions-menu[open] {
+  z-index: 40;
+}
+.communications-announcements .announcement-actions-popover {
+  min-width: 13.5rem;
+  max-width: min(15rem, calc(100vw - 2rem));
+  max-height: min(19rem, 65vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.communications-announcements .announcement-actions-popover button {
+  min-height: 2.35rem;
+  white-space: nowrap;
+}
+.communications-announcements .announcement-actions-menu[open] > summary {
+  border-color: #8bbbdc;
+  background: #eff7fd;
+}

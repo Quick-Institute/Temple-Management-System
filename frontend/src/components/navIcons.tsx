@@ -28,6 +28,7 @@ export const SUB_ICONS: Record<IconKey, ReactNode> = {
     settings: <Settings size={15} strokeWidth={1.8}/>,
     temple: <Landmark size={15} strokeWidth={1.8}/>,
     announcements: <Megaphone size={15} strokeWidth={1.8}/>,
+    notifications: <BellRing size={15} strokeWidth={1.8}/>,
     donations: <Heart size={15} strokeWidth={1.8}/>,
     users: <Users size={15} strokeWidth={1.8}/>,
     reports: <BarChart3 size={15} strokeWidth={1.8}/>,

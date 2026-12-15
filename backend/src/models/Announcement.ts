@@ -33,6 +33,12 @@ export type AnnouncementRow = {
     scheduledAt: Date | null;
     publishedAt: Date | null;
     expiresAt: Date | null;
+    dispatchCompletedAt: Date | null;
+    cancellationReason: string | null;
+    cancelledByUserId: string | null;
+    cancelledAt: Date | null;
+    cancellationDispatchCompletedAt: Date | null;
+    createdByName?: string | null;
     createdByUserId: string;
     updatedByUserId: string | null;
     createdAt: Date;
@@ -64,6 +70,7 @@ export type UpdateAnnouncementInput = {
     publishedAt?: Date | null;
     expiresAt?: Date | null;
     updatedByUserId: string;
+    expectedStatus?: AnnouncementStatus;
 };
 
 const COLUMNS = `
@@ -78,6 +85,11 @@ const COLUMNS = `
     "scheduledAt",
     "publishedAt",
     "expiresAt",
+    "dispatchCompletedAt",
+    "cancellationReason",
+    "cancelledByUserId",
+    "cancelledAt",
+    "cancellationDispatchCompletedAt",
     "createdByUserId",
     "updatedByUserId",
     "createdAt",
@@ -97,19 +109,42 @@ export const publicAnnouncement = (row: AnnouncementRow) => ({
     publishedAt: row.publishedAt,
     expiresAt: row.expiresAt,
     createdByUserId: row.createdByUserId,
+    createdByName: row.createdByName ?? null,
     updatedByUserId: row.updatedByUserId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    cancellationReason: row.cancellationReason,
+    cancelledByUserId: row.cancelledByUserId,
+    cancelledAt: row.cancelledAt,
+});
+
+/** Audience-safe response shape for ordinary temple members. */
+export const publicAnnouncementForUser = (row: AnnouncementRow) => ({
+    id: row.id,
+    templeId: row.templeId,
+    title: row.title,
+    content: row.content,
+    priority: row.priority,
+    audienceType: row.audienceType,
+    status: row.status,
+    scheduledAt: row.scheduledAt,
+    publishedAt: row.publishedAt,
+    expiresAt: row.expiresAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    cancellationReason: row.cancellationReason,
+    cancelledAt: row.cancelledAt,
 });
 
 export const listByTemple = async (
     templeId: string
 ): Promise<AnnouncementRow[]> => {
     const { rows } = await pool.query<AnnouncementRow>(
-        `SELECT ${COLUMNS}
-         FROM public.communication_announcements
-         WHERE "templeId" = $1
-         ORDER BY "createdAt" DESC`,
+        `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "createdByName"
+         FROM public.communication_announcements a
+         LEFT JOIN registration.users u ON u.id::text = a."createdByUserId"
+         WHERE a."templeId" = $1
+         ORDER BY a."createdAt" DESC`,
         [templeId]
     );
 
@@ -166,7 +201,7 @@ export const create = async (
             input.content,
             input.priority ?? "normal",
             input.audienceType ?? "all_families",
-            input.audienceDetails ?? null,
+            input.audienceDetails ?? {},
             input.status ?? "draft",
             input.scheduledAt ?? null,
             input.publishedAt ?? null,
@@ -192,13 +227,14 @@ export const update = async (
             "audienceType" = COALESCE($6, "audienceType"),
             "audienceDetails" = COALESCE($7, "audienceDetails"),
             "status" = COALESCE($8, "status"),
-            "scheduledAt" = COALESCE($9, "scheduledAt"),
+            "scheduledAt" = CASE WHEN $13 THEN $9 ELSE "scheduledAt" END,
             "publishedAt" = COALESCE($10, "publishedAt"),
-            "expiresAt" = COALESCE($11, "expiresAt"),
+            "expiresAt" = CASE WHEN $14 THEN $11 ELSE "expiresAt" END,
             "updatedByUserId" = $12,
             "updatedAt" = NOW()
          WHERE "templeId" = $1
            AND "id" = $2
+           AND ($15::text IS NULL OR "status" = $15)
          RETURNING ${COLUMNS}`,
         [
             templeId,
@@ -213,10 +249,113 @@ export const update = async (
             input.publishedAt ?? null,
             input.expiresAt ?? null,
             input.updatedByUserId,
+            Object.hasOwn(input, "scheduledAt"),
+            Object.hasOwn(input, "expiresAt"),
+            input.expectedStatus ?? null,
         ]
     );
 
     return rows[0] ?? null;
+};
+
+export const cancel = async (
+    templeId: string,
+    id: string,
+    reason: string,
+    cancelledByUserId: string,
+    expectedStatus: AnnouncementStatus
+): Promise<AnnouncementRow | null> => {
+    const {rows} = await pool.query<AnnouncementRow>(
+        `UPDATE public.communication_announcements
+         SET "status" = 'cancelled',
+             "cancellationReason" = $4,
+             "cancelledByUserId" = $5,
+             "cancelledAt" = NOW(),
+             "cancellationDispatchCompletedAt" = CASE WHEN "publishedAt" IS NULL THEN NOW() ELSE NULL END,
+             "updatedByUserId" = $5,
+             "updatedAt" = NOW()
+         WHERE "templeId" = $1 AND "id" = $2 AND "status" = $3
+           AND "status" IN ('scheduled', 'published')
+         RETURNING ${COLUMNS}`,
+        [templeId, id, expectedStatus, reason, cancelledByUserId]
+    );
+    return rows[0] ?? null;
+};
+
+export const publishDue = async (announcementIds?: readonly string[]): Promise<AnnouncementRow[]> => {
+    const scope = announcementIds === undefined ? "" : `AND "id" = ANY($1::text[])`;
+    const values = announcementIds === undefined ? [] : [announcementIds];
+    const {rows} = await pool.query<AnnouncementRow>(
+        `UPDATE public.communication_announcements
+         SET "status" = 'published',
+             "publishedAt" = NOW(),
+             "updatedAt" = NOW()
+         WHERE "status" = 'scheduled'
+           AND "scheduledAt" <= NOW()
+           AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
+           ${scope}
+         RETURNING ${COLUMNS}`,
+        values
+    );
+    return rows;
+};
+
+/** Archive expired rows and return them so lifecycle changes can be audited. */
+export const archiveExpired = async (announcementIds?: readonly string[]): Promise<AnnouncementRow[]> => {
+    const scope = announcementIds === undefined ? "" : `AND "id" = ANY($1::text[])`;
+    const values = announcementIds === undefined ? [] : [announcementIds];
+    const {rows} = await pool.query<AnnouncementRow>(
+        `UPDATE public.communication_announcements
+         SET "status" = 'archived', "updatedAt" = NOW()
+         WHERE "status" IN ('scheduled', 'published')
+           AND "expiresAt" IS NOT NULL
+           AND "expiresAt" <= NOW()
+           ${scope}
+         RETURNING ${COLUMNS}`,
+        values
+    );
+    return rows;
+};
+
+/** Published notices remain retryable until all audience dispatch work has completed. */
+export const listPendingDispatch = async (): Promise<AnnouncementRow[]> => {
+    const {rows} = await pool.query<AnnouncementRow>(
+        `SELECT ${COLUMNS}
+         FROM public.communication_announcements
+         WHERE "status" = 'published' AND "dispatchCompletedAt" IS NULL
+         ORDER BY "publishedAt" ASC NULLS FIRST`
+    );
+    return rows;
+};
+
+export const listPendingCancellationDispatch = async (): Promise<AnnouncementRow[]> => {
+    const {rows} = await pool.query<AnnouncementRow>(
+        `SELECT ${COLUMNS}
+         FROM public.communication_announcements
+         WHERE "status" = 'cancelled'
+           AND "publishedAt" IS NOT NULL
+           AND "cancellationDispatchCompletedAt" IS NULL
+         ORDER BY "cancelledAt" ASC NULLS FIRST`
+    );
+    return rows;
+};
+
+export const markCancellationDispatchCompleted = async (templeId: string, id: string): Promise<void> => {
+    await pool.query(
+        `UPDATE public.communication_announcements
+         SET "cancellationDispatchCompletedAt" = NOW(), "updatedAt" = NOW()
+         WHERE "templeId" = $1 AND "id" = $2 AND "status" = 'cancelled'`,
+        [templeId, id]
+    );
+};
+
+export const markDispatchCompleted = async (templeId: string, id: string): Promise<void> => {
+    await pool.query(
+        `UPDATE public.communication_announcements
+         SET "dispatchCompletedAt" = NOW(), "updatedAt" = NOW()
+         WHERE "templeId" = $1 AND "id" = $2 AND "status" = 'published'`,
+        [templeId, id]
+    );
 };
 
 export const remove = async (

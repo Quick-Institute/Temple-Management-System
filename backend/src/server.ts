@@ -1,6 +1,7 @@
 import "dotenv/config";
 import app from "./app.js";
 import {connectDB} from "./config/database.js";
+import {startAnnouncementScheduler} from "./services/announcementScheduler.js";
 import {verifyMailer} from "./utils/mailer.js";
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -13,6 +14,9 @@ if (process.env.NODE_ENV !== "test") {
     connectDB()
         .then(async () => {
             await verifyMailer();
+            /* Temple retention purge is intentionally not started here: it is destructive and
+             * its service is absent. Keep application startup independent of that purge. */
+            startAnnouncementScheduler();
             app.listen(PORT, () => {
                 console.log(`Server running at http://localhost:${PORT}`);
             });
