@@ -135,11 +135,19 @@ export default function UsersRolesPage() {
     useEffect(() => {
         if (!templeResolved && mismatchedHook) return;
         let isMounted = true;
-        const queryParams = {
-            templeCode: temple?.registrationId || undefined,
-            templeName: temple?.name || undefined,
-            templeId: temple?.id || undefined,
-        };
+        /*
+         * The platform administrator's roster is the whole system - every temple's staff plus the
+         * system accounts. Scoping it to the selected temple showed one temple's people (and, on a
+         * temple with no staff, only the Super Administrator row), which is what made every roster
+         * look like it was run by the system administrator.
+         */
+        const queryParams = user?.role === 'superAdmin'
+            ? {}
+            : {
+                templeCode: temple?.registrationId || undefined,
+                templeName: temple?.name || undefined,
+                templeId: temple?.id || undefined,
+            };
         usersApi.getAll(queryParams)
             .then((res) => {
                 if (isMounted) {
@@ -211,7 +219,7 @@ export default function UsersRolesPage() {
         return () => {
             isMounted = false;
         };
-    }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode]);
+    }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode, user?.role]);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [committeeFilter, setCommitteeFilter] = useState("all");
@@ -247,18 +255,20 @@ export default function UsersRolesPage() {
         setIsUserCardModalOpen(true);
     };
 
-    // Multi-tenancy check helper
+    /*
+     * Multi-tenancy check: does this row belong to the temple the screen is working on?
+     *
+     * A Super Administrator has no temple but still belongs on this screen. An empty code or name on
+     * either side is not a match - `'' === ''` would otherwise pull in every row whose temple is
+     * unknown, which is what an unregistered temple's staff looks like.
+     */
     const isTempleUser = useCallback((u: UserOfficial) => {
-        /* A Super Administrator has no temple, but it still belongs on this screen. */
-        if (u.role === 'super-admin') return true;
-        if (!temple) return true;
+        if (u.role === 'super-admin' || !temple) return true;
         const curName = (temple.name || '').trim().toLowerCase();
         const curCode = (temple.registrationId || '').trim().toLowerCase();
         const uName = (u.templeName || '').trim().toLowerCase();
         const uCode = (u.templeCode || '').trim().toLowerCase();
-        if (curCode && uCode && curCode === uCode) return true;
-        if (curName && uName && curName === uName) return true;
-        return false;
+        return (curCode !== '' && curCode === uCode) || (curName !== '' && curName === uName);
     }, [temple]);
 
     // Filtered Users

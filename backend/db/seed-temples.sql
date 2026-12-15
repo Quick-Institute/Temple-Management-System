@@ -60,3 +60,14 @@ FROM (VALUES ('GNG-VIH-0001', 'Maha Viharaya', DATE '2026-06-12'),
              ('NAW-VIH-0015', 'Purana Viharaya', DATE '2026-09-23')) AS v(code, type, submitted_at)
 WHERE t.code = v.code
   AND t.type IS NULL;
+
+-- ----------------------------------------------------------------------------
+-- Every temple the registration flow approves is given its registration id at that point, but these
+-- fifteen predate the column and were inserted with NULL. The register prints that id, and the
+-- temple-scoped screens (staff list, household registry) scope by it, so a NULL makes a temple look
+-- unregistered and its people unreachable. The code IS the registration id for a seeded temple, so
+-- backfill it here - the statement is idempotent and also repairs databases seeded before this fix.
+-- ----------------------------------------------------------------------------
+UPDATE temples
+SET "registrationId" = "code"
+WHERE "registrationId" IS NULL;
