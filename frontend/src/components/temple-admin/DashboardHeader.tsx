@@ -11,6 +11,7 @@ import {usePermissions} from '../../hooks/usePermissions'
 import {useActiveTemple} from '../../hooks/useActiveTemple'
 import {assignedTemplesFor} from '../../data/templeAccess'
 import {LanguageToggle} from '../LanguageToggle'
+import {UserAvatar} from '../UserAvatar'
 import {useTranslation} from 'react-i18next'
 import {useAuth} from '../../context/AuthContext'
 import {adminRoutes} from '../../routes/adminRoutes'
@@ -480,10 +481,11 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                             aria-haspopup="menu"
                             aria-expanded={menu}
                         >
-                            <span
-                                className="grid h-9 w-9 place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                {user?.initials ?? 'TA'}
-                            </span>
+                            <UserAvatar
+                                src={user?.avatarUrl}
+                                initials={user?.initials ?? 'TA'}
+                                name={user?.name}
+                                size={36}/>
                             <span className="hidden text-left md:block">
                                 <span className="block text-[0.82rem] leading-tight font-semibold text-ink">
                                     {user?.shortName ?? 'Temple Admin'}
@@ -503,10 +505,11 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                             >
                                 <div className="border-b border-line-soft px-4 py-3">
                                     <div className="flex items-center gap-2.5">
-                                        <span
-                                            className="grid h-9 w-9 flex-none place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                            {user?.initials ?? 'TA'}
-                                        </span>
+                                        <UserAvatar
+                                            src={user?.avatarUrl}
+                                            initials={user?.initials ?? 'TA'}
+                                            name={user?.name}
+                                            size={36}/>
                                         <span className="min-w-0">
                                             <span className="block truncate text-[0.86rem] font-semibold text-sage-900">
                                                 {user?.name ?? 'Temple Admin'}

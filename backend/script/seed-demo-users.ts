@@ -7,7 +7,7 @@ import {hashPassword} from "../src/utils/password.js";
  *   npm run seed:demo
  *
  * They exist so that sign-in can be demonstrated through the real API instead of a list in the
- * browser: each one is a normal row in registration.users with a verified address, so
+ * browser: each one is a normal row in users with a verified address, so
  * POST /api/auth/login returns a JWT and the side menu draws that role's rows.
  *
  * Safe to run repeatedly - every account is matched on its email and updated in place.
@@ -41,7 +41,7 @@ const ACCOUNTS: DemoAccount[] = [
         role: "family-user",
         firstName: "Nimal",
         lastName: "Perera",
-        phone: "+94 77 123 4567",
+        phone: "0771234567",
         nic: "198512304567",
         address: "Temple Road, Kadolkele",
         village: "Kadolkele",
@@ -54,7 +54,7 @@ const ACCOUNTS: DemoAccount[] = [
         role: "temple-admin",
         firstName: "Kamburugamuwa",
         lastName: "Dhammika Thero",
-        phone: "+94 31 223 4478",
+        phone: "0312234478",
         designation: "Chief Incumbent Monk",
     },
     {
@@ -63,7 +63,7 @@ const ACCOUNTS: DemoAccount[] = [
         role: "temple-admin",
         firstName: "Kithalagama",
         lastName: "Sumana Thero",
-        phone: "+94 31 223 4479",
+        phone: "0312234479",
         designation: "Assistant Incumbent Monk",
     },
     {
@@ -72,7 +72,7 @@ const ACCOUNTS: DemoAccount[] = [
         role: "committee-member",
         firstName: "Sunil",
         lastName: "Fernando",
-        phone: "+94 71 556 3322",
+        phone: "0715563322",
         designation: "Committee Member",
         committee: "Dayaka Sabhawa",
     },
@@ -82,7 +82,7 @@ const ACCOUNTS: DemoAccount[] = [
         role: "committee-member",
         firstName: "Anoma",
         lastName: "Silva",
-        phone: "+94 76 221 8844",
+        phone: "0762218844",
         designation: "Secretary",
         committee: "Dayaka Sabhawa",
     },
@@ -92,15 +92,15 @@ const ACCOUNTS: DemoAccount[] = [
         role: "committee-member",
         firstName: "Weligama",
         lastName: "Nanda Thero",
-        phone: "+94 71 908 7711",
+        phone: "0719087711",
         designation: "Authorized Religious Representative",
         committee: "Event or Programme Committee",
     },
 ];
 
 const run = async () => {
-    const {rows: temples} = await pool.query<{ id: string; name_en: string }>(
-        "SELECT id, name_en FROM registration.temples WHERE code = $1",
+    const {rows: temples} = await pool.query<{ id: string; name: string }>(
+        "SELECT id, name FROM temples WHERE code = $1",
         [DEMO_TEMPLE_CODE]
     );
 
@@ -114,25 +114,26 @@ const run = async () => {
 
     for (const account of ACCOUNTS) {
         await pool.query(
-            `INSERT INTO registration.users
-             (role, first_name, last_name, email, phone, password_hash,
+            `INSERT INTO users
+             (role, first_name, last_name, name, email, phone, password_hash,
               temple_id, temple_name, temple_code,
-              designation, committee, nic, address, village, district, postal_code,
+              designation, committee_name, nic, address, village, district, postal_code,
               email_verified, email_verified_at, status)
-             VALUES ($1, $2, $3, $4, $5, $6,
-                     $7, $8, $9,
-                     $10, $11, $12, $13, $14, $15, $16,
+             VALUES ($1, $2, $3, $4, $5, $6, $7,
+                     $8, $9, $10,
+                     $11, $12, $13, $14, $15, $16, $17,
                      TRUE, now(), 'active')
              ON CONFLICT (email) DO UPDATE SET role              = EXCLUDED.role,
                                                first_name        = EXCLUDED.first_name,
                                                last_name         = EXCLUDED.last_name,
+                                               name              = EXCLUDED.name,
                                                phone             = EXCLUDED.phone,
                                                password_hash     = EXCLUDED.password_hash,
                                                temple_id         = EXCLUDED.temple_id,
                                                temple_name       = EXCLUDED.temple_name,
                                                temple_code       = EXCLUDED.temple_code,
                                                designation       = EXCLUDED.designation,
-                                               committee         = EXCLUDED.committee,
+                                               committee_name    = EXCLUDED.committee_name,
                                                nic               = EXCLUDED.nic,
                                                address           = EXCLUDED.address,
                                                village           = EXCLUDED.village,
@@ -146,11 +147,12 @@ const run = async () => {
                 account.role,
                 account.firstName,
                 account.lastName,
+                `${account.firstName} ${account.lastName}`.trim(),
                 account.email,
                 account.phone,
                 await hashPassword(account.password),
                 temple.id,
-                temple.name_en,
+                temple.name,
                 DEMO_TEMPLE_CODE,
                 account.designation ?? null,
                 account.committee ?? null,
@@ -165,7 +167,7 @@ const run = async () => {
         console.log(`${account.email.padEnd(24)} ${account.role}`);
     }
 
-    console.log(`\nDone. ${ACCOUNTS.length} demo accounts are verified and active on ${temple.name_en}.`);
+    console.log(`\nDone. ${ACCOUNTS.length} demo accounts are verified and active on ${temple.name}.`);
     console.log("Passwords: login-credentials.md. Sign in at POST /api/auth/login.");
 };
 

@@ -124,6 +124,8 @@ export default function AuditLogsPage() {
   const [actionFilter, setActionFilter] = useState('all');
   const [templeFilter, setTempleFilter] = useState('all');
   const [limit, setLimit] = useState<number>(100);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 10;
   const [selectedLog, setSelectedLog] = useState<AuditTrailRecord | null>(null);
 
   useEffect(() => {
@@ -231,6 +233,15 @@ export default function AuditLogsPage() {
     });
   }, [logs, searchQuery, targetTypeFilter, actionFilter]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedLogs = useMemo(() => {
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredLogs.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredLogs, safeCurrentPage]);
+  const pageStartItem = filteredLogs.length === 0 ? 0 : (safeCurrentPage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEndItem = Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredLogs.length);
+
   const stats = useMemo(() => {
     const total = filteredLogs.length;
     const roleAndAppointments = filteredLogs.filter((l) => matchesActionGroup(l, 'role-appointment')).length;
@@ -285,6 +296,7 @@ export default function AuditLogsPage() {
     setTargetTypeFilter('all');
     setActionFilter('all');
     if (isPlatformScope) setTempleFilter('all');
+    setCurrentPage(1);
   };
 
   const hasActiveFilters =
@@ -538,7 +550,10 @@ export default function AuditLogsPage() {
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder={t(
                     'audit.searchPlaceholder',
                     'Search by admin, family/official, audit code, or reason...'
@@ -551,7 +566,10 @@ export default function AuditLogsPage() {
                 <select
                   aria-label="Filter by category"
                   value={targetTypeFilter}
-                  onChange={(e) => setTargetTypeFilter(e.target.value)}
+                  onChange={(e) => {
+                    setTargetTypeFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="field-input w-full cursor-pointer py-2 text-[0.9rem]! lg:w-40"
                 >
                   <option value="all">{t('audit.filter.allTargets', 'All Categories')}</option>
@@ -564,7 +582,10 @@ export default function AuditLogsPage() {
                 <select
                   aria-label="Filter by action"
                   value={actionFilter}
-                  onChange={(e) => setActionFilter(e.target.value)}
+                  onChange={(e) => {
+                    setActionFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="field-input w-full cursor-pointer py-2 text-[0.9rem]! lg:w-48"
                 >
                   <option value="all">{t('audit.filter.allActions', 'All Actions')}</option>
@@ -586,7 +607,10 @@ export default function AuditLogsPage() {
                   <select
                     aria-label="Filter by temple"
                     value={templeFilter}
-                    onChange={(e) => setTempleFilter(e.target.value)}
+                    onChange={(e) => {
+                      setTempleFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="field-input w-full cursor-pointer py-2 text-[0.9rem]! lg:w-52"
                   >
                     <option value="all">{t('audit.filter.allTemples', 'All Temples (Platform)')}</option>
@@ -601,7 +625,10 @@ export default function AuditLogsPage() {
                 <select
                   aria-label="Rows limit"
                   value={limit}
-                  onChange={(e) => setLimit(Number(e.target.value))}
+                  onChange={(e) => {
+                    setLimit(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
                   className="field-input w-full cursor-pointer py-2 text-[0.9rem]! lg:w-28"
                 >
                   <option value={50}>50 {t('audit.rows', 'rows')}</option>
@@ -672,7 +699,7 @@ export default function AuditLogsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredLogs.map((log, idx) => {
+                    {paginatedLogs.map((log, idx) => {
                       const actionBadge =
                         ACTION_BADGE_STYLES[log.action] || 'border-line bg-cream text-ink-soft';
                       const targetBadge =
@@ -736,7 +763,7 @@ export default function AuditLogsPage() {
 
               {/* Mobile Card View */}
               <div className="divide-y divide-line-soft md:hidden">
-                {filteredLogs.map((log, idx) => {
+                {paginatedLogs.map((log, idx) => {
                   const actionBadge =
                     ACTION_BADGE_STYLES[log.action] || 'border-line bg-cream text-ink-soft';
                   const targetBadge =
@@ -771,6 +798,61 @@ export default function AuditLogsPage() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Pagination Footer */}
+              <div className="flex flex-col items-center justify-between gap-3 border-t border-line-soft bg-cream/60 px-4 py-3 text-[0.82rem] text-ink-soft sm:flex-row sm:px-5">
+                <span>
+                  {t('audit.pagination.displaying', {
+                    start: pageStartItem,
+                    end: pageEndItem,
+                    total: filteredLogs.length,
+                    defaultValue: `Showing ${pageStartItem}-${pageEndItem} of ${filteredLogs.length} audit events`,
+                  })}
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safeCurrentPage <= 1}
+                    className="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-sage-800 transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {t('common.previous', 'Previous')}
+                  </button>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter(
+                      (pageNum) =>
+                        pageNum === 1 ||
+                        pageNum === totalPages ||
+                        Math.abs(pageNum - safeCurrentPage) <= 1
+                    )
+                    .map((pageNum, idx, visiblePages) => (
+                      <span key={pageNum} className="inline-flex items-center gap-1">
+                        {idx > 0 && visiblePages[idx - 1] !== pageNum - 1 && (
+                          <span className="px-1 text-muted">…</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage(pageNum)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 font-semibold transition ${
+                            safeCurrentPage === pageNum
+                              ? 'border-sage-800 bg-sage-800 text-white shadow-xs'
+                              : 'border-line bg-white text-sage-800 hover:bg-cream'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      </span>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safeCurrentPage >= totalPages}
+                    className="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-sage-800 transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {t('common.next', 'Next')}
+                  </button>
+                </div>
               </div>
             </>
           )}

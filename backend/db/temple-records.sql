@@ -73,12 +73,24 @@ ALTER TABLE public."temples"
 ALTER TABLE public."temples"
     ADD COLUMN IF NOT EXISTS "reviewNote" TEXT;
 
+/*
+ * Deletion window. When the Super Administrator confirms a deletion request the temple is
+ * disconnected from its users at once and erased after `deleteAfter` - three days later, by the
+ * retention sweep (src/services/templeRetention.ts) or `npm run purge:temples`.
+ * Until then the decision can be taken back, which is why the data is not removed immediately.
+ */
+ALTER TABLE public."temples"
+    ADD COLUMN IF NOT EXISTS "deletionScheduledOn" DATE;
+ALTER TABLE public."temples"
+    ADD COLUMN IF NOT EXISTS "deleteAfter" DATE;
+
 /* A registration id is unique when it exists; 'Pending approval' records have none. */
 CREATE UNIQUE INDEX IF NOT EXISTS "temples_registrationId_key"
     ON public."temples" ("registrationId")
     WHERE "registrationId" IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS "temples_status_idx" ON public."temples" ("status");
+CREATE INDEX IF NOT EXISTS "temples_deleteAfter_idx" ON public."temples" ("deleteAfter");
 CREATE INDEX IF NOT EXISTS "temples_district_idx" ON public."temples" ("district");
 
 /* ------------------------------ child tables ------------------------------ */
@@ -123,7 +135,20 @@ CREATE TABLE IF NOT EXISTS public."temple_co_admins"
     "status"      TEXT    NOT NULL DEFAULT 'Active',
     "position"    INTEGER NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_email_key" ON public."temple_co_admins" (LOWER("email"));
+/*
+ * What one Co-Administrator is allowed to do, granted by their Temple Admin. A document rather than
+ * a column per function, so the list of permissions can grow without a migration:
+ *   {"viewDanaSlots": "full", "registerFamilyQr": "view", ...}
+ * An absent key means "none" - a new Co-Administrator starts with no extra rights.
+ */
+ALTER TABLE public."temple_co_admins"
+    ADD COLUMN IF NOT EXISTS "permissions" JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+/* Unique per temple, not across the whole system: one person can serve on more than one
+   temple's committee, and with a single temples table those rows are no longer distinct. */
+DROP INDEX IF EXISTS "temple_co_admins_email_key";
+CREATE UNIQUE INDEX IF NOT EXISTS "temple_co_admins_temple_email_key"
+    ON public."temple_co_admins" ("templeId", LOWER("email"));
 CREATE INDEX IF NOT EXISTS "temple_co_admins_temple_idx" ON public."temple_co_admins" ("templeId", "position");
 
 /* Dayaka Sabha committee members, as listed on the details page. */

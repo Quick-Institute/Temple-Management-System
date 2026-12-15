@@ -21,10 +21,10 @@ router.get("/", healthLimiter, async (_req, res) => {
         await pool.query("SELECT 1");
 
         res.json({
-            success: true,
+            success: true, //Happy path
             message: "Backend and PostgreSQL are connected",
         });
-    } catch (error) {
+    } catch (error) { //Sad path
         console.error("Database health check failed:", error);
 
         res.status(503).json({

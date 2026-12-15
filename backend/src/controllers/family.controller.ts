@@ -372,8 +372,8 @@ export async function createFamily(req: Request, res: Response) {
       passwordHash = await bcrypt.hash(password, salt);
     }
 
-    // Ward resolution
-    const determinedWard = ward || (village.toLowerCase().includes("north") ? "north-ward" : "temple-road");
+    // Ward resolution derived dynamically from village when not explicitly provided
+    const determinedWard = (ward || "").trim() || village.trim().toLowerCase().replace(/\s+/g, "-");
 
     await client.query("BEGIN");
 

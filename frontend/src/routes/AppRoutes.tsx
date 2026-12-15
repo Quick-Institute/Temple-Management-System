@@ -22,12 +22,13 @@ import {usePermissions} from '../hooks/usePermissions'
 import {useAuth} from '../context/AuthContext'
 import {useTemples} from '../data/templeStore'
 import {AppShell} from '../layouts/AppShell'
+import {PendingApprovalGate} from '../components/PendingApprovalGate'
 import {assignedTempleFor, canAccessTemple, canCreateTemple} from '../data/templeAccess'
 /* Upstream: donation workflow and community suggestions. */
-import DonationPage from '../pages/DonationPage'
-import DonationSuccessPage from '../pages/DonationSuccessPage'
-import SuggestionsPage from '../pages/SuggestionsPage'
-import AdminSuggestionsPage from '../pages/admin/AdminSuggestionsPage'
+import DonationPage from '../pages/DonationPage.tsx'
+import DonationSuccessPage from '../pages/DonationSuccessPage.tsx'
+import SuggestionsPage from '../pages/SuggestionsPage.tsx'
+import AdminSuggestionsPage from '../pages/admin/AdminSuggestionsPage.tsx'
 /* Upstream portal screens. They render inside PortalLayout, which mounts our own AppShell. */
 import {DashboardRoute, PlaceholderPage, PortalLayout} from './PortalLayout'
 import {portalRoutes} from './portalRoutes'
@@ -44,14 +45,15 @@ import NotificationsPage from '../pages/communications/notifications/Notificatio
 
 //User and  families pages
 // Temple Admin Management Pages
-import FamiliesPage from '../pages/admin/families/FamiliesPage';
-import AddFamilyPage from '../pages/admin/families/AddFamilyPage';
-import EditFamilyPage from '../pages/admin/families/EditFamilyPage';
-import UsersRolesPage from '../pages/admin/users/UsersRolesPage';
-import AddUserPage from '../pages/admin/users/AddUserPage';
-import EditUserPage from '../pages/admin/users/EditUserPage';
-import AuditLogsPage from '../pages/admin/audit/AuditLogsPage';
-import {verifyQrSecurityToken} from '../utils/qrSecurity';
+import FamiliesPage from '../pages/admin/families/FamiliesPage.tsx';
+import AddFamilyPage from '../pages/admin/families/AddFamilyPage.tsx';
+import EditFamilyPage from '../pages/admin/families/EditFamilyPage.tsx';
+import UsersRolesPage from '../pages/admin/users/UsersRolesPage.tsx';
+import AddUserPage from '../pages/admin/users/AddUserPage.tsx';
+import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
+import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
+import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
+import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
@@ -170,39 +172,45 @@ const MyBookingsRoute = () => <MyBookingsPage user={usePortalUser()}/>
 
 
 export const AppRoutes = () => (
-    <Routes>
-        <Route path={authRoutes.login} element={<AuthLoginPage/>}/>
+    /*
+     * Every authenticated screen goes through the pending-approval gate first: an account the temple
+     * office has not approved yet sees one clear page instead of pages that quietly fail, whether or
+     * not the screen brings its own shell.
+     */
+    <PendingApprovalGate>
+        <Routes>
+            <Route path={authRoutes.login} element={<AuthLoginPage/>}/>
 
-        <Route path={authRoutes.registerParam} element={<RegisterPage/>}/>
-        <Route path={authRoutes.registerRoot} element={<Navigate to={authRoutes.registerAdmin} replace/>}/>
-        <Route path={authRoutes.registerCommitteeMemberAlias}
-               element={<Navigate to={authRoutes.registerCommitteeMember} replace/>}/>
-        {/* The one address the confirmation email points at: /auth/verify-email?token=… */}
-        <Route path={authRoutes.verifyEmailPath} element={<VerifyEmailPage/>}/>
-        <Route path={authRoutes.completeProfile} element={<CompleteProfilePage/>}/>
-        <Route path={authRoutes.forgotPassword} element={<ForgotPasswordPage/>}/>
-        <Route path={authRoutes.resetPasswordPath} element={<ResetPasswordPage/>}/>
+            <Route path={authRoutes.registerParam} element={<RegisterPage/>}/>
+            <Route path={authRoutes.registerRoot} element={<Navigate to={authRoutes.registerAdmin} replace/>}/>
+            <Route path={authRoutes.registerCommitteeMemberAlias}
+                   element={<Navigate to={authRoutes.registerCommitteeMember} replace/>}/>
+            {/* The one address the confirmation email points at: /auth/verify-email?token=… */}
+            <Route path={authRoutes.verifyEmailPath} element={<VerifyEmailPage/>}/>
+            <Route path={authRoutes.completeProfile} element={<CompleteProfilePage/>}/>
+            <Route path={authRoutes.forgotPassword} element={<ForgotPasswordPage/>}/>
+            <Route path={authRoutes.resetPasswordPath} element={<ResetPasswordPage/>}/>
 
-        {/* Public legal pages, linked from the sign-up consent line. */}
-        <Route path={authRoutes.terms} element={<TermsPage/>}/>
-        <Route path={authRoutes.privacy} element={<PrivacyPage/>}/>
+            {/* Public legal pages, linked from the sign-up consent line. */}
+            <Route path={authRoutes.terms} element={<TermsPage/>}/>
+            <Route path={authRoutes.privacy} element={<PrivacyPage/>}/>
 
-        {/*
+            {/*
          * Social sign-in is a placeholder: the providers are not connected yet, so both buttons
          * sign in as the Temple Admin demo account and open its dashboard.
          */}
-        <Route path={authRoutes.google} element={<SocialSignInRoute provider="Google"/>}/>
-        <Route path={authRoutes.facebook} element={<SocialSignInRoute provider="Facebook"/>}/>
+            <Route path={authRoutes.google} element={<SocialSignInRoute provider="Google"/>}/>
+            <Route path={authRoutes.facebook} element={<SocialSignInRoute provider="Facebook"/>}/>
 
-        {/* Donation Module (public) */}
-        <Route path="/donation"
-               element={<RequireCompleteProfile feature="Donation"><DonationPage/></RequireCompleteProfile>}/>
-        <Route path="/donation/success" element={<DonationSuccessPage/>}/>
+            {/* Donation Module (public) */}
+            <Route path="/donation"
+                   element={<RequireCompleteProfile feature="Donation"><DonationPage/></RequireCompleteProfile>}/>
+            <Route path="/donation/success" element={<DonationSuccessPage/>}/>
 
-        {/* Community Suggestions */}
-        <Route path="/suggestions"
-               element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
-        <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
+            {/* Community Suggestions */}
+            <Route path="/suggestions"
+                   element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
+            <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
 
         {/* ------------------------------- portal group ------------------------------- */}
         <Route element={<PortalLayout/>}>
@@ -215,53 +223,54 @@ export const AppRoutes = () => (
                    element={<RequirePermission
                        permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
 
-            {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
-            <Route path={adminRoutes.dana}
-                   element={<RequirePermission permission="viewDanaSlots"><DanaScheduleRoute/></RequirePermission>}/>
-            <Route path={portalRoutes.danaBooking}
-                   element={<RequirePermission permission="bookDanaSlot"><RequireCompleteProfile
-                       feature="Dana booking"><DanaBookingRoute/></RequireCompleteProfile></RequirePermission>}/>
-            <Route path={portalRoutes.danaConfirmation}
-                   element={<RequirePermission
-                       permission="bookDanaSlot"><BookingConfirmationPage/></RequirePermission>}/>
-            <Route path={adminRoutes.myBookings}
-                   element={<RequirePermission permission="viewOwnBookings"><RequireCompleteProfile
-                       feature="My bookings"><MyBookingsRoute/></RequireCompleteProfile></RequirePermission>}/>
-            <Route path={portalRoutes.danaSchedule} element={<Navigate to={adminRoutes.dana} replace/>}/>
-            <Route path="/bookings" element={<Navigate to={adminRoutes.myBookings} replace/>}/>
+                {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
+                <Route path={adminRoutes.dana}
+                       element={<RequirePermission
+                           permission="viewDanaSlots"><DanaScheduleRoute/></RequirePermission>}/>
+                <Route path={portalRoutes.danaBooking}
+                       element={<RequirePermission permission="bookDanaSlot"><RequireCompleteProfile
+                           feature="Dana booking"><DanaBookingRoute/></RequireCompleteProfile></RequirePermission>}/>
+                <Route path={portalRoutes.danaConfirmation}
+                       element={<RequirePermission
+                           permission="bookDanaSlot"><BookingConfirmationPage/></RequirePermission>}/>
+                <Route path={adminRoutes.myBookings}
+                       element={<RequirePermission permission="viewOwnBookings"><RequireCompleteProfile
+                           feature="My bookings"><MyBookingsRoute/></RequireCompleteProfile></RequirePermission>}/>
+                <Route path={portalRoutes.danaSchedule} element={<Navigate to={adminRoutes.dana} replace/>}/>
+                <Route path="/bookings" element={<Navigate to={adminRoutes.myBookings} replace/>}/>
 
-            {/* Upstream role portals. */}
-            <Route path={portalRoutes.templeAdmin}
-                   element={<Navigate to={`${portalRoutes.templeAdmin}/dashboard`} replace/>}/>
-            <Route path={`${portalRoutes.templeAdmin}/dashboard`}
-                   element={<DashboardRoute dashboardRole="templeAdmin"/>}/>
-            <Route path={`${portalRoutes.templeAdmin}/:page`} element={<PlaceholderPage/>}/>
+                {/* Upstream role portals. */}
+                <Route path={portalRoutes.templeAdmin}
+                       element={<Navigate to={`${portalRoutes.templeAdmin}/dashboard`} replace/>}/>
+                <Route path={`${portalRoutes.templeAdmin}/dashboard`}
+                       element={<DashboardRoute dashboardRole="templeAdmin"/>}/>
+                <Route path={`${portalRoutes.templeAdmin}/:page`} element={<PlaceholderPage/>}/>
 
-            <Route path={portalRoutes.coAdmin} element={<Navigate to={adminRoutes.coAdminDashboard} replace/>}/>
-            <Route path={adminRoutes.coAdminDashboard} element={<DashboardRoute dashboardRole="coAdmin"/>}/>
-            <Route path={`${portalRoutes.coAdmin}/:page`} element={<PlaceholderPage/>}/>
+                <Route path={portalRoutes.coAdmin} element={<Navigate to={adminRoutes.coAdminDashboard} replace/>}/>
+                <Route path={adminRoutes.coAdminDashboard} element={<DashboardRoute dashboardRole="coAdmin"/>}/>
+                <Route path={`${portalRoutes.coAdmin}/:page`} element={<PlaceholderPage/>}/>
 
-            <Route path={portalRoutes.superAdmin}
-                   element={<Navigate to={`${portalRoutes.superAdmin}/dashboard`} replace/>}/>
-            <Route path={`${portalRoutes.superAdmin}/dashboard`} element={<DashboardRoute/>}/>
-            <Route path={`${portalRoutes.superAdmin}/:page`} element={<PlaceholderPage/>}/>
-        </Route>
+                <Route path={portalRoutes.superAdmin}
+                       element={<Navigate to={`${portalRoutes.superAdmin}/dashboard`} replace/>}/>
+                <Route path={`${portalRoutes.superAdmin}/dashboard`} element={<DashboardRoute/>}/>
+                <Route path={`${portalRoutes.superAdmin}/:page`} element={<PlaceholderPage/>}/>
+            </Route>
 
-        {/* --------------------- screens that carry their own AppShell --------------------- */}
-        <Route path={adminRoutes.templeInformation}
-               element={<RequirePermissionShell
-                   permission="manageTempleInformation"><TempleHomeRoute/></RequirePermissionShell>}/>
-        {/* A Co-Administrator may open only their assigned temple; read-only roles are redirected. */}
-        <Route path={`${adminRoutes.templeInformation}/:id`}
-               element={<RequirePermissionShell permission="manageTempleInformation">
-                   <TempleDetailsGuard><TempleDetailsPage/></TempleDetailsGuard>
-               </RequirePermissionShell>}/>
-        {/* Create is Super Admin / Temple Admin only; edit is scoped to the assigned temple. */}
-        <Route path={adminRoutes.templeAdd} element={<TempleFormGuard/>}/>
+            {/* --------------------- screens that carry their own AppShell --------------------- */}
+            <Route path={adminRoutes.templeInformation}
+                   element={<RequirePermissionShell
+                       permission="manageTempleInformation"><TempleHomeRoute/></RequirePermissionShell>}/>
+            {/* A Co-Administrator may open only their assigned temple; read-only roles are redirected. */}
+            <Route path={`${adminRoutes.templeInformation}/:id`}
+                   element={<RequirePermissionShell permission="manageTempleInformation">
+                       <TempleDetailsGuard><TempleDetailsPage/></TempleDetailsGuard>
+                   </RequirePermissionShell>}/>
+            {/* Create is Super Admin / Temple Admin only; edit is scoped to the assigned temple. */}
+            <Route path={adminRoutes.templeAdd} element={<TempleFormGuard/>}/>
 
-        <Route path={adminRoutes.users}
-               element={<RequirePermissionShell
-                   permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.users}
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
         <Route path={adminRoutes.events}
                element={<RequirePermissionShell permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
@@ -294,37 +303,43 @@ export const AppRoutes = () => (
                    module="families"/></RequirePermissionShell>}/>
 
 
-        {/* Dayaka Families Management Routes */}
-        <Route path="/families" element={<RequirePermissionShell
-            permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
-        <Route path="/families/add" element={<FamilyAddRoute/>}/>
-        <Route path="/families/edit/:id" element={<RequirePermissionShell
-            permission="registerFamilyQr"><EditFamilyPage/></RequirePermissionShell>}/>
-        <Route path="/admin/families" element={<RequirePermissionShell
-            permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
-        <Route path="/admin/families/add" element={<FamilyAddRoute/>}/>
-        <Route path="/admin/families/edit/:id" element={<RequirePermissionShell
-            permission="registerFamilyQr"><EditFamilyPage/></RequirePermissionShell>}/>
+            {/* Dayaka Families Management Routes */}
+            <Route path="/families" element={<RequirePermissionShell
+                permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
+            <Route path="/families/add" element={<FamilyAddRoute/>}/>
+            <Route path="/families/edit/:id" element={<RequirePermissionShell
+                permission="registerFamilyQr"><EditFamilyPage/></RequirePermissionShell>}/>
+            <Route path="/admin/families" element={<RequirePermissionShell
+                permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
+            <Route path="/admin/families/add" element={<FamilyAddRoute/>}/>
+            <Route path="/admin/families/edit/:id" element={<RequirePermissionShell
+                permission="registerFamilyQr"><EditFamilyPage/></RequirePermissionShell>}/>
 
-        {/* Committee Users & Roles Governance Routes */}
-        <Route path="/users-roles" element={<RequirePermissionShell
-            permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
-        <Route path="/add-user"
-               element={<RequirePermissionShell permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
-        <Route path="/users/add"
-               element={<RequirePermissionShell permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
-        <Route path="/users/edit/:id"
-               element={<RequirePermissionShell permission="manageUserRoles"><EditUserPage/></RequirePermissionShell>}/>
-        <Route path="/admin/users" element={<RequirePermissionShell
-            permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
-        <Route path="/admin/users/add"
-               element={<RequirePermissionShell permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
-        <Route path="/admin/users/edit/:id"
-               element={<RequirePermissionShell permission="manageUserRoles"><EditUserPage/></RequirePermissionShell>}/>
-        <Route path="/users" element={<RequirePermissionShell
-            permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
+            {/* Committee Users & Roles Governance Routes */}
+            <Route path="/users-roles" element={<RequirePermissionShell
+                permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
+            <Route path="/add-user"
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
+            <Route path="/users/add"
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
+            <Route path="/users/edit/:id"
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><EditUserPage/></RequirePermissionShell>}/>
+            <Route path="/admin/users" element={<RequirePermissionShell
+                permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
+            <Route path="/admin/users/add"
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><AddUserPage/></RequirePermissionShell>}/>
+            <Route path="/admin/users/edit/:id"
+                   element={<RequirePermissionShell
+                       permission="manageUserRoles"><EditUserPage/></RequirePermissionShell>}/>
+            <Route path="/users" element={<RequirePermissionShell
+                permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-        <Route path="/" element={<Navigate to={authRoutes.login} replace/>}/>
-        <Route path="*" element={<Navigate to={adminRoutes.dashboard} replace/>}/>
-    </Routes>
+            <Route path="/" element={<Navigate to={authRoutes.login} replace/>}/>
+            <Route path="*" element={<Navigate to={adminRoutes.dashboard} replace/>}/>
+        </Routes>
+    </PendingApprovalGate>
 )

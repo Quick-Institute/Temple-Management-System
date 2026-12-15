@@ -3,6 +3,7 @@ import {
     BarChart3,
     BellRing,
     CalendarDays,
+    ClipboardCheck,
     ClipboardList,
     Heart,
     Image as ImageIcon,
@@ -35,4 +36,5 @@ export const SUB_ICONS: Record<IconKey, ReactNode> = {
     roles: <Users size={15} strokeWidth={1.8}/>,
     audit: <BellRing size={15} strokeWidth={1.8}/>,
     platform: <SlidersHorizontal size={15} strokeWidth={1.8}/>,
+    clipboardCheck: <ClipboardCheck size={15} strokeWidth={1.8}/>,
 }

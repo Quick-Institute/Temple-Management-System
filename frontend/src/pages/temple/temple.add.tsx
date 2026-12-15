@@ -1,31 +1,20 @@
 import {type FormEvent, type ReactNode, useEffect, useMemo, useState} from 'react'
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
+import {CircleAlert, CircleCheck, Plus, Trash2, UserPlus} from 'lucide-react'
+import {AppShell} from '../../layouts/AppShell.tsx'
 import {
-    ArrowLeft,
-    BadgeCheck,
-    Banknote,
-    Building2,
-    CalendarCheck,
-    ChevronDown,
-    CircleAlert,
-    CircleCheck,
-    ImagePlus,
-    Info,
-    Landmark,
-    MapPin,
-    Phone,
-    Plus,
-    Save,
-    ScrollText,
-    ShieldCheck,
-    Trash2,
-    UserCog,
-    UserPlus,
-    Users2,
-} from 'lucide-react'
-import {AppShell} from '../../layouts/AppShell'
-import TempleFooterWave from '../../components/TempleFooterWave'
-import {SelectField} from '../../components/SelectField'
+    AuditFootnote,
+    FormActions,
+    FormAlert,
+    FormCard,
+    FormSection,
+    PageHero,
+    type RailStep,
+    StepRail,
+    type Tone,
+} from '../../components/temple/FormPageKit.tsx'
+import TempleFooterWave from '../../components/TempleFooterWave.tsx'
+import {SelectField} from '../../components/SelectField.tsx'
 import {
     CO_ADMIN_ROLES,
     DANA_SESSION_SUGGESTIONS,
@@ -34,19 +23,20 @@ import {
     provinceForDistrict,
     PROVINCES,
     TEMPLE_TYPES,
-} from '../../data/templeOptions'
-import type {CapacityField, CoAdministrator, TempleRecord} from '../../data/templeStatus'
-import {coAdminRoleShort} from '../../data/templeStatus'
-import {DISTRICTS} from '../../data/temples'
-import {adminRoutes} from '../../routes/adminRoutes'
-import {useAuth} from '../../context/AuthContext'
+} from '../../data/templeOptions.ts'
+import type {CapacityField, CoAdministrator, TempleRecord} from '../../data/templeStatus.ts'
+import {coAdminRoleShort} from '../../data/templeStatus.ts'
+import {DISTRICTS} from '../../data/temples.ts'
+import {adminRoutes} from '../../routes/adminRoutes.ts'
+import {useAuth} from '../../context/AuthContext.tsx'
 import {useTranslation} from 'react-i18next'
-import {usePermissions} from '../../hooks/usePermissions'
-import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess'
-import {isAllowed} from '../../data/permissions'
-import {ApiRequestError} from '../../services/authApi'
-import {templeApi, type TempleWritePayload} from '../../services/templeApi'
-import {toTempleRecord} from '../../services/templeRecord'
+import {refreshMyTemples} from '../../hooks/useActiveTemple.ts'
+import {usePermissions} from '../../hooks/usePermissions.ts'
+import {canCreateTemple, canEditTempleRecord} from '../../data/templeAccess.ts'
+import {isAllowed} from '../../data/permissions.ts'
+import {ApiRequestError} from '../../services/authApi.ts'
+import {templeApi, type TempleWritePayload} from '../../services/templeApi.ts'
+import {toTempleRecord} from '../../services/templeRecord.ts'
 
 /* --------------------------------- form ------------------------------------ */
 
@@ -208,6 +198,11 @@ const coAdminChanged = (before: CoAdministrator, after: CoAdministrator) =>
     before.phone !== after.phone || before.reference !== after.reference ||
     before.status !== after.status
 
+/** The kit's icon set, for components that take a node instead of a name. */
+const MaterialGlyph = ({name}: { name: string }) => (
+    <span className="material-symbols-outlined text-[17px] text-sky-600">{name}</span>
+)
+
 /* ------------------------------- UI atoms ---------------------------------- */
 
 const Field = ({label, required, error, hint, children, htmlFor}: {
@@ -226,53 +221,6 @@ const Field = ({label, required, error, hint, children, htmlFor}: {
         {error ? <p className="field-error">{error}</p> : hint ? <p className="field-hint">{hint}</p> : null}
     </div>
 )
-
-const Section = ({id, icon, title, description, optional, open, onToggle, children}: {
-    id: string
-    icon: ReactNode
-    title: string
-    description: string
-    /** Optional sections start closed so the form looks short and simple. */
-    optional?: boolean
-    open?: boolean
-    onToggle?: () => void
-    children: ReactNode
-}) => {
-    const {t} = useTranslation()
-    const expanded = !optional || open
-    const head = (
-        <>
-            <span
-                className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-accent-gold-50 text-status-amber">{icon}</span>
-            <div className="min-w-0 flex-1 text-left">
-                <h2 className="font-temple text-[1.36rem] font-semibold text-ink">
-                    {title}
-                    {optional && (
-                        <span
-                            className="ml-2 align-middle text-[0.9rem] font-semibold text-muted">{t('temple.form.optional')}</span>
-                    )}
-                </h2>
-                <p className="mt-0.5 text-[0.98rem] text-muted">{description}</p>
-            </div>
-        </>
-    )
-
-    return (
-        <section id={id} className="section-card scroll-mt-24">
-            {optional ? (
-                <button type="button" onClick={onToggle} aria-expanded={expanded}
-                        className="flex w-full items-center gap-3 px-4 py-4 text-left transition hover:bg-cream/60 sm:px-5">
-                    {head}
-                    <ChevronDown size={22}
-                                 className={`flex-none text-muted transition ${expanded ? 'rotate-180' : ''}`}/>
-                </button>
-            ) : (
-                <div className="flex items-center gap-3 border-b border-line-soft px-4 py-4 sm:px-5">{head}</div>
-            )}
-            {expanded && <div className="grid gap-4 px-4 py-5 sm:grid-cols-2 sm:px-5">{children}</div>}
-        </section>
-    )
-}
 
 /* --------------------------------- page ------------------------------------ */
 
@@ -309,12 +257,6 @@ export const AddTemplePage = () => {
     const [newFacility, setNewFacility] = useState('')
     /* The role chosen in the "Appoint a Co-Administrator" dropdown. */
     const [appointRole, setAppointRole] = useState('')
-    /* Optional sections are closed until asked for - a short form reads as a simple form.
-       Appointments are not required, so that section starts closed too, unless the temple
-       already has Co-Administrators worth showing. */
-    const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
-    const toggleSection = (id: string) => setOpenSections((current) => ({...current, [id]: !current[id]}))
-
     const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
         setForm((current) => ({...current, [key]: value}))
         setErrors((current) => ({...current, [key]: undefined}))
@@ -442,7 +384,6 @@ export const AddTemplePage = () => {
                 const loaded = toTempleRecord(result.temple)
                 setRecord(loaded)
                 setForm(fromRecord(loaded))
-                setOpenSections({'sec-coadmin': loaded.coAdmins.length > 0})
                 setLoadError(null)
                 setLoadedId(editId)
             })
@@ -548,6 +489,9 @@ export const AddTemplePage = () => {
                 ? await syncCoAdmins(savedId, editing && record ? record.coAdmins : [])
                 : null
 
+            /* A new temple belongs in the top bar switcher straight away, without a reload. */
+            refreshMyTemples()
+
             navigate(`${adminRoutes.templeInformation}/${savedId}`, {
                 state: {flash: editing ? 'updated' : 'created', ...(warning ? {warning} : {})},
             })
@@ -616,130 +560,114 @@ export const AddTemplePage = () => {
     }
 
     const assignedId = record?.registrationId ?? null
+    /*
+     * The journey strip, built from the same sections the page renders: one step per section, ticked
+     * when that section has what the office needs. `checklist` (below) already knows those answers, so
+     * the strip and the form cannot disagree about how much is done.
+     */
+    const stepDone: Record<string, boolean> = {
+        'sec-basic': checklist[0].done && checklist[1].done && checklist[2].done,
+        'sec-location': checklist[3].done,
+        'sec-contact': checklist[4].done,
+        'sec-coadmin': checklist[6].done,
+        'sec-facilities': checklist[5].done,
+        'sec-dana': checklist[7].done,
+        'sec-media': photo !== null,
+    }
+    const stepLook: Record<string, { icon: string; tone: Tone }> = {
+        'sec-basic': {icon: 'temple_buddhist', tone: 'sky'},
+        'sec-location': {icon: 'location_on', tone: 'emerald'},
+        'sec-contact': {icon: 'call', tone: 'amber'},
+        'sec-coadmin': {icon: 'badge', tone: 'indigo'},
+        'sec-facilities': {icon: 'meeting_room', tone: 'purple'},
+        'sec-dana': {icon: 'volunteer_activism', tone: 'sky'},
+        'sec-media': {icon: 'photo_library', tone: 'emerald'},
+    }
+    const steps: RailStep[] = FORM_SECTIONS
+        .filter((item) => mayAppointCoAdmins || item.id !== 'sec-coadmin')
+        .map((item) => ({
+            id: item.id,
+            label: t(item.labelKey),
+            icon: stepLook[item.id].icon,
+            tone: stepLook[item.id].tone,
+            done: stepDone[item.id],
+        }))
 
     return (
         <AppShell footer={<TempleFooterWave/>}>
-            <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+            <div className="temple-portal temple-info-scope mx-auto flex w-full max-w-[1550px] flex-col gap-6">
 
-                {/* Same sky-blue hero as the All Temples banner, so moving between the two
-                    screens does not change the colour language. */}
-                <header
-                    className="relative rounded-2xl border border-[#BAE6FD] bg-linear-to-r from-[#D0E8F9] via-[#E4F2FD] to-[#D5EDFD] px-4 py-5 shadow-[0_4px_20px_rgba(2,132,199,0.08)] sm:px-6 sm:py-6">
+                <PageHero
+                    backTo={adminRoutes.templeInformation}
+                    backLabel={t('temple.form.back')}
+                    badges={[
+                        {label: t('common.templeAdmin')},
+                        {label: t('users.addPage.auditTrail'), tone: 'amber'},
+                    ]}
+                    lead={t('temple.form.heroLead')}
+                    title={editing ? t('temple.form.editTitle') : t('temple.addNew')}
+                    meta={assignedId ?? t('temple.form.regIdPending')}
+                    tagline={t('common.heroTagline')}
+                    verse={{line1: t('common.heroBlessingLine1'), line2: t('common.heroBlessingLine2')}}
+                />
 
-                    {/* Artwork clipped on its own layer, never on the header, so focus rings and
-                        tooltips inside the banner are not cut off. */}
-                    <div aria-hidden="true"
-                         className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl select-none">
-                        <div className="absolute inset-y-0 right-0 hidden w-[30%] overflow-hidden lg:block">
-                            <img src="/kataragama_stupa.jpg" alt=""
-                                 className="h-full w-full object-cover object-right"
-                                 style={{
-                                     maskImage: 'linear-gradient(to left, black 30%, rgba(0,0,0,0.5) 58%, transparent 90%)',
-                                     WebkitMaskImage: 'linear-gradient(to left, black 30%, rgba(0,0,0,0.5) 58%, transparent 90%)',
-                                 }}/>
-                        </div>
-                        <div
-                            className="absolute left-[52%] top-1/2 hidden -translate-y-1/2 text-sky-500 opacity-20 xl:block">
-                            <svg className="h-36 w-36" viewBox="0 0 100 100" fill="currentColor">
-                                <path
-                                    d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z"
-                                    opacity="0.6"/>
-                                <path
-                                    d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78"
-                                    stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4"/>
-                            </svg>
-                        </div>
-                    </div>
-
-                    <div className="relative flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="min-w-0">
-                            <Link to={adminRoutes.templeInformation}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1 text-[0.78rem] font-semibold text-sage-700 ring-1 ring-[#BAE6FD] transition hover:bg-white">
-                                <ArrowLeft size={14}/> {t('temple.form.back')}
-                            </Link>
-                            <h1 className="mt-2 font-temple text-[1.6rem] leading-tight font-semibold text-sage-900 sm:text-[1.9rem]">
-                                {editing ? t('temple.form.editTitle') : t('temple.addNew')}
-                            </h1>
-                            <p className="mt-1 max-w-[76ch] text-[0.95rem] text-sky-900/80">
-                                {editing ? t('temple.form.editIntro') : t('temple.form.createIntro')}
-                            </p>
-                        </div>
-                        <div className="flex flex-none gap-2">
-                            <Link to={adminRoutes.templeInformation}
-                                  className="btn btn-outline btn-sm">{t('common.cancel')}</Link>
-                            <button type="submit" form="temple-form" className="btn btn-primary btn-sm"
-                                    disabled={saving} aria-busy={saving}>
-                                <Save size={15}/>{' '}
-                                {saving
-                                    ? t('temple.form.saving')
-                                    : editing ? t('temple.form.save') : t('temple.form.submit')}
-                            </button>
-                        </div>
-                    </div>
-                </header>
-
-                {/* Registration ID is issued by the system, never typed here. */}
-                <div className="info-note items-start border-accent-blue/25 bg-accent-blue-50 text-status-blue">
-                    <ShieldCheck size={17} className="mt-0.5 flex-none"/>
-                    <span>
-                        {assignedId
-                            ? t('temple.form.regIdAssigned', {id: assignedId})
-                            : t('temple.form.regIdPending')}
-                    </span>
-                </div>
+                <StepRail
+                    steps={steps}
+                    completionLabel={t('families.addPage.formCompletion')}
+                    sectionsLabel={t('formPage.sectionsComplete', {
+                        done: steps.filter((step) => step.done).length,
+                        total: steps.length,
+                    })}
+                />
 
                 {record?.status === 'Pending approval' && (
-                    <div
-                        className="flex items-start gap-2.5 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[0.86rem] text-status-blue">
-                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
-                        <span>{t('temple.form.pendingNotice')}</span>
-                    </div>
+                    <FormAlert tone="info" icon="hourglass_top" title={t('temple.form.pendingNotice')}/>
                 )}
 
                 {record?.status === 'Changes requested' && record.reviewNote && (
-                    <div role="alert"
-                         className="flex items-start gap-2.5 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-4 py-3 text-[0.86rem] text-accent-purple">
-                        <Info size={17} className="mt-0.5 flex-none"/>
-                        <span><strong
-                            className="font-semibold">{t('temple.form.reviewFrom')}</strong> {record.reviewNote}
-                            <span className="mt-0.5 block text-ink-soft">{t('temple.form.reviewResubmit')}</span></span>
-                    </div>
+                    <FormAlert tone="warn" icon="assignment_return" title={t('temple.form.reviewFrom')}>
+                        {record.reviewNote}
+                        <span className="mt-0.5 block">{t('temple.form.reviewResubmit')}</span>
+                    </FormAlert>
                 )}
 
                 {saveError && (
-                    <div role="alert"
-                         className="flex items-start gap-2.5 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[0.86rem] text-status-rose">
-                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
-                        <div>
-                            <strong className="block font-semibold">{t('temple.form.saveFailed')}</strong>
-                            <span className="text-ink-soft">{saveError}</span>
-                        </div>
-                    </div>
+                    <FormAlert tone="error" icon="error" title={t('temple.form.saveFailed')}
+                               onClose={() => setSaveError(null)}>
+                        {saveError}
+                    </FormAlert>
                 )}
 
                 {Object.keys(errors).length > 0 && (
-                    <div role="alert"
-                         className="flex items-start gap-2.5 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[0.86rem] text-status-rose">
-                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
-                        <span>{t('temple.form.errorCount', {count: Object.keys(errors).length})}</span>
-                    </div>
+                    <FormAlert tone="error" icon="error"
+                               title={t('temple.form.errorCount', {count: Object.keys(errors).length})}/>
                 )}
 
-                <form id="temple-form" onSubmit={onSubmit} noValidate
-                      className="grid items-start gap-4 xl:grid-cols-[1.55fr_1fr]">
+                <form id="temple-form" onSubmit={onSubmit} noValidate>
+                    <FormCard
+                        icon="temple_buddhist"
+                        badge={t('temple.form.ledgerBadge')}
+                        formId={`Form ID: TPL-${new Date().getFullYear()}-REG`}
+                        heading={editing ? t('temple.form.editTitle') : t('temple.form.createHeading')}
+                        description={editing ? t('temple.form.editIntro') : t('temple.form.createIntro')}
+                        side={record && (
+                            <span
+                                className="px-2.5 py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-white text-sky-800 border border-sky-300 whitespace-nowrap">
+                                {record.status}
+                            </span>
+                        )}>
 
-                    <div className="flex min-w-0 flex-col gap-4">
-                        {/* Basic information */}
-                        <Section id="sec-basic" icon={<Landmark size={20}/>} title={t('temple.form.secBasic')}
-                                 description={t('temple.form.secBasicD')}>
+                        {/* ---------------------------------------------- 1. basic information */}
+                        <FormSection id="sec-basic" step={1} tone="sky" icon="temple_buddhist"
+                                     title={t('temple.form.secBasic')} seal={t('users.addPage.instSeal')}>
                             <Field label={t('temple.form.fName')} required error={errors.name} htmlFor="name">
                                 <input id="name" className="field-input" value={form.name}
                                        onChange={(event) => set('name', event.target.value)}
                                        placeholder={t('temple.form.phName')}/>
                             </Field>
                             {/* Open list: temples use many types, so anything can be typed. */}
-                            <SelectField id="type" label={t('temple.form.fType')} creatable searchable
-                                         icon={<Landmark size={17}/>}
+                            <SelectField variant="kit" id="type" label={t('temple.form.fType')} creatable searchable
+                                         icon={<MaterialGlyph name="category"/>}
                                          placeholder={t('temple.form.phType')}
                                          optionLabel={(value) => opt('type', value)} texts={selectTexts}
                                          options={TEMPLE_TYPES} value={form.type}
@@ -766,7 +694,7 @@ export const AddTemplePage = () => {
                                        value={form.established}
                                        onChange={(event) => set('established', event.target.value)} placeholder="1892"/>
                             </Field>
-                            <div className="sm:col-span-2">
+                            <div className="md:col-span-2">
                                 <Field label={t('temple.form.fAbout')} htmlFor="description">
                                     <textarea id="description" className="field-input min-h-24 resize-y"
                                               value={form.description}
@@ -774,12 +702,12 @@ export const AddTemplePage = () => {
                                               placeholder={t('temple.form.phAbout')}/>
                                 </Field>
                             </div>
-                        </Section>
+                        </FormSection>
 
-                        {/* Location */}
-                        <Section id="sec-location" icon={<MapPin size={20}/>} title={t('temple.form.secLocation')}
-                                 description={t('temple.form.secLocationD')}>
-                            <div className="sm:col-span-2">
+                        {/* ------------------------------------------------------- 2. location */}
+                        <FormSection id="sec-location" step={2} tone="emerald" icon="location_on"
+                                     title={t('temple.form.secLocation')} seal={t('common.required')}>
+                            <div className="md:col-span-2">
                                 <Field label={t('temple.form.fAddress')} htmlFor="address">
                                     <input id="address" className="field-input" value={form.address}
                                            onChange={(event) => set('address', event.target.value)}
@@ -805,26 +733,26 @@ export const AddTemplePage = () => {
                                        value={form.postalCode}
                                        onChange={(event) => set('postalCode', event.target.value)} placeholder="11500"/>
                             </Field>
-                            <SelectField id="district" label={t('temple.form.fDistrict')} searchable
-                                         icon={<MapPin size={17}/>}
+                            <SelectField variant="kit" id="district" label={t('temple.form.fDistrict')} searchable
+                                         icon={<MaterialGlyph name="map"/>}
                                          placeholder={t('temple.form.phDistrict')} options={DISTRICTS_EN}
                                          optionLabel={districtLabel} texts={selectTexts}
                                          value={form.district} onChange={setDistrict}
                                          error={errors.district}/>
                             {/* Filled in from the district; still changeable. */}
                             <div className="min-w-0">
-                                <SelectField id="province" label={t('temple.form.fProvince')}
-                                             icon={<MapPin size={17}/>}
+                                <SelectField variant="kit" id="province" label={t('temple.form.fProvince')}
+                                             icon={<MaterialGlyph name="map"/>}
                                              placeholder={t('temple.form.phProvince')} options={PROVINCES}
                                              optionLabel={(value) => opt('province', value)} texts={selectTexts}
                                              value={form.province} onChange={(value) => set('province', value)}/>
                                 <p className="field-hint">{t('temple.form.hintProvince')}</p>
                             </div>
-                        </Section>
+                        </FormSection>
 
-                        {/* Contact */}
-                        <Section id="sec-contact" icon={<Phone size={20}/>} title={t('temple.form.secContact')}
-                                 description={t('temple.form.secContactD')}>
+                        {/* -------------------------------------------------------- 3. contact */}
+                        <FormSection id="sec-contact" step={3} tone="amber" icon="call"
+                                     title={t('temple.form.secContact')} seal={t('common.required')}>
                             <Field label={t('temple.form.fPhone')} required error={errors.phone} htmlFor="phone">
                                 <input id="phone" className="field-input" value={form.phone}
                                        onChange={(event) => set('phone', event.target.value)}
@@ -845,125 +773,127 @@ export const AddTemplePage = () => {
                                        onChange={(event) => set('website', event.target.value)}
                                        placeholder="sambodhiviharaya.lk"/>
                             </Field>
-                        </Section>
+                        </FormSection>
 
-                        {/* Co-Administrators - proposal 10.2.3 names two designations, but those are
-                            starting suggestions: a temple may appoint any number of people and repeat a
-                            designation. Only a role that may appoint Co-Administrators sees this section. */}
+                        {/* -------------------------------------------- 4. co-administrators
+                            Proposal 10.2.3 names two designations, but those are starting suggestions: a
+                            temple may appoint any number of people and repeat a designation. Only a role
+                            that may appoint Co-Administrators sees this section. */}
                         {mayAppointCoAdmins && (
-                            <Section id="sec-coadmin" icon={<UserCog size={20}/>} title={t('temple.form.secCoadmin')}
-                                     description={t('temple.form.secCoadminD')}
-                                     optional open={!!openSections['sec-coadmin']}
-                                     onToggle={() => toggleSection('sec-coadmin')}>
-                                <div className="sm:col-span-2 flex flex-col gap-3">
-                                    {errors.coAdmins && (
-                                        <p role="alert" className="field-error">{errors.coAdmins}</p>
-                                    )}
-                                    {form.coAdmins.length === 0 && (
-                                        <p className="rounded-xl border border-dashed border-line bg-cream px-3 py-4 text-[0.84rem] text-muted">
-                                            {t('temple.form.coEmpty')}
-                                        </p>
-                                    )}
+                            <FormSection id="sec-coadmin" step={4} tone="indigo" icon="badge"
+                                         title={t('temple.form.secCoadmin')} seal={t('temple.form.optional')}
+                                         columns={1}>
+                                {errors.coAdmins && (
+                                    <p role="alert" className="field-error">{errors.coAdmins}</p>
+                                )}
+                                {form.coAdmins.length === 0 && (
+                                    <p className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-3 py-4 text-[12.5px] text-[#64748B]">
+                                        {t('temple.form.coEmpty')}
+                                    </p>
+                                )}
 
-                                    {form.coAdmins.map((admin) => (
-                                        <div key={admin.id} className="rounded-xl border border-line bg-cream/50 p-3">
-                                            <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                                                <span
-                                                    className="badge badge-gold">{opt('roleShort', coAdminRoleShort(admin.role))}</span>
-                                                <span
-                                                    className={`badge ${admin.status === 'Active' ? 'badge-green' : 'badge-neutral'}`}>
+                                {form.coAdmins.map((admin) => (
+                                    <div key={admin.id}
+                                         className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5">
+                                        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                                            <span
+                                                className="badge badge-gold">{opt('roleShort', coAdminRoleShort(admin.role))}</span>
+                                            <span
+                                                className={`badge ${admin.status === 'Active' ? 'badge-green' : 'badge-neutral'}`}>
                                                 {opt('status', admin.status)}
                                             </span>
-                                                <button type="button"
-                                                        className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[0.78rem] font-semibold text-muted transition hover:bg-white hover:text-status-rose"
-                                                        onClick={() => removeCoAdmin(admin.id)}>
-                                                    <Trash2 size={13}/> {t('temple.form.remove')}
-                                                </button>
-                                            </div>
-                                            <div className="grid gap-3 sm:grid-cols-2">
-                                                <Field label={t('temple.form.fFullName')} required
-                                                       htmlFor={`${admin.id}-name`}>
-                                                    <input id={`${admin.id}-name`} className="field-input"
-                                                           value={admin.name}
-                                                           placeholder={admin.role === 'Authorized Religious Representative'
-                                                               ? t('temple.form.phCoNameThero')
-                                                               : t('temple.form.phCoNameLay')}
-                                                           onChange={(event) => setCoAdmin(admin.id, {name: event.target.value})}/>
-                                                </Field>
-                                                <Field label={t('temple.form.fNIC')} htmlFor={`${admin.id}-ref`}
-                                                       hint={t('temple.form.hintNIC')}>
-                                                    <input id={`${admin.id}-ref`} className="field-input mono"
-                                                           value={admin.reference}
-                                                           placeholder={t('temple.form.phNIC')}
-                                                           onChange={(event) => setCoAdmin(admin.id, {reference: event.target.value})}/>
-                                                </Field>
-                                                <Field label={t('temple.form.fEmail')} htmlFor={`${admin.id}-email`}>
-                                                    <input id={`${admin.id}-email`} type="email" className="field-input"
-                                                           value={admin.email}
-                                                           placeholder="name@example.lk"
-                                                           onChange={(event) => setCoAdmin(admin.id, {email: event.target.value})}/>
-                                                </Field>
-                                                <Field label={t('temple.form.fPhone')} htmlFor={`${admin.id}-phone`}>
-                                                    <input id={`${admin.id}-phone`} className="field-input"
-                                                           value={admin.phone}
-                                                           placeholder="+94 77 000 0000"
-                                                           onChange={(event) => setCoAdmin(admin.id, {phone: event.target.value})}/>
-                                                </Field>
-                                                <SelectField id={`${admin.id}-status`}
-                                                             label={t('temple.form.fAppStatus')}
-                                                             icon={<BadgeCheck size={17}/>}
-                                                             placeholder={t('temple.form.phStatus')}
-                                                             optionLabel={(value) => opt('status', value)}
-                                                             texts={selectTexts}
-                                                             options={['Invited', 'Active', 'Suspended']}
-                                                             value={admin.status}
-                                                             onChange={(value) => setCoAdmin(admin.id, {status: value as CoAdministrator['status']})}/>
-                                                <Field label={t('temple.form.fAppointedOn')}
-                                                       htmlFor={`${admin.id}-date`}>
-                                                    <input id={`${admin.id}-date`} type="date" className="field-input"
-                                                           value={admin.appointedOn}
-                                                           onChange={(event) => setCoAdmin(admin.id, {appointedOn: event.target.value})}/>
-                                                </Field>
-                                            </div>
+                                            <button type="button"
+                                                    className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[0.78rem] font-semibold text-muted transition hover:bg-white hover:text-status-rose"
+                                                    onClick={() => removeCoAdmin(admin.id)}>
+                                                <Trash2 size={13}/> {t('temple.form.remove')}
+                                            </button>
                                         </div>
-                                    ))}
-
-                                    {/* The select and its button share one row on wide screens and stack on
-                                    phones; the hint sits under the row so the two controls stay aligned. */}
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                        <div className="min-w-0 sm:max-w-sm sm:flex-1">
-                                            <SelectField id="appoint-role" label={t('temple.form.fDesignation')}
-                                                         icon={<UserCog size={19}/>} creatable searchable
-                                                         placeholder={t('temple.form.phDesignation')}
-                                                         optionLabel={(value) => opt('role', value)} texts={selectTexts}
-                                                         options={designationOptions}
-                                                         value={appointRole}
-                                                         onChange={setAppointRole}/>
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <Field label={t('temple.form.fFullName')} required
+                                                   htmlFor={`${admin.id}-name`}>
+                                                <input id={`${admin.id}-name`} className="field-input"
+                                                       value={admin.name}
+                                                       placeholder={admin.role === 'Authorized Religious Representative'
+                                                           ? t('temple.form.phCoNameThero')
+                                                           : t('temple.form.phCoNameLay')}
+                                                       onChange={(event) => setCoAdmin(admin.id, {name: event.target.value})}/>
+                                            </Field>
+                                            <Field label={t('temple.form.fNIC')} htmlFor={`${admin.id}-ref`}
+                                                   hint={t('temple.form.hintNIC')}>
+                                                <input id={`${admin.id}-ref`} className="field-input mono"
+                                                       value={admin.reference}
+                                                       placeholder={t('temple.form.phNIC')}
+                                                       onChange={(event) => setCoAdmin(admin.id, {reference: event.target.value})}/>
+                                            </Field>
+                                            <Field label={t('temple.form.fEmail')} htmlFor={`${admin.id}-email`}>
+                                                <input id={`${admin.id}-email`} type="email" className="field-input"
+                                                       value={admin.email}
+                                                       placeholder="name@example.lk"
+                                                       onChange={(event) => setCoAdmin(admin.id, {email: event.target.value})}/>
+                                            </Field>
+                                            <Field label={t('temple.form.fPhone')} htmlFor={`${admin.id}-phone`}>
+                                                <input id={`${admin.id}-phone`} className="field-input"
+                                                       value={admin.phone}
+                                                       placeholder="+94 77 000 0000"
+                                                       onChange={(event) => setCoAdmin(admin.id, {phone: event.target.value})}/>
+                                            </Field>
+                                            <SelectField variant="kit" id={`${admin.id}-status`}
+                                                         label={t('temple.form.fAppStatus')}
+                                                         icon={<MaterialGlyph name="verified_user"/>}
+                                                         placeholder={t('temple.form.phStatus')}
+                                                         optionLabel={(value) => opt('status', value)}
+                                                         texts={selectTexts}
+                                                         options={['Invited', 'Active', 'Suspended']}
+                                                         value={admin.status}
+                                                         onChange={(value) => setCoAdmin(admin.id, {status: value as CoAdministrator['status']})}/>
+                                            <Field label={t('temple.form.fAppointedOn')}
+                                                   htmlFor={`${admin.id}-date`}>
+                                                <input id={`${admin.id}-date`} type="date" className="field-input"
+                                                       value={admin.appointedOn}
+                                                       onChange={(event) => setCoAdmin(admin.id, {appointedOn: event.target.value})}/>
+                                            </Field>
                                         </div>
-                                        <button type="button"
-                                                className="btn btn-outline min-h-12 w-full flex-none sm:mb-0.5 sm:w-auto lg:min-h-10.5"
-                                                disabled={!appointRole.trim()}
-                                                onClick={() => {
-                                                    addCoAdmin(appointRole.trim())
-                                                    setAppointRole('')
-                                                }}>
-                                            <UserPlus size={18}/> {t('temple.form.appoint')}
-                                        </button>
                                     </div>
-                                    <p className="field-hint">
-                                        {t('temple.form.coHintPick')} {t('temple.form.coHintAccess')}
-                                    </p>
+                                ))}
+
+                                {/* The select and its button share one row on wide screens and stack on
+                                    phones; the hint sits under the row so the two controls stay aligned. */}
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                    <div className="min-w-0 sm:max-w-sm sm:flex-1">
+                                        <SelectField variant="kit" id="appoint-role"
+                                                     label={t('temple.form.fDesignation')}
+                                                     icon={<MaterialGlyph name="person_add"/>} creatable searchable
+                                                     placeholder={t('temple.form.phDesignation')}
+                                                     optionLabel={(value) => opt('role', value)} texts={selectTexts}
+                                                     options={designationOptions}
+                                                     value={appointRole}
+                                                     onChange={setAppointRole}/>
+                                    </div>
+                                    {/* Same height as the select beside it (h-12, 42px on large screens), so the
+                                        two controls sit on one line instead of the button standing taller. */}
+                                    <button type="button"
+                                            className="w-full flex-none h-12 lg:h-10.5 inline-flex items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-sky-300 bg-white px-4 text-[13px] font-bold text-sage-700 shadow-2xs transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                                            disabled={!appointRole.trim()}
+                                            onClick={() => {
+                                                addCoAdmin(appointRole.trim())
+                                                setAppointRole('')
+                                            }}>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <UserPlus size={17}/> {t('temple.form.appoint')}
+                                        </span>
+                                    </button>
                                 </div>
-                            </Section>
+                                <p className="field-hint">
+                                    {t('temple.form.coHintPick')} {t('temple.form.coHintAccess')}
+                                </p>
+                            </FormSection>
                         )}
 
-                        {/* Facilities - additions allowed */}
-                        <Section id="sec-facilities" icon={<Building2 size={20}/>}
-                                 title={t('temple.form.secFacilities')}
-                                 description={t('temple.form.secFacilitiesD')}
-                                 optional open={!!openSections['sec-facilities']}
-                                 onToggle={() => toggleSection('sec-facilities')}>
-                            <div className="sm:col-span-2">
+                        {/* ------------------------------------------ 5. facilities & capacity */}
+                        <FormSection id="sec-facilities" step={5} tone="purple" icon="meeting_room"
+                                     title={t('temple.form.secFacilities')} seal={t('temple.form.optional')}
+                                     columns={1}>
+                            <div>
                                 <span className="field-label">{t('temple.form.fFacilities')}</span>
                                 <div className="flex flex-wrap gap-1.5">
                                     {Array.from(new Set([...FACILITY_SUGGESTIONS, ...form.facilities])).map((facility) => {
@@ -990,13 +920,14 @@ export const AddTemplePage = () => {
                                                }
                                            }}
                                            placeholder={t('temple.form.phFacility')}/>
-                                    <button type="button" className="btn btn-outline btn-sm" onClick={addFacility}>
+                                    <button type="button"
+                                            className="btn btn-outline btn-sm whitespace-nowrap" onClick={addFacility}>
                                         <Plus size={15}/> {t('temple.form.add')}
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="sm:col-span-2">
+                            <div>
                                 <span className="field-label">{t('temple.form.capacity')}</span>
                                 <div className="flex flex-col gap-2">
                                     {form.capacity.map((row) => (
@@ -1030,14 +961,12 @@ export const AddTemplePage = () => {
                                        onChange={(event) => set('landExtent', event.target.value)}
                                        placeholder={t('temple.form.phLand')}/>
                             </Field>
-                        </Section>
+                        </FormSection>
 
-                        {/* Dana + banking */}
-                        <Section id="sec-dana" icon={<CalendarCheck size={20}/>} title={t('temple.form.secDana')}
-                                 description={t('temple.form.secDanaD')}
-                                 optional open={!!openSections['sec-dana']}
-                                 onToggle={() => toggleSection('sec-dana')}>
-                            <div className="sm:col-span-2">
+                        {/* --------------------------------------------- 6. Dana & banking */}
+                        <FormSection id="sec-dana" step={6} tone="sky" icon="volunteer_activism"
+                                     title={t('temple.form.secDana')} seal={t('temple.form.optional')}>
+                            <div className="md:col-span-2">
                                 <span className="field-label">{t('temple.form.danaSessions')}</span>
                                 <div className="flex flex-wrap gap-1.5">
                                     {DANA_SESSION_SUGGESTIONS.map((session) => {
@@ -1076,118 +1005,97 @@ export const AddTemplePage = () => {
                                        onChange={(event) => set('accountNumber', event.target.value)}
                                        placeholder="0072456891"/>
                             </Field>
-                        </Section>
+                        </FormSection>
 
-                        {/* Media */}
-                        <Section id="sec-media" icon={<ImagePlus size={20}/>} title={t('temple.form.secMedia')}
-                                 description={t('temple.form.secMediaD')}
-                                 optional open={!!openSections['sec-media']}
-                                 onToggle={() => toggleSection('sec-media')}>
-                            <div className="sm:col-span-2">
-                                <label htmlFor="photo"
-                                       className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed border-line bg-cream px-4 py-6 text-center transition hover:border-accent-gold/50 hover:bg-accent-gold-50/40">
-                                    <ImagePlus size={22} className="text-status-amber"/>
-                                    <span className="text-[0.9rem] font-semibold text-ink">
-                                        {photo ?? t('temple.form.photoChoose')}
-                                    </span>
-                                    <span className="text-[0.8rem] text-muted">{t('temple.form.photoNote')}</span>
-                                    <input id="photo" type="file" accept="image/png,image/jpeg" className="hidden"
-                                           onChange={(event) => setPhoto(event.target.files?.[0]?.name ?? null)}/>
-                                </label>
-                            </div>
-                        </Section>
-                    </div>
-
-                    {/* Right rail */}
-                    <div className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-24">
-                        <nav className="section-card px-2 py-2" aria-label={t('temple.form.navAria')}>
-                            <ul className="m-0 flex list-none flex-wrap gap-1 p-0 xl:flex-col">
-                                {FORM_SECTIONS.filter((item) => mayAppointCoAdmins || item.id !== 'sec-coadmin').map((item) => (
-                                    <li key={item.id}>
-                                        <a href={`#${item.id}`}
-                                           onClick={() => setOpenSections((current) => ({...current, [item.id]: true}))}
-                                           className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-[1rem] font-medium text-ink-soft transition hover:bg-cream hover:text-ink">
-                                            <span className="h-2 w-2 flex-none rounded-full bg-accent-gold"/>
-                                            {t(item.labelKey)}
-                                        </a>
-                                    </li>
-                                ))}
-                            </ul>
-                        </nav>
-
-                        <section className="section-card">
-                            <div className="section-card-head">
+                        {/* --------------------------------------------------------- 7. media */}
+                        <FormSection id="sec-media" step={7} tone="emerald" icon="photo_library"
+                                     title={t('temple.form.secMedia')} seal={t('temple.form.optional')}
+                                     columns={1}>
+                            <label htmlFor="photo"
+                                   className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-sky-200 bg-sky-50/40 px-4 py-7 text-center transition hover:border-sage-600 hover:bg-sky-50">
                                 <span
-                                    className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-accent-gold-50 text-status-amber">
-                                    <Info size={16}/>
+                                    className="material-symbols-outlined text-[26px] text-sage-600">add_photo_alternate</span>
+                                <span className="text-[13px] font-bold text-[#0F172A]">
+                                    {photo ?? t('temple.form.photoChoose')}
                                 </span>
-                                <h2 className="font-temple text-[1.26rem] font-semibold text-ink">{t('temple.form.completeness')}</h2>
-                            </div>
-                            <div className="px-4 py-4 sm:px-5">
+                                <span className="text-[11.5px] text-[#64748B]">{t('temple.form.photoNote')}</span>
+                                <input id="photo" type="file" accept="image/png,image/jpeg" className="hidden"
+                                       onChange={(event) => setPhoto(event.target.files?.[0]?.name ?? null)}/>
+                            </label>
+                        </FormSection>
+
+                        {/* ------------------------------------ completeness & what happens next */}
+                        <FormSection id="sec-progress" tone="purple" icon="fact_check"
+                                     title={t('temple.form.completeness')} seal={`${filled}%`} columns={1}>
+                            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                                 <div className="flex items-baseline justify-between">
-                                    <span
-                                        className="font-temple text-[1.4rem] font-semibold text-ink">{filled}%</span>
-                                    <span className="text-[0.79rem] text-muted">{t('temple.form.filled')}</span>
+                                    <span className="font-serif text-[1.4rem] font-bold text-sage-900">{filled}%</span>
+                                    <span className="text-[11.5px] text-[#64748B]">{t('temple.form.filled')}</span>
                                 </div>
-                                <div className="progress-track mt-2">
-                                    <div className="h-full rounded-full bg-accent-green" style={{width: `${filled}%`}}/>
+                                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                                    <div
+                                        className="h-full rounded-full bg-linear-to-r from-[#38BDF8] via-[#059669] to-[#0C4A6E] transition-all duration-500"
+                                        style={{width: `${filled}%`}}/>
                                 </div>
-                                <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0 text-[0.8rem]">
+                                <ul className="m-0 mt-3 grid list-none gap-1.5 p-0 text-[12px] sm:grid-cols-2">
                                     {checklist.map((item) => (
                                         <li key={item.label} className="flex items-center gap-2">
-                                            <CircleCheck size={14}
-                                                         className={item.done ? 'text-accent-green' : 'text-muted/40'}/>
                                             <span
-                                                className={item.done ? 'text-ink-soft' : 'text-muted'}>{item.label}</span>
+                                                className={`material-symbols-outlined text-[15px] ${item.done ? 'text-[#059669]' : 'text-[#CBD5E1]'}`}>
+                                                {item.done ? 'check_circle' : 'radio_button_unchecked'}
+                                            </span>
+                                            <span
+                                                className={item.done ? 'text-[#334155]' : 'text-[#64748B]'}>{item.label}</span>
                                         </li>
                                     ))}
                                 </ul>
                             </div>
-                        </section>
 
-                        <section className="section-card">
-                            <div className="section-card-head">
-                                <span
-                                    className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-accent-gold-50 text-status-amber">
-                                    <ScrollText size={16}/>
-                                </span>
-                                <h2 className="font-temple text-[1.26rem] font-semibold text-ink">{t('temple.form.howApproval')}</h2>
-                            </div>
-                            <ul className="m-0 list-none space-y-2 px-4 py-4 text-[0.88rem] text-ink-soft sm:px-5">
-                                <li className="flex gap-2"><ShieldCheck size={15}
-                                                                        className="mt-0.5 flex-none text-status-amber"/>
-                                    {t('temple.form.approval1')}
-                                </li>
-                                <li className="flex gap-2"><Users2 size={15}
-                                                                   className="mt-0.5 flex-none text-status-amber"/>
-                                    {t('temple.form.approval2')}
-                                </li>
-                                <li className="flex gap-2"><Banknote size={15}
-                                                                     className="mt-0.5 flex-none text-status-amber"/>
-                                    {t('temple.form.approval3')}
-                                </li>
-                            </ul>
-                        </section>
-
-                        <div className="flex flex-col gap-2 rounded-2xl border border-line bg-cream px-4 py-4">
-                            <button type="submit" form="temple-form" className="btn btn-primary"
-                                    disabled={saving} aria-busy={saving}>
-                                <Save size={16}/>{' '}
-                                {saving
-                                    ? t('temple.form.saving')
-                                    : editing ? t('temple.form.save') : t('temple.form.submit')}
-                            </button>
-                            {saving && (
-                                <p role="status" className="text-center text-[0.86rem] text-muted">
-                                    {t('temple.form.savingNote')}
+                            <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+                                <p className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-sage-700 uppercase">
+                                    <span className="material-symbols-outlined text-[16px]">description</span>
+                                    {t('temple.form.howApproval')}
                                 </p>
-                            )}
-                            <Link to={adminRoutes.templeInformation}
-                                  className="btn btn-outline">{t('common.cancel')}</Link>
-                        </div>
-                    </div>
+                                <ul className="m-0 list-none space-y-1.5 p-0 text-[12.5px] text-[#334155]">
+                                    {['temple.form.approval1', 'temple.form.approval2', 'temple.form.approval3'].map((key, index) => (
+                                        <li key={key} className="flex gap-2">
+                                            <span
+                                                className="material-symbols-outlined mt-0.5 text-[15px] text-sage-600">
+                                                {['verified_user', 'groups', 'account_balance'][index]}
+                                            </span>
+                                            {t(key)}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </FormSection>
+
+                        <FormActions
+                            cancel={
+                                <Link to={adminRoutes.templeInformation}
+                                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all hover:bg-slate-100 bg-white text-slate-700 border border-slate-300 shadow-2xs">
+                                    <span className="material-symbols-outlined text-[17px]">close</span>
+                                    <span>{t('common.cancel')}</span>
+                                </Link>
+                            }>
+                            <button type="submit"
+                                    className="w-full sm:w-auto py-2.5 px-5 sm:px-6 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 bg-sage-600 hover:bg-sage-700 text-white active:scale-95 shadow-md shadow-sky-600/25 transition-all cursor-pointer border border-sky-400/50 disabled:cursor-wait disabled:opacity-70"
+                                    disabled={saving} aria-busy={saving}>
+                                <span className="material-symbols-outlined text-[18px]">
+                                    {saving ? 'progress_activity' : 'how_to_reg'}
+                                </span>
+                                <span>
+                                    {saving
+                                        ? t('temple.form.saving')
+                                        : editing ? t('temple.form.save') : t('temple.form.submit')}
+                                </span>
+                            </button>
+                        </FormActions>
+                    </FormCard>
                 </form>
 
+                <AuditFootnote note={t('temple.form.auditNote')}
+                               badge={t('users.addPage.encryptedBadge')}/>
             </div>
         </AppShell>
     )

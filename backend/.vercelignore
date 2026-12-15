@@ -1,0 +1,6 @@
+# Vercel installs and builds on its own; anything here is not uploaded.
+uploads/
+test/
+.env
+.env.*
+*.log

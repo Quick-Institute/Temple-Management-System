@@ -7,7 +7,9 @@
  * `?? ''`.
  */
 
-import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord, TempleStatus} from '../data/templeStatus'
+import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord} from '../data/templeStatus'
+import {normaliseTempleStatus} from '../data/templeStatus'
+import {toPermissions} from '../data/coAdminPermissions'
 import type {TempleApiRecord} from './templeApi'
 
 const text = (value: string | null | undefined): string => value ?? ''
@@ -21,6 +23,7 @@ const coAdmin = (person: TempleApiRecord['coAdmins'][number]): CoAdministrator =
     reference: text(person.reference),
     appointedOn: text(person.appointedOn),
     status: person.status,
+    permissions: toPermissions(person.permissions),
 })
 
 /** One API record as the pages expect it: every text field a string, every list present. */
@@ -30,7 +33,7 @@ export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
     name: record.name,
     type: text(record.type),
     typeOther: text(record.typeOther),
-    status: record.status as TempleStatus,
+    status: normaliseTempleStatus(record.status),
     established: text(record.established),
     chiefIncumbent: text(record.chiefIncumbent),
     description: text(record.description),
@@ -73,6 +76,8 @@ export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
     submittedOn: text(record.submittedOn),
     approvedOn: record.approvedOn,
     deletionRequestedOn: record.deletionRequestedOn,
+    deletionScheduledOn: record.deletionScheduledOn,
+    deleteAfter: record.deleteAfter,
     reviewNote: record.reviewNote,
     ownerEmail: record.ownerEmail,
     ownerEmails: record.ownerEmails ?? [],

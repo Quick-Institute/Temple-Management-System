@@ -1,4 +1,4 @@
-# Dayaka Families & Users Governance — Module Guide
+# Dayaka Families & Users Governance - Module Guide
 
 A clear, beginner-friendly guide to the **Dayaka Families** and **Temple Users & Roles** modules. Use this document to quickly understand what each screen does, how data flows between the UI, PostgreSQL, and Login Auth, and how to test every feature locally.
 

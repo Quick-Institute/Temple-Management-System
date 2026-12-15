@@ -6,6 +6,7 @@ import {
     CalendarCheck,
     CalendarDays,
     ChevronRight,
+    ClipboardCheck,
     Clock,
     Heart,
     Image as ImageIcon,
@@ -50,6 +51,7 @@ const ICONS: Record<IconKey, ReactNode> = {
     roles: <UserCog size={ICON_SIZE} strokeWidth={1.7}/>,
     audit: <Clock size={ICON_SIZE} strokeWidth={1.7}/>,
     platform: <SlidersHorizontal size={ICON_SIZE} strokeWidth={1.7}/>,
+    clipboardCheck: <ClipboardCheck size={ICON_SIZE} strokeWidth={1.7}/>,
 }
 
 

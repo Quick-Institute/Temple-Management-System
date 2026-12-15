@@ -699,7 +699,7 @@ Request body:
     "confirmPassword": "Passwords do not match.",
     "agreedToTerms": "You must accept the Terms and Privacy Policy.",
     "templeName": "Enter the name of your temple.",
-    "templeCode": "Enter the temple code given by the temple office.",
+    "templeCode": "Enter the temple code given by Quick Solutions (PVT) Ltd.",
     "address": "Enter your address.",
     "village": "Enter your village.",
     "district": "Select your district.",

@@ -10,15 +10,25 @@
     "start": "node dist/server.js",
     "seed": "tsx script/seed.ts",
     "seed:temples": "tsx script/seed-temple-records.ts",
+    "migrate:temples": "tsx script/migrate-temples.ts",
+    "purge:temples": "tsx script/purge-temples.ts",
     "db:communications": "tsx script/apply-communications.ts",
     "seed:admin": "tsx script/seed-super-admin.ts",
     "seed:demo": "tsx script/seed-demo-users.ts",
+    "seed:requests": "tsx script/seed-temple-admin-requests.ts",
     "reset": "tsx script/reset.ts",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test test/*.test.mjs",
+    "migrate:unified": "tsx script/migrate-unified-schema.ts",
+    "fix:phones": "tsx script/normalise-phones.ts",
+    "seed:families": "tsx script/seed-families.ts",
+    "seed:audit": "tsx script/seed-audit-logs.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "engines": {
+    "node": "22.x"
+  },
   "type": "module",
   "dependencies": {
     "bcrypt": "^6.0.0",

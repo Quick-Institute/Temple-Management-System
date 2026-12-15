@@ -1,11 +1,12 @@
 import {useMemo, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {AssignedFamiliesPanel} from '../../../components/dana-admin/AssignedFamiliesPanel'
-import {DanaAdminHelp} from '../../../components/dana-admin/DanaAdminHelp'
-import {useShellFooter} from '../../../layouts/useShellFooter'
-import TempleFooterWave from '../../../components/TempleFooterWave'
-import {DanaBarChart} from '../../../components/dana-admin/DanaBarChart'
-import {useActiveTemple} from '../../../hooks/useActiveTemple'
+import {CalendarDays, Clock} from 'lucide-react'
+import {AssignedFamiliesPanel} from '../../../components/dana-admin/AssignedFamiliesPanel.tsx'
+import {DanaAdminHelp} from '../../../components/dana-admin/DanaAdminHelp.tsx'
+import {useShellFooter} from '../../../layouts/useShellFooter.ts'
+import TempleFooterWave from '../../../components/TempleFooterWave.tsx'
+import {DanaBarChart} from '../../../components/dana-admin/DanaBarChart.tsx'
+import {useActiveTemple} from '../../../hooks/useActiveTemple.ts'
 import {
     addDays,
     addMonths,
@@ -30,7 +31,7 @@ import {
     updateSlot,
     useDanaAdmin,
     weekdayShort,
-} from '../../../data/danaAdminStore'
+} from '../../../data/danaAdminStore.ts'
 
 /*
  * Dana management - Temple Admin only.
@@ -199,8 +200,13 @@ export const DanaManagementPage = () => {
         setOpenSlot({date, kind})
     }
 
+    /*
+     * One content width for every screen drawn inside the shell: 380 on the spacing scale is 95rem,
+     * the same cap the Temple Information and Audit log pages use. This page used to stop at 344
+     * (86rem), which left the dana calendar 144px narrower than the pages either side of it.
+     */
     return (
-        <div className="mx-auto max-w-344 pb-10 text-[1rem]">
+        <div className="mx-auto max-w-380 pb-10 text-[1rem]">
             {/* ------------------------------- header ------------------------------- */}
             <div className="card p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -209,7 +215,7 @@ export const DanaManagementPage = () => {
                             {t('danaAdmin.eyebrow')}
                         </p>
                         <div className="mt-1 flex items-center gap-2.5">
-                            <h1 className="font-temple text-[1.85rem] leading-tight text-sage-900">
+                            <h1 className="text-[1.5rem] leading-tight font-bold text-[#0F172A]">
                                 {t('danaAdmin.title')}
                             </h1>
                             <DanaAdminHelp/>
@@ -253,7 +259,12 @@ export const DanaManagementPage = () => {
                 {/* ------------------------------ calendar ------------------------------ */}
                 <section className="card p-4 sm:p-5">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                        <h2 className="font-temple text-[1.3rem] text-sage-900">{t('danaAdmin.calendar')}</h2>
+                        <h2 className="flex items-center gap-2 text-[0.98rem] font-bold text-[#0F172A]">
+                            <span
+                                className="grid h-8 w-8 place-items-center rounded-lg bg-[#E6F3FB] text-[#0c7bb3]"><CalendarDays
+                                size={16}/></span>
+                            {t('danaAdmin.calendar')}
+                        </h2>
                         <div className="flex flex-wrap items-center gap-4 text-[0.88rem] text-ink-soft">
                             {DANA_KINDS.map((kind) => (
                                 <span key={kind} className="inline-flex items-center gap-1.5">
@@ -331,18 +342,22 @@ export const DanaManagementPage = () => {
                                                             ? t('danaAdmin.closedShort')
                                                             : t('danaAdmin.leftShort', {n: summary.available})
                                                     }`}
-                                                    className={`block w-full cursor-pointer truncate rounded border px-1.5 py-0.5 text-left text-[0.8rem] leading-5 font-semibold transition hover:brightness-95 ${
+                                                    className={`block w-full cursor-pointer rounded border px-1.5 py-1 text-left leading-tight font-semibold transition hover:brightness-95 ${
                                                         isOpenSlot ? 'ring-2 ring-sage-600' : ''
                                                     } ${
                                                         summary.closed
                                                             ? STATUS_STYLE.Cancelled
                                                             : full ? STATUS_STYLE.Rejected : KIND_COLOR[kind].chip
                                                     }`}>
-                                                    {t(`danaAdmin.${kind}Short`)} {summary.booked}/{summary.capacity}
-                                                    {' · '}
-                                                    {summary.closed
-                                                        ? t('danaAdmin.closedShort')
-                                                        : t('danaAdmin.leftShort', {n: summary.available})}
+                                                    {/* What fits a 90px column: kind, then seats left. The
+                                                        full sentence stays in the tooltip and the label. */}
+                                                    <span
+                                                        className="block text-[0.72rem] font-bold">{t(`danaAdmin.${kind}Short`)}</span>
+                                                    <span className="block text-[0.72rem] font-semibold opacity-80">
+                                                        {summary.closed
+                                                            ? t('danaAdmin.closedShort')
+                                                            : `${summary.booked}/${summary.capacity}`}
+                                                    </span>
                                                 </button>
                                             )
                                         })}
@@ -356,7 +371,12 @@ export const DanaManagementPage = () => {
                 {/* ---------------------------- selected day ---------------------------- */}
                 <section className="card p-4 sm:p-5">
                     <div>
-                        <h2 className="font-temple text-[1.3rem] text-sage-900">{t('danaAdmin.dayTitle')}</h2>
+                        <h2 className="flex items-center gap-2 text-[0.98rem] font-bold text-[#0F172A]">
+                            <span
+                                className="grid h-8 w-8 place-items-center rounded-lg bg-[#E6F3FB] text-[#0c7bb3]"><Clock
+                                size={16}/></span>
+                            {t('danaAdmin.dayTitle')}
+                        </h2>
                         <p className="text-[1rem] text-ink-soft">{dayLabel(selectedDate, locale)}</p>
                     </div>
 
@@ -536,7 +556,7 @@ export const DanaManagementPage = () => {
             {/* -------------------------------- chart -------------------------------- */}
             <section className="card mt-5 p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="font-temple text-[1.3rem] text-sage-900">{t('danaAdmin.chartTitle')}</h2>
+                    <h2 className="text-[0.98rem] font-bold text-[#0F172A]">{t('danaAdmin.chartTitle')}</h2>
                     <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-cream p-1">
                         {(['day', 'week', 'month'] as ChartGranularity[]).map((option) => (
                             <button

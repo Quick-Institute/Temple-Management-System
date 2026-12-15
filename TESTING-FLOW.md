@@ -172,7 +172,7 @@ There is no password in either. Sign out and both are gone.
 | Email box contains only `family` (no `@`)                                                           | The same banner - the pre-`@` shortcut is gone                                                                                                                 |
 | Sign in an account that has not confirmed its address (make one in step 8, then try before step 10) | **Confirm your email address before signing in.** plus a **Send a new confirmation link** button                                                               |
 | Click that button                                                                                   | A line under it: *If that address has an unconfirmed account, a new link is on its way. Check your inbox in a minute.* - the same wording whatever the address |
-| Suspend an account, then sign in (SQL below)                                                        | **This account is suspended. Contact the temple office.**                                                                                                      |
+| Suspend an account, then sign in (SQL below)                                                        | **This account is suspended. Contact Quick Solutions (PVT) Ltd.**                                                                                              |
 
 ```sql
 -- suspend / restore, e.g. for coadmin@temple.lk
