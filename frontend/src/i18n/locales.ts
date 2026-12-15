@@ -4493,7 +4493,7 @@ export const si: Record<string, string> = {
     'communications.priority.high': 'ඉහළ',
     'communications.priority.urgent': 'හදිසි',
 
-}
+
     'list.flashApproved': 'විහාරය අනුමත විය. ලියාපදිංචි අංකය නිකුත් වී විහාරය ක්‍රියාකාරී තත්ත්වයේ ඇත.',
     'temple.status.Deletion scheduled': 'මැකීම නියමිතයි',
     'temple.listIntroPlatform': 'පද්ධතියේ ලියාපදිංචි සියලුම විහාර. ඉල්ලීමක් සම්පූර්ණ විස්තර සමඟ සමාලෝචනය කර අනුමත කරන්න හෝ ආපසු යවන්න; තහවුරු කළ මැකීමක් දැන්මම පරිශීලකයින්ගෙන් වෙන් කර, දින තුනකින් මැකේ.',
