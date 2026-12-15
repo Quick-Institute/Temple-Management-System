@@ -139,20 +139,19 @@ Framework preset **Other** → build command `npm run build` → deploy.
 
 Production **and** Preview:
 
-| Key                                                                       | Value                                                                                             |
-|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
-| `DATABASE_URL`                                                            | Supabase **pooler**, port **6543**, transaction mode                                              |
-| `NODE_ENV`                                                                | `production`                                                                                      |
-| `JWT_SECRET`                                                              | long random string - `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`   |
-| `DB_POOL_MAX`                                                             | `3` (a function instance should not hold ten pooled connections)                                  |
-| `CORS_ORIGIN`                                                             | the frontend URL(s), comma separated - e.g. `https://temple-app.vercel.app,http://localhost:5173` |
-| `FRONTEND_URL`                                                            | `https://temple-app.vercel.app` (used inside emails)                                              |
-| `API_BASE_URL`                                                            | `https://temple-api.vercel.app` (used to build the verification links)                            |
-| `SUPER_ADMIN_EMAILS`                                                      | your email(s)                                                                                     |
-| `CRON_SECRET`                                                             | random string - Vercel sends it to the retention cron job as a Bearer token                       |
-| `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                            |
-| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                |
-| `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                         |
+| Key                                                                       | Value                                                                                                        |
+|---------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| `DATABASE_URL`                                                            | Supabase **pooler**, port **6543**, transaction mode                                                         |
+| `NODE_ENV`                                                                | `production`                                                                                                 |
+| `JWT_SECRET`                                                              | long random string - `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`              |
+| `DB_POOL_MAX`                                                             | `3` (a function instance should not hold ten pooled connections)                                             |
+| `CORS_ORIGIN`                                                             | the frontend URL(s), comma separated - e.g. `https://temple-app.vercel.app,http://localhost:5173`            |
+| `FRONTEND_URL`                                                            | `https://temple-app.vercel.app` - base for the verification, password-reset and approval links sent by email |
+| `SUPER_ADMIN_EMAILS`                                                      | your email(s)                                                                                                |
+| `CRON_SECRET`                                                             | random string - Vercel sends it to the retention cron job as a Bearer token                                  |
+| `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                                       |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                           |
+| `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                                    |
 
 You do **not** need `PORT` (Vercel ignores it) or `UPLOAD_DIR` (it defaults to `/tmp/uploads` there).
 

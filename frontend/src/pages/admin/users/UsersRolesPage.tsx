@@ -135,11 +135,19 @@ export default function UsersRolesPage() {
     useEffect(() => {
         if (!templeResolved && mismatchedHook) return;
         let isMounted = true;
-        const queryParams = {
-            templeCode: temple?.registrationId || undefined,
-            templeName: temple?.name || undefined,
-            templeId: temple?.id || undefined,
-        };
+        /*
+         * The platform administrator's roster is the whole system - every temple's staff plus the
+         * system accounts. Scoping it to the selected temple showed one temple's people (and, on a
+         * temple with no staff, only the Super Administrator row), which is what made every roster
+         * look like it was run by the system administrator.
+         */
+        const queryParams = user?.role === 'superAdmin'
+            ? {}
+            : {
+                templeCode: temple?.registrationId || undefined,
+                templeName: temple?.name || undefined,
+                templeId: temple?.id || undefined,
+            };
         usersApi.getAll(queryParams)
             .then((res) => {
                 if (isMounted) {
@@ -211,7 +219,7 @@ export default function UsersRolesPage() {
         return () => {
             isMounted = false;
         };
-    }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode]);
+    }, [templeResolved, mismatchedHook, temple?.registrationId, temple?.name, temple?.id, currentTempleName, currentTempleCode, user?.role]);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [committeeFilter, setCommitteeFilter] = useState("all");

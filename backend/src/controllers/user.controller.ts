@@ -50,7 +50,8 @@ const toApiUser = (row: Record<string, unknown>): Record<string, any> => {
     return out;
 };
 
-export async function getUsers(req: Request, res: Response) {
+/* Typed as AuthedRequest because the router runs `identify`: a token, when sent, names the caller. */
+export async function getUsers(req: AuthedRequest, res: Response) {
     try {
         const {q, committee, status, templeCode, templeName, templeId} = req.query;
 
@@ -109,9 +110,15 @@ export async function getUsers(req: Request, res: Response) {
                 conditions.push(`t."id" = $${queryParams.length}`);
             }
             if (conditions.length > 0) {
-                /* A Super Administrator belongs to no temple, so a temple-scoped screen would otherwise
-                 * never show the system accounts it is allowed to manage. */
-                queryText += ` AND (${conditions.join(" OR ")} OR u."role" = 'super-admin')`;
+                /*
+                 * A Super Administrator belongs to no temple. The platform administrator needs to see
+                 * that row on a temple-scoped screen - it is one of the accounts they manage - but
+                 * nobody else does: to a Temple Admin or a Co-Administrator the system account is
+                 * somebody else's staff, and listing it in every temple made every roster look like it
+                 * was run by the system administrator.
+                 */
+                const systemAccounts = req.user?.role === "super-admin" ? ` OR u."role" = 'super-admin'` : "";
+                queryText += ` AND (${conditions.join(" OR ")}${systemAccounts})`;
             }
         }
 
@@ -392,7 +399,7 @@ export async function createUser(req: AuthedRequest, res: Response) {
             /* No registration mirror: a system account is not tied to a temple register. */
             await pool.query(
                 `UPDATE users
-                 SET email_verified = TRUE,
+                 SET email_verified    = TRUE,
                      email_verified_at = now()
                  WHERE "id" = $1`,
                 [newUser.id]

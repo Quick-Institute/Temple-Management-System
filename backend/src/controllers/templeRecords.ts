@@ -62,8 +62,18 @@ export const list = async (req: Request, res: Response) => {
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
 
+    /*
+     * A Super Administrator owns no temple - every temple belongs to the Temple Admins listed in
+     * temple_owners - so filtering by their own email would answer with an empty list. That empty
+     * answer is worse than it looks: the header switcher then has no temples to work on and the shell
+     * falls back to the demo records it ships, which is how a platform administrator ended up looking
+     * at a temple that exists only in the browser, with no households and no staff behind it.
+     * They administer the platform, so they get the whole register and may open any of it.
+     */
+    const platformWide = isSuperAdmin(req);
+
     await listResponse(res, {
-        ownerEmail: req.user.email,
+        ownerEmail: platformWide ? undefined : req.user.email,
         status: strParam(req.query.status),
         search: strParam(req.query.search),
         /*
