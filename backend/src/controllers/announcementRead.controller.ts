@@ -1,13 +1,15 @@
 
 import type { Response, NextFunction } from "express";
-import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
 import type { AuthedRequest } from "../middleware/auth.js";
 import {
     resolveCommunicationPermissions,
     requireAnnouncementView,
+    requireAnnouncementManage,
 } from "../middleware/communicationPermissions.js";
 import * as AnnouncementRead from "../models/AnnouncementRead.js";
+import * as Announcement from "../models/Announcement.js";
+import {canViewAnnouncement} from "../services/communicationAudience.js";
 
 const getUser = (req: AuthedRequest) => {
     if (!req.user) {
@@ -37,18 +39,13 @@ const getParams = (req: AuthedRequest) => {
 
 const verifyAnnouncement = async (
     announcementId: string,
-    templeId: string
+    templeId: string,
+    role: string,
+    userId: string,
+    userVillage?: string | null
 ): Promise<void> => {
-    const { rows } = await pool.query(
-        `SELECT 1
-         FROM public.communication_announcements
-         WHERE "id" = $1
-           AND "templeId" = $2
-         LIMIT 1`,
-        [announcementId, templeId]
-    );
-
-    if (rows.length === 0) {
+    const announcement = await Announcement.findById(templeId, announcementId);
+    if (!announcement || !canViewAnnouncement(announcement, role, userId, userVillage)) {
         throw new ApiError(404, "Announcement not found.");
     }
 };
@@ -69,9 +66,9 @@ export const markAnnouncementAsRead = async (
 
         requireAnnouncementView(permissions);
 
-        await verifyAnnouncement(announcementId, templeId);
+        await verifyAnnouncement(announcementId, templeId, permissions.role, user.id, permissions.village);
 
-        const readRecord = await AnnouncementRead.markAsRead(
+        const readRecord = await AnnouncementRead.markAsReadAndSyncNotifications(
             announcementId,
             templeId,
             user.id
@@ -103,11 +100,12 @@ export const getAnnouncementReadStatus = async (
 
         requireAnnouncementView(permissions);
 
-        await verifyAnnouncement(announcementId, templeId);
+        await verifyAnnouncement(announcementId, templeId, permissions.role, user.id, permissions.village);
 
         const readRecord =
             await AnnouncementRead.findByAnnouncementAndUser(
                 announcementId,
+                templeId,
                 user.id
             );
 
@@ -117,6 +115,40 @@ export const getAnnouncementReadStatus = async (
                 isRead: Boolean(readRecord),
                 readAt: readRecord?.readAt ?? null,
             },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/** Read receipts are visible only to administrators authorized to manage this temple's notices. */
+export const listAnnouncementReadReceipts = async (
+    req: AuthedRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        getUser(req);
+        const {templeId, announcementId} = getParams(req);
+        const permissions = await resolveCommunicationPermissions(req, templeId);
+        requireAnnouncementManage(permissions);
+        const announcement = await Announcement.findById(templeId, announcementId);
+        if (!announcement) throw new ApiError(404, "Announcement not found.");
+        const eligibleRecipientIds = await AnnouncementRead.listEligibleRecipientIds(
+            templeId, announcement.audienceType, announcement.audienceDetails
+        );
+        const reads = await AnnouncementRead.listReadDetailsByAnnouncement(
+            announcementId, templeId, eligibleRecipientIds
+        );
+        res.status(200).json({
+            success: true,
+            count: reads.length,
+            counts: {
+                eligible: eligibleRecipientIds.length,
+                read: reads.length,
+                unread: Math.max(0, eligibleRecipientIds.length - reads.length),
+            },
+            data: reads,
         });
     } catch (error) {
         next(error);

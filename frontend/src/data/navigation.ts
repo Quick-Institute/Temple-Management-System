@@ -12,6 +12,7 @@ export type IconKey =
     | 'settings'
     | 'temple'
     | 'announcements'
+    | 'notifications'
     | 'donations'
     | 'users'
     | 'reports'
@@ -66,6 +67,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
          */
         {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations'},
         {label: 'Audit Logs', icon: 'audit', to: '/reports', permission: 'viewPlatformAudit'},
         {label: 'Settings', icon: 'settings', to: '/settings'},
@@ -76,6 +78,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
         {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr', roles: STAFF},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
@@ -88,6 +91,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
         {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr', roles: STAFF},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
@@ -100,6 +104,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
         {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
@@ -109,6 +114,7 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
         {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
         // Committee members manage their own committee here; the screen is read-only for them.
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
@@ -122,6 +128,8 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dana Schedule', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots'},
         {label: 'My Bookings', icon: 'bookings', to: '/my-bookings', permission: 'viewOwnBookings'},
         {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
+        {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
 }
@@ -154,6 +162,7 @@ const LABEL_KEYS: Record<string, string> = {
     'Event Management': 'nav.eventManagement',
     'Events': 'nav.events',
     'Announcements': 'nav.announcements',
+    'Notifications': 'nav.notifications',
     'Donations': 'nav.donations',
     'Audit Logs': 'nav.auditLogs',
     'Platform Settings': 'nav.platformSettings',

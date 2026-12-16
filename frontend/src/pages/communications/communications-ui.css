@@ -1,0 +1,17 @@
+/* Page-scoped styling for the Communications modules. */
+.communications-page { color: #123b55; }
+.communications-page .comm-hero {
+  isolation: isolate;
+  background-image: linear-gradient(100deg, #075985 0%, #0284c7 60%, #0e7490 100%);
+  box-shadow: 0 12px 28px rgb(3 105 161 / 12%);
+}
+.communications-page :is(input, select, textarea, button):focus-visible {
+  outline: 3px solid rgb(14 165 233 / 28%);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .communications-page *, .communications-page *::before, .communications-page *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}

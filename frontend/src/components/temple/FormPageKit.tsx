@@ -1,4 +1,5 @@
 /*
+ * The form-page kit — the shape of the "Add User" screen, reusable.
  * The form-page kit - the shape of the "Add User" screen, reusable.
  *
  * The Add User page (pages/admin/users/AddUserPage.tsx) settled a look for the office's long forms:

@@ -35,13 +35,16 @@ export type UserRow = {
     updated_at: Date;
 };
 
+const USERS_TABLE = "registration.users";
+
 /** What the API returns - never the password hash. */
 export type PublicUser = ReturnType<typeof publicUser>;
 
 const COLUMNS = `
-    id, role, first_name, last_name, name, email, phone, password_hash,
+    id, role, first_name, last_name, email, phone, password_hash,
     temple_id, temple_name, temple_code,
-    designation, designation_other, committee_name, custom_committee_name,
+    designation, designation_other,
+    committee AS committee_name, committee_other AS custom_committee_name,
     nic, address, village, district, postal_code,
     avatar_url, avatar_public_id,
     email_verified, email_verified_at, status, created_at, updated_at
@@ -82,7 +85,7 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
 export const findByEmail = async (email: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM users
+         FROM ${USERS_TABLE}
          WHERE LOWER(email) = LOWER($1)`,
         [email]
     );
@@ -92,7 +95,7 @@ export const findByEmail = async (email: string): Promise<UserRow | undefined> =
 export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM users
+         FROM ${USERS_TABLE}
          WHERE UPPER(nic) = UPPER($1)`,
         [nic]
     );
@@ -106,7 +109,7 @@ export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
 export const findByPhone = async (phone: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM users
+         FROM ${USERS_TABLE}
          WHERE phone = $1`,
         [phone]
     );
@@ -116,7 +119,7 @@ export const findByPhone = async (phone: string): Promise<UserRow | undefined> =
 export const findById = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
         `SELECT ${COLUMNS}
-         FROM users
+         FROM ${USERS_TABLE}
          WHERE id = $1`,
         [id]
     );
@@ -146,18 +149,16 @@ export type NewUser = {
 
 export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO users (role, first_name, last_name, name, email, phone, password_hash,
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, email, phone, password_hash,
                             temple_id, temple_name, temple_code,
-                            designation, designation_other, committee_name, custom_committee_name,
+                            designation, designation_other, committee, committee_other,
                             nic, address, village, district, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
             user.lastName,
-            /* The module lists and prints the full name; one row, one name. */
-            `${user.firstName} ${user.lastName}`.trim(),
             user.email,
             user.phone,
             user.passwordHash,
@@ -181,7 +182,7 @@ export const create = async (user: NewUser): Promise<UserRow> => {
 /** Saves a new password hash. Used by POST /api/auth/reset-password. */
 export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `UPDATE users
+        `UPDATE ${USERS_TABLE}
          SET password_hash = $2,
              updated_at    = now()
          WHERE id = $1
@@ -193,7 +194,7 @@ export const updatePassword = async (id: string, passwordHash: string): Promise<
 
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `UPDATE users
+        `UPDATE ${USERS_TABLE}
          SET email_verified    = TRUE,
              email_verified_at = now()
          WHERE id = $1
@@ -214,10 +215,10 @@ export const upsertSuperAdmin = async (input: {
     phone: string;
 }): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO users
-         (role, first_name, last_name, name, email, phone, password_hash,
+        `INSERT INTO ${USERS_TABLE}
+         (role, first_name, last_name, email, phone, password_hash,
           email_verified, email_verified_at, status)
-         VALUES ('super-admin', $1, $2, $3, $4, $5, $6, TRUE, now(), 'active')
+         VALUES ('super-admin', $1, $2, $3, $4, $5, TRUE, now(), 'active')
          ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
                                            password_hash     = EXCLUDED.password_hash,
                                            email_verified    = TRUE,
@@ -228,7 +229,6 @@ export const upsertSuperAdmin = async (input: {
         [
             input.firstName,
             input.lastName,
-            `${input.firstName} ${input.lastName}`.trim(),
             input.email,
             input.phone,
             input.passwordHash,
@@ -299,7 +299,7 @@ export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise
 
     params.push(id);
     const {rows} = await pool.query<UserRow>(
-        `UPDATE users
+        `UPDATE ${USERS_TABLE}
          SET ${sets.join(", ")},
              updated_at = now()
          WHERE id = $${params.length}
@@ -312,7 +312,7 @@ export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise
 /** Replaces the hash after the current password has been checked by the controller. */
 export const setPassword = async (id: string, passwordHash: string): Promise<void> => {
     await pool.query(
-        `UPDATE users
+        `UPDATE ${USERS_TABLE}
          SET password_hash = $2,
              updated_at = now()
          WHERE id = $1`,
@@ -329,7 +329,7 @@ export const readPreferences = async (id: string): Promise<Preferences> => {
     try {
         const {rows} = await pool.query<{ preferences: Partial<Preferences> | null }>(
             `SELECT preferences
-             FROM users
+             FROM ${USERS_TABLE}
              WHERE id = $1`,
             [id]
         );
@@ -345,7 +345,7 @@ export const writePreferences = async (id: string, patch: Partial<Preferences>):
     const merged = {...(await readPreferences(id)), ...patch};
     try {
         await pool.query(
-            `UPDATE users
+            `UPDATE ${USERS_TABLE}
              SET preferences = $2::jsonb,
                  updated_at = now()
              WHERE id = $1`,
@@ -375,7 +375,7 @@ export const readAvatar = async (id: string): Promise<Avatar> => {
     try {
         const {rows} = await pool.query<{ avatar_url: string | null; avatar_public_id: string | null }>(
             `SELECT avatar_url, avatar_public_id
-             FROM users
+             FROM ${USERS_TABLE}
              WHERE id = $1`,
             [id]
         );
@@ -392,7 +392,7 @@ export const setAvatar = async (id: string, avatar: Avatar): Promise<Avatar> => 
     const previous = await readAvatar(id);
     try {
         await pool.query(
-            `UPDATE users
+            `UPDATE ${USERS_TABLE}
              SET avatar_url = $2,
                  avatar_public_id = $3,
                  updated_at = now()
@@ -540,18 +540,18 @@ export const listTempleAdminRequests = async (options: ApprovalListOptions): Pro
     const [totalResult, countResult, rows] = await Promise.all([
         pool.query<{ total: number }>(
             `SELECT COUNT(*)::int AS total
-             FROM users u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+             FROM ${USERS_TABLE} u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
             countParams
         ),
         pool.query<Record<string, number>>(
             `SELECT ${countColumns}
-             FROM users u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+             FROM ${USERS_TABLE} u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
             countParams
         ),
         pool.query<ApprovalDbRow>(
             `SELECT ${APPROVAL_COLUMNS}
-             FROM users u
-                      LEFT JOIN users a ON a."id"::text = u."approved_by"
+             FROM ${USERS_TABLE} u
+                      LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"
                  ${clause}
              ORDER BY u."created_at" DESC
              LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -573,8 +573,8 @@ export const listTempleAdminRequests = async (options: ApprovalListOptions): Pro
 export const findTempleAdminRequest = async (id: string): Promise<TempleAdminRequest | undefined> => {
     const {rows} = await pool.query<ApprovalDbRow>(
         `SELECT ${APPROVAL_COLUMNS}
-         FROM users u
-                  LEFT JOIN users a ON a."id"::text = u."approved_by"
+         FROM ${USERS_TABLE} u
+                  LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"
          WHERE u."id" = $1
            AND u."role" = 'temple-admin'`,
         [id]
@@ -591,7 +591,7 @@ export const decideTempleAdminRequest = async (
     decision: { status: TempleAdminStatus; note?: string | null; by: string }
 ): Promise<TempleAdminRequest | undefined> => {
     const {rows} = await pool.query<ApprovalDbRow>(
-        `UPDATE users u
+        `UPDATE ${USERS_TABLE} u
          SET "status"      = $2::text,
              "approved_at" = CASE WHEN $2::text = 'active' THEN now() ELSE NULL END,
              "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text ELSE NULL END,
