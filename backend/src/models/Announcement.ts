@@ -1,5 +1,4 @@
-
-import { randomUUID } from "node:crypto";
+import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 
 export type AnnouncementPriority =
@@ -139,10 +138,10 @@ export const publicAnnouncementForUser = (row: AnnouncementRow) => ({
 export const listByTemple = async (
     templeId: string
 ): Promise<AnnouncementRow[]> => {
-    const { rows } = await pool.query<AnnouncementRow>(
+    const {rows} = await pool.query<AnnouncementRow>(
         `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "createdByName"
          FROM public.communication_announcements a
-         LEFT JOIN registration.users u ON u.id::text = a."createdByUserId"
+                  LEFT JOIN public.users u ON u.id::text = a."createdByUserId"
          WHERE a."templeId" = $1
          ORDER BY a."createdAt" DESC`,
         [templeId]
@@ -155,7 +154,7 @@ export const findById = async (
     templeId: string,
     id: string
 ): Promise<AnnouncementRow | null> => {
-    const { rows } = await pool.query<AnnouncementRow>(
+    const {rows} = await pool.query<AnnouncementRow>(
         `SELECT ${COLUMNS}
          FROM public.communication_announcements
          WHERE "templeId" = $1
@@ -172,28 +171,24 @@ export const create = async (
 ): Promise<AnnouncementRow> => {
     const id = randomUUID();
 
-    const { rows } = await pool.query<AnnouncementRow>(
-        `INSERT INTO public.communication_announcements (
-            "id",
-            "templeId",
-            "title",
-            "content",
-            "priority",
-            "audienceType",
-            "audienceDetails",
-            "status",
-            "scheduledAt",
-            "publishedAt",
-            "expiresAt",
-            "createdByUserId",
-            "createdAt",
-            "updatedAt"
-        )
-        VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8,
-            $9, $10, $11, $12, NOW(), NOW()
-        )
-        RETURNING ${COLUMNS}`,
+    const {rows} = await pool.query<AnnouncementRow>(
+        `INSERT INTO public.communication_announcements ("id",
+                                                         "templeId",
+                                                         "title",
+                                                         "content",
+                                                         "priority",
+                                                         "audienceType",
+                                                         "audienceDetails",
+                                                         "status",
+                                                         "scheduledAt",
+                                                         "publishedAt",
+                                                         "expiresAt",
+                                                         "createdByUserId",
+                                                         "createdAt",
+                                                         "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                 $9, $10, $11, $12, NOW(), NOW())
+         RETURNING ${COLUMNS}`,
         [
             id,
             input.templeId,
@@ -218,20 +213,19 @@ export const update = async (
     id: string,
     input: UpdateAnnouncementInput
 ): Promise<AnnouncementRow | null> => {
-    const { rows } = await pool.query<AnnouncementRow>(
+    const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET
-            "title" = COALESCE($3, "title"),
-            "content" = COALESCE($4, "content"),
-            "priority" = COALESCE($5, "priority"),
-            "audienceType" = COALESCE($6, "audienceType"),
-            "audienceDetails" = COALESCE($7, "audienceDetails"),
-            "status" = COALESCE($8, "status"),
-            "scheduledAt" = CASE WHEN $13 THEN $9 ELSE "scheduledAt" END,
-            "publishedAt" = COALESCE($10, "publishedAt"),
-            "expiresAt" = CASE WHEN $14 THEN $11 ELSE "expiresAt" END,
-            "updatedByUserId" = $12,
-            "updatedAt" = NOW()
+         SET "title"           = COALESCE($3, "title"),
+             "content"         = COALESCE($4, "content"),
+             "priority"        = COALESCE($5, "priority"),
+             "audienceType"    = COALESCE($6, "audienceType"),
+             "audienceDetails" = COALESCE($7, "audienceDetails"),
+             "status"          = COALESCE($8, "status"),
+             "scheduledAt"     = CASE WHEN $13 THEN $9 ELSE "scheduledAt" END,
+             "publishedAt"     = COALESCE($10, "publishedAt"),
+             "expiresAt"       = CASE WHEN $14 THEN $11 ELSE "expiresAt" END,
+             "updatedByUserId" = $12,
+             "updatedAt"       = NOW()
          WHERE "templeId" = $1
            AND "id" = $2
            AND ($15::text IS NULL OR "status" = $15)
@@ -267,14 +261,16 @@ export const cancel = async (
 ): Promise<AnnouncementRow | null> => {
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET "status" = 'cancelled',
-             "cancellationReason" = $4,
-             "cancelledByUserId" = $5,
-             "cancelledAt" = NOW(),
+         SET "status"                          = 'cancelled',
+             "cancellationReason"              = $4,
+             "cancelledByUserId"               = $5,
+             "cancelledAt"                     = NOW(),
              "cancellationDispatchCompletedAt" = CASE WHEN "publishedAt" IS NULL THEN NOW() ELSE NULL END,
-             "updatedByUserId" = $5,
-             "updatedAt" = NOW()
-         WHERE "templeId" = $1 AND "id" = $2 AND "status" = $3
+             "updatedByUserId"                 = $5,
+             "updatedAt"                       = NOW()
+         WHERE "templeId" = $1
+           AND "id" = $2
+           AND "status" = $3
            AND "status" IN ('scheduled', 'published')
          RETURNING ${COLUMNS}`,
         [templeId, id, expectedStatus, reason, cancelledByUserId]
@@ -287,13 +283,12 @@ export const publishDue = async (announcementIds?: readonly string[]): Promise<A
     const values = announcementIds === undefined ? [] : [announcementIds];
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET "status" = 'published',
+         SET "status"      = 'published',
              "publishedAt" = NOW(),
-             "updatedAt" = NOW()
+             "updatedAt"   = NOW()
          WHERE "status" = 'scheduled'
            AND "scheduledAt" <= NOW()
-           AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
-           ${scope}
+           AND ("expiresAt" IS NULL OR "expiresAt" > NOW()) ${scope}
          RETURNING ${COLUMNS}`,
         values
     );
@@ -306,11 +301,12 @@ export const archiveExpired = async (announcementIds?: readonly string[]): Promi
     const values = announcementIds === undefined ? [] : [announcementIds];
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET "status" = 'archived', "updatedAt" = NOW()
+         SET "status" = 'archived',
+             "updatedAt" = NOW()
          WHERE "status" IN ('scheduled', 'published')
            AND "expiresAt" IS NOT NULL
            AND "expiresAt" <= NOW()
-           ${scope}
+             ${scope}
          RETURNING ${COLUMNS}`,
         values
     );
@@ -322,7 +318,8 @@ export const listPendingDispatch = async (): Promise<AnnouncementRow[]> => {
     const {rows} = await pool.query<AnnouncementRow>(
         `SELECT ${COLUMNS}
          FROM public.communication_announcements
-         WHERE "status" = 'published' AND "dispatchCompletedAt" IS NULL
+         WHERE "status" = 'published'
+           AND "dispatchCompletedAt" IS NULL
          ORDER BY "publishedAt" ASC NULLS FIRST`
     );
     return rows;
@@ -343,8 +340,11 @@ export const listPendingCancellationDispatch = async (): Promise<AnnouncementRow
 export const markCancellationDispatchCompleted = async (templeId: string, id: string): Promise<void> => {
     await pool.query(
         `UPDATE public.communication_announcements
-         SET "cancellationDispatchCompletedAt" = NOW(), "updatedAt" = NOW()
-         WHERE "templeId" = $1 AND "id" = $2 AND "status" = 'cancelled'`,
+         SET "cancellationDispatchCompletedAt" = NOW(),
+             "updatedAt" = NOW()
+         WHERE "templeId" = $1
+           AND "id" = $2
+           AND "status" = 'cancelled'`,
         [templeId, id]
     );
 };
@@ -352,8 +352,11 @@ export const markCancellationDispatchCompleted = async (templeId: string, id: st
 export const markDispatchCompleted = async (templeId: string, id: string): Promise<void> => {
     await pool.query(
         `UPDATE public.communication_announcements
-         SET "dispatchCompletedAt" = NOW(), "updatedAt" = NOW()
-         WHERE "templeId" = $1 AND "id" = $2 AND "status" = 'published'`,
+         SET "dispatchCompletedAt" = NOW(),
+             "updatedAt" = NOW()
+         WHERE "templeId" = $1
+           AND "id" = $2
+           AND "status" = 'published'`,
         [templeId, id]
     );
 };
@@ -363,7 +366,8 @@ export const remove = async (
     id: string
 ): Promise<boolean> => {
     const result = await pool.query(
-        `DELETE FROM public.communication_announcements
+        `DELETE
+         FROM public.communication_announcements
          WHERE "templeId" = $1
            AND "id" = $2`,
         [templeId, id]

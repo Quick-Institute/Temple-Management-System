@@ -1,26 +1,28 @@
-
-import type { NextFunction, Request, Response } from "express";
+import type {NextFunction, Request, Response} from "express";
 import {unlink} from "node:fs/promises";
 import {
-    resolveCommunicationPermissions,
-    requireAnnouncementView,
     requireAnnouncementManage,
+    requireAnnouncementView,
+    resolveCommunicationPermissions,
 } from "../middleware/communicationPermissions.js";
 import ApiError from "../utils/errors.js";
+import type {AnnouncementAudience, AnnouncementPriority, AnnouncementStatus,} from "../models/Announcement.js";
 import * as Announcement from "../models/Announcement.js";
-import type {
-    AnnouncementPriority,
-    AnnouncementAudience,
-    AnnouncementStatus,
-} from "../models/Announcement.js";
-import type { AuthedRequest } from "../middleware/auth.js";
+import type {AuthedRequest} from "../middleware/auth.js";
 import * as AnnouncementRead from "../models/AnnouncementRead.js";
 import * as AnnouncementAttachment from "../models/AnnouncementAttachment.js";
 import {canViewAnnouncement} from "../services/communicationAudience.js";
-import {notifyCancelledAnnouncement, notifyPublishedAnnouncement} from "../services/announcementNotification.service.js";
+import {
+    notifyCancelledAnnouncement,
+    notifyPublishedAnnouncement
+} from "../services/announcementNotification.service.js";
 import pool from "../config/database.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
-import {canTransitionAnnouncement, isEditableAnnouncement, normalizeCancellationReason} from "../services/announcementLifecycle.js";
+import {
+    canTransitionAnnouncement,
+    isEditableAnnouncement,
+    normalizeCancellationReason
+} from "../services/announcementLifecycle.js";
 import {resolveAnnouncementAttachmentPath} from "../services/announcementAttachmentPath.js";
 
 const getRouteParam = (value: string | string[] | undefined): string => {
@@ -46,15 +48,15 @@ const validateAnnouncementAudience = async (
         if (userIds.length !== rawIds.length) {
             throw ApiError.badRequest("The recipient list contains duplicates.");
         }
-        const {rows} = await pool.query<{id: string}>(
+        const {rows} = await pool.query<{ id: string }>(
             `SELECT u.id::text AS id
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
                AND u.role = 'family-user'
-               AND u.id::text = ANY($2::text[])`,
+               AND u.id::text = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) {
@@ -69,9 +71,9 @@ const validateAnnouncementAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
                AND u.role IN ('family-user', 'committee-member')
@@ -135,7 +137,7 @@ export const listAnnouncements = async (
             req as AuthedRequest,
             templeId
         );
-        
+
         requireAnnouncementView(permissions);
 
         const announcements = (await Announcement.listByTemple(templeId)).filter((item) =>
@@ -146,9 +148,9 @@ export const listAnnouncements = async (
         res.status(200).json({
             success: true,
             data: announcements.map((item) => ({
-            ...(permissions.manageAnnouncements === "full" || permissions.manageAnnouncements === "ownTemple"
-                ? Announcement.publicAnnouncement(item)
-                : Announcement.publicAnnouncementForUser(item)),
+                ...(permissions.manageAnnouncements === "full" || permissions.manageAnnouncements === "ownTemple"
+                    ? Announcement.publicAnnouncement(item)
+                    : Announcement.publicAnnouncementForUser(item)),
                 isRead: readIds.has(item.id),
             })),
         });
@@ -177,7 +179,7 @@ export const getAnnouncement = async (
             req as AuthedRequest,
             templeId
         );
-        
+
         requireAnnouncementView(permissions);
 
         const announcement = await Announcement.findById(
@@ -218,10 +220,12 @@ export const listAnnouncementRecipients = async (
             village: string | null;
         }>(
             `SELECT u.id, u.first_name, u.last_name, u.village
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1 AND u.role = 'family-user' AND u.status = 'active'
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.role = 'family-user'
+               AND u.status = 'active'
              ORDER BY u.last_name, u.first_name
              LIMIT 500`,
             [templeId]
@@ -250,12 +254,13 @@ export const listAnnouncementVillages = async (
         if (!templeId) throw ApiError.badRequest("Temple ID is required.");
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
         requireAnnouncementManage(permissions);
-        const {rows} = await pool.query<{village: string}>(
+        const {rows} = await pool.query<{ village: string }>(
             `SELECT DISTINCT BTRIM(u.village) AS village
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1 AND u.status = 'active'
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
                AND u.role IN ('family-user', 'committee-member')
                AND NULLIF(BTRIM(u.village), '') IS NOT NULL
              ORDER BY village`,
@@ -284,7 +289,7 @@ export const createAnnouncement = async (
             req as AuthedRequest,
             templeId
         );
-        
+
         requireAnnouncementManage(permissions);
 
         const {
@@ -448,7 +453,7 @@ export const updateAnnouncement = async (
             req as AuthedRequest,
             templeId
         );
-        
+
         requireAnnouncementManage(permissions);
 
         const existing = await Announcement.findById(
@@ -518,10 +523,10 @@ export const updateAnnouncement = async (
             status === "published" && existing.status === "scheduled" && scheduledAt === undefined
                 ? null
                 : scheduledAt === undefined
-                ? existing.scheduledAt
-                : scheduledAt === null
-                    ? null
-                    : new Date(scheduledAt);
+                    ? existing.scheduledAt
+                    : scheduledAt === null
+                        ? null
+                        : new Date(scheduledAt);
 
         const expiryDate =
             expiresAt === undefined
@@ -614,8 +619,8 @@ export const updateAnnouncement = async (
         const auditAction = existing.status !== announcement.status
             ? announcement.status === "published" ? "Published"
                 : announcement.status === "scheduled" ? "Scheduled"
-                : announcement.status === "cancelled" ? "Cancelled"
-                    : announcement.status === "archived" ? "Archived" : "Updated"
+                    : announcement.status === "cancelled" ? "Cancelled"
+                        : announcement.status === "archived" ? "Archived" : "Updated"
             : "Updated";
         await logCommunicationAudit({
             req, templeId, entity: "Announcement", entityId: announcement.id,
@@ -713,7 +718,7 @@ export const deleteAnnouncement = async (
             req as AuthedRequest,
             templeId
         );
-        
+
         requireAnnouncementManage(permissions);
 
         const existing = await Announcement.findById(templeId, announcementId);
@@ -739,8 +744,9 @@ export const deleteAnnouncement = async (
         });
         for (const attachment of attachments) {
             const filePath = resolveAnnouncementAttachmentPath(attachment.fileUrl);
-            try { await unlink(filePath); }
-            catch (cleanupError) {
+            try {
+                await unlink(filePath);
+            } catch (cleanupError) {
                 console.warn("Could not remove deleted announcement attachment file:", cleanupError);
             }
         }
@@ -753,4 +759,3 @@ export const deleteAnnouncement = async (
         next(error);
     }
 };
-

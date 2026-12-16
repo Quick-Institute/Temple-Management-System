@@ -35,7 +35,15 @@ export type UserRow = {
     updated_at: Date;
 };
 
-const USERS_TABLE = "registration.users";
+/*
+ * The account table this build reads. `db/schema.sql` - the file `npm run seed` applies, and the one
+ * every other model in this repository writes to - creates public.users, so that is what a fresh
+ * database and every hosted deployment has. An earlier change pointed this and thirty other queries
+ * at a `registration.users` table that lives in a different database: nothing in this repository
+ * creates that schema, so on the hosted database every one of those queries failed, which is what
+ * turned sign-in into a blanket 500.
+ */
+const USERS_TABLE = "public.users";
 
 /** What the API returns - never the password hash. */
 export type PublicUser = ReturnType<typeof publicUser>;
@@ -44,7 +52,7 @@ const COLUMNS = `
     id, role, first_name, last_name, email, phone, password_hash,
     temple_id, temple_name, temple_code,
     designation, designation_other,
-    committee AS committee_name, committee_other AS custom_committee_name,
+    committee_name, custom_committee_name,
     nic, address, village, district, postal_code,
     avatar_url, avatar_public_id,
     email_verified, email_verified_at, status, created_at, updated_at
@@ -149,16 +157,18 @@ export type NewUser = {
 
 export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, email, phone, password_hash,
-                            temple_id, temple_name, temple_code,
-                            designation, designation_other, committee, committee_other,
-                            nic, address, village, district, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     temple_id, temple_name, temple_code,
+                                     designation, designation_other, committee_name, custom_committee_name,
+                                     nic, address, village, district, postal_code)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
          RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
             user.lastName,
+            /* The module lists and prints the full name; one row, one name. */
+            `${user.firstName} ${user.lastName}`.trim(),
             user.email,
             user.phone,
             user.passwordHash,
@@ -216,9 +226,9 @@ export const upsertSuperAdmin = async (input: {
 }): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
         `INSERT INTO ${USERS_TABLE}
-         (role, first_name, last_name, email, phone, password_hash,
+         (role, first_name, last_name, name, email, phone, password_hash,
           email_verified, email_verified_at, status)
-         VALUES ('super-admin', $1, $2, $3, $4, $5, TRUE, now(), 'active')
+         VALUES ('super-admin', $1, $2, $3, $4, $5, $6, TRUE, now(), 'active')
          ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
                                            password_hash     = EXCLUDED.password_hash,
                                            email_verified    = TRUE,
@@ -229,6 +239,7 @@ export const upsertSuperAdmin = async (input: {
         [
             input.firstName,
             input.lastName,
+            `${input.firstName} ${input.lastName}`.trim(),
             input.email,
             input.phone,
             input.passwordHash,
@@ -314,7 +325,7 @@ export const setPassword = async (id: string, passwordHash: string): Promise<voi
     await pool.query(
         `UPDATE ${USERS_TABLE}
          SET password_hash = $2,
-             updated_at = now()
+             updated_at    = now()
          WHERE id = $1`,
         [id, passwordHash]
     );
@@ -347,7 +358,7 @@ export const writePreferences = async (id: string, patch: Partial<Preferences>):
         await pool.query(
             `UPDATE ${USERS_TABLE}
              SET preferences = $2::jsonb,
-                 updated_at = now()
+                 updated_at  = now()
              WHERE id = $1`,
             [id, JSON.stringify(merged)]
         );
@@ -393,9 +404,9 @@ export const setAvatar = async (id: string, avatar: Avatar): Promise<Avatar> => 
     try {
         await pool.query(
             `UPDATE ${USERS_TABLE}
-             SET avatar_url = $2,
+             SET avatar_url       = $2,
                  avatar_public_id = $3,
-                 updated_at = now()
+                 updated_at       = now()
              WHERE id = $1`,
             [id, avatar.url, avatar.publicId]
         );
@@ -591,16 +602,25 @@ export const decideTempleAdminRequest = async (
     decision: { status: TempleAdminStatus; note?: string | null; by: string }
 ): Promise<TempleAdminRequest | undefined> => {
     const {rows} = await pool.query<ApprovalDbRow>(
-        `UPDATE ${USERS_TABLE} u
-         SET "status"      = $2::text,
-             "approved_at" = CASE WHEN $2::text = 'active' THEN now() ELSE NULL END,
-             "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text ELSE NULL END,
-             "review_note" = $4,
-             "reviewed_at" = now(),
-             "updated_at"  = now()
-         WHERE u."id" = $1
-           AND u."role" = 'temple-admin'
-         RETURNING ${APPROVAL_COLUMNS}`,
+        /*
+         * The row is updated first, then read back through the same join the list query uses: the
+         * approver's own name comes from a second look at this table, and an UPDATE cannot see that
+         * join in its RETURNING clause (PostgreSQL: missing FROM-clause entry for table "a").
+         */
+        `WITH updated AS (
+            UPDATE ${USERS_TABLE} u
+                SET "status" = $2::text,
+                    "approved_at" = CASE WHEN $2::text = 'active' THEN now() ELSE NULL END,
+                    "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text ELSE NULL END,
+                    "review_note" = $4,
+                    "reviewed_at" = now(),
+                    "updated_at" = now()
+                WHERE u."id" = $1
+                    AND u."role" = 'temple-admin'
+                RETURNING u.*)
+         SELECT ${APPROVAL_COLUMNS}
+         FROM updated u
+                  LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"`,
         [id, decision.status, decision.by, decision.note ?? null]
     );
     return rows[0] ? toRequest(rows[0]) : undefined;

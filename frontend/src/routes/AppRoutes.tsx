@@ -212,16 +212,16 @@ export const AppRoutes = () => (
                    element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
             <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
 
-        {/* ------------------------------- portal group ------------------------------- */}
-        <Route element={<PortalLayout/>}>
-            {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
-            <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
-            {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
-            <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
-            <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
-            <Route path={adminRoutes.myFamily}
-                   element={<RequirePermission
-                       permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
+            {/* ------------------------------- portal group ------------------------------- */}
+            <Route element={<PortalLayout/>}>
+                {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
+                <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
+                {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
+                <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
+                <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
+                <Route path={adminRoutes.myFamily}
+                       element={<RequirePermission
+                           permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
 
                 {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
                 <Route path={adminRoutes.dana}
@@ -272,35 +272,42 @@ export const AppRoutes = () => (
                    element={<RequirePermissionShell
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-        <Route path={adminRoutes.events}
-               element={<RequirePermissionShell permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
-        <Route
-            path={adminRoutes.announcements}
-            element={
-                <RequirePermissionShell permission="manageAnnouncements">
-                    <AppShell>
-                        <AnnouncementsPage/>
-                    </AppShell>
-                </RequirePermissionShell>
-            }
-        />
-        <Route path={adminRoutes.notifications}
-               element={<RequirePermissionShell permission="manageAnnouncements"><NotificationsPage/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.families}
-               element={<RequirePermissionShell
-                   permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.donations}
-               element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
-                   module="donations"/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.reports}
-               element={<RequirePermissionShell
-                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path="/audit-logs"
-               element={<RequirePermissionShell
-                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path="/temple-registration"
-               element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
-                   module="families"/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.events}
+                   element={<RequirePermissionShell
+                       permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
+            <Route
+                path={adminRoutes.announcements}
+                element={
+                    <RequirePermissionShell permission="manageAnnouncements">
+                        <AppShell>
+                            <AnnouncementsPage/>
+                        </AppShell>
+                    </RequirePermissionShell>
+                }
+            />
+            <Route path={adminRoutes.notifications}
+                   element={<RequirePermissionShell
+                       permission="manageAnnouncements"><NotificationsPage/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.families}
+                   element={<RequirePermissionShell
+                       permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.donations}
+                   element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
+                       module="donations"/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.reports}
+                   element={<RequirePermissionShell
+                       permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+            <Route path="/audit-logs"
+                   element={<RequirePermissionShell
+                       permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+            {/* Temple registrations: the sidebar and the Super Admin dashboard both link to
+            /temple-registration, so this route has to exist or those links land on nothing. */}
+            <Route path={adminRoutes.registrations}
+                   element={<RequirePermissionShell
+                       permission="manageRegistrationStatus"><TempleRegistrationsPage/></RequirePermissionShell>}/>
+            <Route path="/temple-registration"
+                   element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
+                       module="families"/></RequirePermissionShell>}/>
 
 
             {/* Dayaka Families Management Routes */}
