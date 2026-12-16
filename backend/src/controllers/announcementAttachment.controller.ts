@@ -81,11 +81,15 @@ export const uploadAnnouncementAttachments = async (
     res: Response,
     next: NextFunction
 ): Promise<void> => {
-    const rawFiles = req.files;
+    const rawFiles: unknown = req.files;
+
     if (rawFiles !== undefined && !Array.isArray(rawFiles)) {
         throw ApiError.badRequest("Invalid files payload.");
     }
-    const uploadedFiles: Express.Multer.File[] = rawFiles ?? [];
+    
+    const uploadedFiles: Express.Multer.File[] = Array.isArray(rawFiles)
+        ? rawFiles.slice() as Express.Multer.File[]
+        : [];
     const savedAttachmentIds: string[] = [];
     const attachments: Attachment.AnnouncementAttachment[] = [];
     let idempotent = false;
