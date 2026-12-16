@@ -144,6 +144,7 @@ Production **and** Preview:
 | `DATABASE_URL`                                                            | Supabase **pooler**, port **6543**, transaction mode                                                         |
 | `NODE_ENV`                                                                | `production`                                                                                                 |
 | `JWT_SECRET`                                                              | long random string - `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`              |
+| `JWT_EXPIRES_IN`                                                          | `90d` for three months, or `30d` / `12h` / a bare number of days. Default `7d`, hard ceiling `90d`           |
 | `DB_POOL_MAX`                                                             | `3` (a function instance should not hold ten pooled connections)                                             |
 | `CORS_ORIGIN`                                                             | the frontend URL(s), comma separated - e.g. `https://temple-app.vercel.app,http://localhost:5173`            |
 | `FRONTEND_URL`                                                            | `https://temple-app.vercel.app` - base for the verification, password-reset and approval links sent by email |

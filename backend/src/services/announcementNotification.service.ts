@@ -63,17 +63,17 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
 
     const {rows} = await pool.query<Recipient>(
         `SELECT u.id, u.email, u.first_name, u.email_verified
-         FROM registration.users u
-         JOIN registration.temples rt ON rt.id = u.temple_id
-         JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+         FROM public.users u
+                  JOIN public.temples rt ON rt.id = u.temple_id
+                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
          WHERE pt.id = $1
            AND u.status = 'active'
            AND (
              ($2 = 'all_families' AND u.role IN ('family-user', 'committee-member'))
-             OR ($2 = 'committee' AND u.role = 'committee-member')
-             OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
-             OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY($4::text[]))
-           )
+                 OR ($2 = 'committee' AND u.role = 'committee-member')
+                 OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
+                 OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY ($4::text[]))
+             )
          ORDER BY u.id`,
         [input.templeId, input.audienceType, village, specificIds]
     );

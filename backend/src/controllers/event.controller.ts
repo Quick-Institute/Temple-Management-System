@@ -1,17 +1,13 @@
-import type { NextFunction, Request, Response } from "express";
+import type {NextFunction, Request, Response} from "express";
 import {
     requireAnnouncementManage,
     requireAnnouncementView,
     resolveCommunicationPermissions,
 } from "../middleware/communicationPermissions.js";
 import ApiError from "../utils/errors.js";
+import type {CreateEventInput, EventStatus, UpdateEventInput,} from "../models/Event.js";
 import * as Event from "../models/Event.js";
-import type {
-    CreateEventInput,
-    EventStatus,
-    UpdateEventInput,
-} from "../models/Event.js";
-import type { AuthedRequest } from "../middleware/auth.js";
+import type {AuthedRequest} from "../middleware/auth.js";
 import {canViewEvent} from "../services/communicationAudience.js";
 import {notifyCommunicationAudience} from "../services/announcementNotification.service.js";
 import pool from "../config/database.js";
@@ -37,10 +33,11 @@ const validateEventAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1 AND u.status = 'active'
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
                AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($2)
              LIMIT 1`,
             [templeId, village]
@@ -51,17 +48,19 @@ const validateEventAudience = async (
     if (type === "specific_families") {
         const rawIds = Array.isArray(audience.userIds) ? audience.userIds : [];
         if (!rawIds.length || rawIds.length > 500 || rawIds.some((id) => typeof id !== "string" || id.length > 80)) {
-            throw ApiError.badRequest("Select between 1 and 500 active family accounts from this temple.");
+            throw ApiError.badRequest("Choose between 1 and 500 active family accounts from this temple.");
         }
         const userIds = [...new Set(rawIds as string[])];
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
-        const {rows} = await pool.query<{id: string}>(
+        const {rows} = await pool.query<{ id: string }>(
             `SELECT u.id::text AS id
-             FROM registration.users u
-             JOIN registration.temples rt ON rt.id = u.temple_id
-             JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1 AND u.status = 'active'
-               AND u.role = 'family-user' AND u.id::text = ANY($2::text[])`,
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
+               AND u.role = 'family-user'
+               AND u.id::text = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) throw ApiError.badRequest("Every selected recipient must be an active family account belonging to this temple.");
@@ -106,7 +105,7 @@ const validateEventDates = (
     if (endAt && endAt <= startAt) {
         throw ApiError.badRequest(
             "Event end date and time must be after the start date and time.",
-            { endAt: "End date and time must be after start date and time." }
+            {endAt: "End date and time must be after start date and time."}
         );
     }
 };
@@ -138,7 +137,7 @@ export const listEvents = async (
         requireAnnouncementView(permissions);
 
         const events = (await Event.listByTemple(templeId)).filter((event) =>
-canViewEvent(event, permissions.role, user.id, permissions.village)
+            canViewEvent(event, permissions.role, user.id, permissions.village)
         );
 
         res.status(200).json({
@@ -338,7 +337,6 @@ export const updateEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
         const body: unknown = req.body;
@@ -580,7 +578,6 @@ export const deleteEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
 
