@@ -148,16 +148,23 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
             if (nicClash.rows.length > 0) safeNic = null;
         }
 
+        const safeFirstName = (payload.firstName || "Member").trim().slice(0, 100);
+        const safeLastName = (payload.lastName || "-").trim().slice(0, 100);
         const safePhone = (payload.phone || "-").trim().slice(0, 30) || "-";
         const safePostalCode = payload.postalCode ? payload.postalCode.trim().slice(0, 10) : null;
         const safeCode = templeCode ? templeCode.trim().slice(0, 32) : null;
 
         await pool.query(
-            `INSERT INTO public.users (role, first_name, last_name, email, phone, password_hash,
+            /*
+             * public.users spells the committee columns committee_name / custom_committee_name and
+             * keeps a NOT NULL `name`, so the full name is built here from the two parts. Without
+             * both, the mirror insert failed and the account simply never appeared.
+             */
+            `INSERT INTO public.users (role, first_name, last_name, name, email, phone, password_hash,
                                        temple_id, temple_name, temple_code,
-                                       designation, committee, nic, address, village, district, postal_code,
+                                       designation, committee_name, nic, address, village, district, postal_code,
                                        email_verified, email_verified_at, status)
-             VALUES ($1, $2, $3, LOWER($4), $5, $6,
+             VALUES ($1, $2, $3, $18, LOWER($4), $5, $6,
                      $7, $8, $9,
                      $10, $11, $12, $13, $14, $15, $16,
                      TRUE, now(), $17)
@@ -168,13 +175,14 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
                  END,
                                                first_name        = EXCLUDED.first_name,
                                                last_name         = EXCLUDED.last_name,
+                                               name              = EXCLUDED.name,
                                                phone             = COALESCE(NULLIF(EXCLUDED.phone, ''), users.phone),
                                                password_hash     = EXCLUDED.password_hash,
                                                temple_id         = COALESCE(EXCLUDED.temple_id, users.temple_id),
                                                temple_name       = COALESCE(EXCLUDED.temple_name, users.temple_name),
                                                temple_code       = COALESCE(EXCLUDED.temple_code, users.temple_code),
                                                designation       = COALESCE(EXCLUDED.designation, users.designation),
-                                               committee         = COALESCE(EXCLUDED.committee, users.committee),
+                                               committee_name    = COALESCE(EXCLUDED.committee_name, users.committee_name),
                                                nic               = COALESCE(EXCLUDED.nic, users.nic),
                                                address           = COALESCE(EXCLUDED.address, users.address),
                                                village           = COALESCE(EXCLUDED.village, users.village),
@@ -186,8 +194,8 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
                                                updated_at        = now()`,
             [
                 payload.role,
-                (payload.firstName || "Member").trim().slice(0, 100),
-                (payload.lastName || "-").trim().slice(0, 100),
+                safeFirstName,
+                safeLastName,
                 cleanEmail,
                 safePhone,
                 payload.passwordHash,
@@ -202,6 +210,8 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
                 payload.district ? payload.district.slice(0, 100) : null,
                 safePostalCode,
                 payload.status || "active",
+                /* `name` is NOT NULL here and has no default, so the mirror sends the joined name. */
+                `${safeFirstName} ${safeLastName}`.trim(),
             ]
         );
     } catch (error) {
@@ -235,22 +245,22 @@ export async function updateRegistrationUserByEmail(
 
         await pool.query(
             `UPDATE public.users
-             SET first_name    = COALESCE($1, first_name),
-                 last_name     = COALESCE($2, last_name),
-                 email         = COALESCE($3, email),
-                 phone         = COALESCE($4, phone),
-                 password_hash = COALESCE($5, password_hash),
-                 temple_id     = COALESCE($6, temple_id),
-                 temple_name   = COALESCE($7, temple_name),
-                 temple_code   = COALESCE($8, temple_code),
-                 designation   = COALESCE($9, designation),
-                 committee     = COALESCE($10, committee),
-                 address       = COALESCE($11, address),
-                 village       = COALESCE($12, village),
-                 district      = COALESCE($13, district),
-                 postal_code   = COALESCE($14, postal_code),
-                 status        = COALESCE($15, status),
-                 updated_at    = now()
+             SET first_name     = COALESCE($1, first_name),
+                 last_name      = COALESCE($2, last_name),
+                 email          = COALESCE($3, email),
+                 phone          = COALESCE($4, phone),
+                 password_hash  = COALESCE($5, password_hash),
+                 temple_id      = COALESCE($6, temple_id),
+                 temple_name    = COALESCE($7, temple_name),
+                 temple_code    = COALESCE($8, temple_code),
+                 designation    = COALESCE($9, designation),
+                 committee_name = COALESCE($10, committee_name),
+                 address        = COALESCE($11, address),
+                 village        = COALESCE($12, village),
+                 district       = COALESCE($13, district),
+                 postal_code    = COALESCE($14, postal_code),
+                 status         = COALESCE($15, status),
+                 updated_at     = now()
              WHERE LOWER(email) = LOWER($16)`,
             [
                 updates.firstName?.trim() || null,
@@ -270,6 +280,14 @@ export async function updateRegistrationUserByEmail(
                 updates.status || null,
                 cleanLookup,
             ]
+        );
+
+        /* The full name follows the two parts, so it is recomputed from the row as it now stands. */
+        await pool.query(
+            `UPDATE public.users
+             SET name = BTRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))
+             WHERE LOWER(email) = LOWER($1)`,
+            [cleanLookup]
         );
     } catch (error) {
         console.warn("Registration user update sync skipped:", error instanceof Error ? error.message : error);

@@ -610,8 +610,8 @@ export const decideTempleAdminRequest = async (
         `WITH updated AS (
             UPDATE ${USERS_TABLE} u
                 SET "status" = $2::text,
-                    "approved_at" = CASE WHEN $2::text = 'active' THEN now() ELSE NULL END,
-                    "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text ELSE NULL END,
+                    "approved_at" = CASE WHEN $2::text = 'active' THEN now() END,
+                    "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text END,
                     "review_note" = $4,
                     "reviewed_at" = now(),
                     "updated_at" = now()

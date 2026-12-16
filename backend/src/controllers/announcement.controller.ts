@@ -42,7 +42,7 @@ const validateAnnouncementAudience = async (
     if (audienceType === "specific_families") {
         const rawIds = Array.isArray(details.userIds) ? details.userIds : [];
         if (rawIds.length === 0 || rawIds.length > 500 || rawIds.some((id) => typeof id !== "string" || id.length > 80)) {
-            throw ApiError.badRequest("Select between 1 and 500 active family accounts from this temple.");
+            throw ApiError.badRequest("Choose between 1 and 500 active family accounts from this temple.");
         }
         const userIds = [...new Set(rawIds as string[])];
         if (userIds.length !== rawIds.length) {
@@ -706,7 +706,6 @@ export const deleteAnnouncement = async (
     try {
         const templeId = getRouteParam(req.params.templeId);
         const announcementId = getRouteParam(req.params.announcementId);
-        const user = getUser(req);
 
         if (!templeId || !announcementId) {
             throw ApiError.badRequest(

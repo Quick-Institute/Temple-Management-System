@@ -48,7 +48,7 @@ const validateEventAudience = async (
     if (type === "specific_families") {
         const rawIds = Array.isArray(audience.userIds) ? audience.userIds : [];
         if (!rawIds.length || rawIds.length > 500 || rawIds.some((id) => typeof id !== "string" || id.length > 80)) {
-            throw ApiError.badRequest("Select between 1 and 500 active family accounts from this temple.");
+            throw ApiError.badRequest("Choose between 1 and 500 active family accounts from this temple.");
         }
         const userIds = [...new Set(rawIds as string[])];
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
@@ -337,7 +337,6 @@ export const updateEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
         const body: unknown = req.body;
@@ -579,7 +578,6 @@ export const deleteEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
 
