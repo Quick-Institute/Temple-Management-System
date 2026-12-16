@@ -1,4 +1,3 @@
-
 import type { Request, Response, NextFunction } from "express";
 import {createHash} from "node:crypto";
 import {readFile, unlink} from "node:fs/promises";
@@ -82,7 +81,11 @@ export const uploadAnnouncementAttachments = async (
     res: Response,
     next: NextFunction
 ): Promise<void> => {
-    const uploadedFiles = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const rawFiles = req.files;
+    if (rawFiles !== undefined && !Array.isArray(rawFiles)) {
+        throw ApiError.badRequest("Invalid files payload.");
+    }
+    const uploadedFiles: Express.Multer.File[] = rawFiles ?? [];
     const savedAttachmentIds: string[] = [];
     const attachments: Attachment.AnnouncementAttachment[] = [];
     let idempotent = false;

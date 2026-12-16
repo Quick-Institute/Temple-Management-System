@@ -139,7 +139,7 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
         if (safeNic) {
             const nicClash = await pool.query(
                 `SELECT id
-                 FROM users
+                 FROM registration.users
                  WHERE UPPER(nic) = UPPER($1)
                    AND LOWER(email) <> LOWER($2)
                  LIMIT 1`,
@@ -153,7 +153,7 @@ export async function syncRegistrationUser(payload: RegistrationUserSyncPayload)
         const safeCode = templeCode ? templeCode.trim().slice(0, 32) : null;
 
         await pool.query(
-            `INSERT INTO users (role, first_name, last_name, email, phone, password_hash,
+            `INSERT INTO registration.users (role, first_name, last_name, email, phone, password_hash,
                                 temple_id, temple_name, temple_code,
                                 designation, committee, nic, address, village, district, postal_code,
                                 email_verified, email_verified_at, status)
@@ -218,7 +218,7 @@ export async function updateRegistrationUserByEmail(
 
     try {
         const existing = await pool.query(`SELECT id
-                                           FROM users
+                                           FROM registration.users
                                            WHERE LOWER(email) = LOWER($1)
                                            LIMIT 1`, [cleanLookup]);
         if (existing.rows.length === 0) return;
@@ -234,7 +234,7 @@ export async function updateRegistrationUserByEmail(
         }
 
         await pool.query(
-            `UPDATE users
+            `UPDATE registration.users
              SET first_name    = COALESCE($1, first_name),
                  last_name     = COALESCE($2, last_name),
                  email         = COALESCE($3, email),
@@ -281,7 +281,7 @@ export async function syncRegistrationUserStatus(email: string | null | undefine
     if (!cleanEmail) return;
     try {
         await pool.query(
-            `UPDATE users
+            `UPDATE registration.users
              SET status = $1,
                  updated_at = now()
              WHERE LOWER(email) = LOWER($2)
@@ -299,7 +299,7 @@ export async function deleteRegistrationUser(email: string | null | undefined): 
     try {
         await pool.query(
             `DELETE
-             FROM users
+             FROM registration.users
              WHERE LOWER(email) = LOWER($1)
                AND role NOT IN ('temple-admin', 'super-admin')`,
             [cleanEmail]
