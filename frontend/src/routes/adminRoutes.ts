@@ -25,6 +25,7 @@ export const adminRoutes = {
     myBookings: '/my-bookings',
     events: '/event-management',
     announcements: '/announcements',
+    notifications: '/notifications',
     families: '/family-members',
     donations: '/donations',
     users: '/user-management',

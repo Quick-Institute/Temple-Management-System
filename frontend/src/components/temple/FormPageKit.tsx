@@ -1,5 +1,6 @@
 /*
  * The form-page kit - the shape of the "Add User" screen, reusable.
+ * The form-page kit - the shape of the "Add User" screen, reusable.
  *
  * The Add User page (pages/admin/users/AddUserPage.tsx) settled a look for the office's long forms:
  * a sky-blue banner with the stupa on the right, a numbered journey strip over a live completion bar,

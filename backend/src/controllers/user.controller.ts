@@ -50,7 +50,8 @@ const toApiUser = (row: Record<string, unknown>): Record<string, any> => {
     return out;
 };
 
-export async function getUsers(req: Request, res: Response) {
+/* Typed as AuthedRequest because the router runs `identify`: a token, when sent, names the caller. */
+export async function getUsers(req: AuthedRequest, res: Response) {
     try {
         const {q, committee, status, templeCode, templeName, templeId} = req.query;
 
@@ -88,45 +89,54 @@ export async function getUsers(req: Request, res: Response) {
                    u."updated_at"
             FROM users u
                      LEFT JOIN temples t ON u."temple_id" = t."id"
-            WHERE 1 = 1
         `;
 
         const queryParams: unknown[] = [];
+        /* Every filter appends here and the WHERE clause is assembled once at the end, so a request
+         * with no filters runs the bare query instead of a predicate that is always true. The order of
+         * the pushes fixes the $n each condition points at. */
+        const where: string[] = [];
 
         // Filter by Temple Code (FR-09 multi-tenancy) - completely dynamic per active temple
         if (templeCode || templeName || templeId) {
-            const conditions: string[] = [];
+            const templeConditions: string[] = [];
             if (templeCode && typeof templeCode === "string" && templeCode.trim() !== "") {
                 queryParams.push(templeCode.trim());
-                conditions.push(`LOWER(t."code") = LOWER($${queryParams.length})`);
+                templeConditions.push(`LOWER(t."code") = LOWER($${queryParams.length})`);
             }
             if (templeName && typeof templeName === "string" && templeName.trim() !== "") {
                 queryParams.push(templeName.trim());
-                conditions.push(`LOWER(t."name") = LOWER($${queryParams.length})`);
+                templeConditions.push(`LOWER(t."name") = LOWER($${queryParams.length})`);
             }
             if (templeId && typeof templeId === "string" && templeId.trim() !== "") {
                 queryParams.push(templeId.trim());
-                conditions.push(`t."id" = $${queryParams.length}`);
+                templeConditions.push(`t."id" = $${queryParams.length}`);
             }
-            if (conditions.length > 0) {
-                /* A Super Administrator belongs to no temple, so a temple-scoped screen would otherwise
-                 * never show the system accounts it is allowed to manage. */
-                queryText += ` AND (${conditions.join(" OR ")} OR u."role" = 'super-admin')`;
+            if (templeConditions.length > 0) {
+                /*
+                 * A Super Administrator belongs to no temple. The platform administrator needs to see
+                 * that row on a temple-scoped screen - it is one of the accounts they manage - but
+                 * nobody else does: to a Temple Admin or a Co-Administrator the system account is
+                 * somebody else's staff, and listing it in every temple made every roster look like it
+                 * was run by the system administrator.
+                 */
+                const systemAccounts = req.user?.role === "super-admin" ? ` OR u."role" = 'super-admin'` : "";
+                where.push(`(${templeConditions.join(" OR ")}${systemAccounts})`);
             }
         }
 
         // Filter by Committee
         if (committee && typeof committee === "string" && committee !== "all") {
             queryParams.push(committee);
-            queryText += ` AND u."committee_name" = $${queryParams.length}`;
+            where.push(`u."committee_name" = $${queryParams.length}`);
         }
 
         // Filter by Status
         if (status && typeof status === "string" && status !== "all") {
             if (status === "active") {
-                queryText += ` AND (u."status" = 'active' OR u."status" = 'permanent')`;
+                where.push(`(u."status" = 'active' OR u."status" = 'permanent')`);
             } else if (status === "deactivated") {
-                queryText += ` AND u."status" = 'deactivated'`;
+                where.push(`u."status" = 'deactivated'`);
             }
         }
 
@@ -135,16 +145,17 @@ export async function getUsers(req: Request, res: Response) {
             const searchTerm = `%${q.trim().toLowerCase()}%`;
             queryParams.push(searchTerm);
             const idx = queryParams.length;
-            queryText += ` AND (
+            where.push(`(
         LOWER(u."name") LIKE $${idx} OR
         LOWER(u."email") LIKE $${idx} OR
         LOWER(COALESCE(u."phone", '')) LIKE $${idx} OR
         LOWER(COALESCE(u."nic", '')) LIKE $${idx} OR
         LOWER(u."designation") LIKE $${idx} OR
         LOWER(u."committee_name") LIKE $${idx}
-      )`;
+      )`);
         }
 
+        if (where.length > 0) queryText += ` WHERE ${where.join(" AND ")}`;
         queryText += ` ORDER BY u."id" ASC`;
 
         const result = await pool.query(queryText, queryParams);
@@ -392,7 +403,7 @@ export async function createUser(req: AuthedRequest, res: Response) {
             /* No registration mirror: a system account is not tied to a temple register. */
             await pool.query(
                 `UPDATE users
-                 SET email_verified = TRUE,
+                 SET email_verified    = TRUE,
                      email_verified_at = now()
                  WHERE "id" = $1`,
                 [newUser.id]

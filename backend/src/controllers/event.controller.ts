@@ -1,25 +1,73 @@
-import type { NextFunction, Request, Response } from "express";
-import { checkTempleAccess } from "../middleware/templeAccess.js";
+import type {NextFunction, Request, Response} from "express";
+import {
+    requireAnnouncementManage,
+    requireAnnouncementView,
+    resolveCommunicationPermissions,
+} from "../middleware/communicationPermissions.js";
 import ApiError from "../utils/errors.js";
+import type {CreateEventInput, EventStatus, UpdateEventInput,} from "../models/Event.js";
 import * as Event from "../models/Event.js";
-import type {
-    CreateEventInput,
-    EventStatus,
-    UpdateEventInput,
-} from "../models/Event.js";
-import type { AuthedRequest } from "../middleware/auth.js";
+import type {AuthedRequest} from "../middleware/auth.js";
+import {canViewEvent} from "../services/communicationAudience.js";
+import {notifyCommunicationAudience} from "../services/announcementNotification.service.js";
+import pool from "../config/database.js";
+import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 
-const EVENT_STATUSES: EventStatus[] = [
-    "draft",
-    "pending_approval",
-    "approved",
-    "published",
-    "cancelled",
-    "rejected",
-];
+const EVENT_STATUSES: EventStatus[] = ["draft", "published", "cancelled"];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
+
+const validateEventAudience = async (
+    templeId: string,
+    audience: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+    const type = typeof audience.type === "string" ? audience.type : "all_families";
+    if (!["all_families", "committee", "village", "specific_families"].includes(type)) {
+        throw ApiError.badRequest("Invalid event audience type.");
+    }
+    if (type === "village") {
+        const village = typeof audience.village === "string" ? audience.village.trim() : "";
+        if (!village || village.length > 150) {
+            throw ApiError.badRequest("Select a village for this event.");
+        }
+        const {rowCount} = await pool.query(
+            `SELECT 1
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
+               AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($2)
+             LIMIT 1`,
+            [templeId, village]
+        );
+        if (!rowCount) throw ApiError.badRequest("The selected village has no active community accounts in this temple.");
+        return {...audience, type, village};
+    }
+    if (type === "specific_families") {
+        const rawIds = Array.isArray(audience.userIds) ? audience.userIds : [];
+        if (!rawIds.length || rawIds.length > 500 || rawIds.some((id) => typeof id !== "string" || id.length > 80)) {
+            throw ApiError.badRequest("Choose between 1 and 500 active family accounts from this temple.");
+        }
+        const userIds = [...new Set(rawIds as string[])];
+        if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
+        const {rows} = await pool.query<{ id: string }>(
+            `SELECT u.id::text AS id
+             FROM public.users u
+                      JOIN public.temples rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
+               AND u.role = 'family-user'
+               AND u.id::text = ANY ($2::text[])`,
+            [templeId, userIds]
+        );
+        if (rows.length !== userIds.length) throw ApiError.badRequest("Every selected recipient must be an active family account belonging to this temple.");
+        return {...audience, type, userIds};
+    }
+    return {...audience, type};
+};
 
 const parseDate = (value: unknown): Date | null => {
     if (typeof value !== "string" && !(value instanceof Date)) {
@@ -57,7 +105,7 @@ const validateEventDates = (
     if (endAt && endAt <= startAt) {
         throw ApiError.badRequest(
             "Event end date and time must be after the start date and time.",
-            { endAt: "End date and time must be after start date and time." }
+            {endAt: "End date and time must be after start date and time."}
         );
     }
 };
@@ -82,9 +130,15 @@ export const listEvents = async (
             throw ApiError.badRequest("Temple ID is required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        const permissions = await resolveCommunicationPermissions(
+            req as AuthedRequest,
+            templeId
+        );
+        requireAnnouncementView(permissions);
 
-        const events = await Event.listByTemple(templeId);
+        const events = (await Event.listByTemple(templeId)).filter((event) =>
+            canViewEvent(event, permissions.role, user.id, permissions.village)
+        );
 
         res.status(200).json({
             success: true,
@@ -113,11 +167,15 @@ export const getEvent = async (
             throw ApiError.badRequest("Temple ID and Event ID are required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        const permissions = await resolveCommunicationPermissions(
+            req as AuthedRequest,
+            templeId
+        );
+        requireAnnouncementView(permissions);
 
         const event = await Event.findById(templeId, eventId);
 
-        if (!event) {
+        if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) {
             throw ApiError.notFound("Event not found.");
         }
 
@@ -151,7 +209,11 @@ export const createEvent = async (
             throw ApiError.badRequest("A valid event request body is required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        const permissions = await resolveCommunicationPermissions(
+            req as AuthedRequest,
+            templeId
+        );
+        requireAnnouncementManage(permissions);
 
         const errors: Record<string, string> = {};
 
@@ -218,6 +280,10 @@ export const createEvent = async (
         if (body.audience !== undefined && !isObject(body.audience)) {
             throw ApiError.badRequest("Audience must be a valid object.");
         }
+        const validatedAudience = await validateEventAudience(
+            templeId,
+            isObject(body.audience) ? body.audience : {type: "all_families"}
+        );
 
         const input: CreateEventInput = {
             templeId,
@@ -240,15 +306,17 @@ export const createEvent = async (
             recurrenceRule: isObject(body.recurrenceRule)
                 ? body.recurrenceRule
                 : {},
-            audience: isObject(body.audience)
-                ? body.audience
-                : { type: "all_families" },
+            audience: validatedAudience,
             status: "draft",
             createdByUserId: user.id,
             createdByRole: user.role,
         };
 
         const event = await Event.create(input);
+        await logCommunicationAudit({
+            req, templeId, entity: "Event", entityId: event.id,
+            name: event.title, action: "Created", status: event.status,
+        });
 
         res.status(201).json({
             success: true,
@@ -269,7 +337,6 @@ export const updateEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
         const body: unknown = req.body;
@@ -282,7 +349,11 @@ export const updateEvent = async (
             throw ApiError.badRequest("A valid update request body is required.");
         }
 
-        const access = await checkTempleAccess(templeId, user);
+        const permissions = await resolveCommunicationPermissions(
+            req as AuthedRequest,
+            templeId
+        );
+        requireAnnouncementManage(permissions);
 
         const existing = await Event.findById(templeId, eventId);
 
@@ -391,6 +462,9 @@ export const updateEvent = async (
             : existing.endAt;
 
         validateEventDates(nextStartAt, nextEndAt);
+        const validatedAudience = Object.hasOwn(body, "audience")
+            ? await validateEventAudience(templeId, body.audience as Record<string, unknown>)
+            : undefined;
 
         if (Object.hasOwn(body, "status")) {
             if (
@@ -400,13 +474,6 @@ export const updateEvent = async (
                 throw ApiError.badRequest("Invalid event status.");
             }
 
-            if (!access.isOwner) {
-                throw new ApiError(
-                    403,
-                    "Only a temple owner or super administrator can change event approval or publication status.",
-                    { code: "EVENT_STATUS_CHANGE_FORBIDDEN" }
-                );
-            }
         }
 
         const input: UpdateEventInput = {};
@@ -443,8 +510,8 @@ export const updateEvent = async (
             input.recurrenceRule = body.recurrenceRule as Record<string, unknown>;
         }
 
-        if (Object.hasOwn(body, "audience")) {
-            input.audience = body.audience as Record<string, unknown>;
+        if (validatedAudience !== undefined) {
+            input.audience = validatedAudience;
         }
 
         if (Object.hasOwn(body, "status")) {
@@ -460,6 +527,37 @@ export const updateEvent = async (
         if (!updated) {
             throw ApiError.notFound("Event not found.");
         }
+        const audienceType = typeof updated.audience.type === "string"
+            ? updated.audience.type
+            : "all_families";
+        if ((existing.status !== "published" && updated.status === "published") ||
+            (existing.status === "published" && updated.status === "cancelled")) {
+            const isCancellation = updated.status === "cancelled";
+            try {
+                await notifyCommunicationAudience({
+                    templeId,
+                    entityType: isCancellation ? "event_cancelled" : "event",
+                    entityId: updated.id,
+                    title: isCancellation ? `Activity cancelled: ${updated.title}` : updated.title,
+                    content: isCancellation
+                        ? `The temple has cancelled this activity. ${updated.title}`
+                        : updated.description ?? `A new temple activity is scheduled for ${updated.startAt.toISOString()}.`,
+                    audienceType,
+                    audienceDetails: updated.audience,
+                });
+            } catch (notificationError) {
+                console.error("Event notification dispatch failed:", notificationError);
+            }
+        }
+
+        const auditAction = existing.status !== updated.status
+            ? updated.status === "published" ? "Published"
+                : updated.status === "cancelled" ? "Cancelled" : "Updated"
+            : "Updated";
+        await logCommunicationAudit({
+            req, templeId, entity: "Event", entityId: updated.id,
+            name: updated.title, action: auditAction, status: updated.status,
+        });
 
         res.status(200).json({
             success: true,
@@ -480,7 +578,6 @@ export const deleteEvent = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
         const eventId = getRouteParam(req, "eventId");
 
@@ -488,13 +585,20 @@ export const deleteEvent = async (
             throw ApiError.badRequest("Temple ID and Event ID are required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        const permissions = await resolveCommunicationPermissions(
+            req as AuthedRequest,
+            templeId
+        );
+        requireAnnouncementManage(permissions);
 
+        const existing = await Event.findById(templeId, eventId);
+        if (!existing) throw ApiError.notFound("Event not found.");
         const deleted = await Event.remove(templeId, eventId);
-
-        if (!deleted) {
-            throw ApiError.notFound("Event not found.");
-        }
+        if (!deleted) throw ApiError.notFound("Event not found.");
+        await logCommunicationAudit({
+            req, templeId, entity: "Event", entityId: eventId,
+            name: existing.title, action: "Deleted", status: "deleted",
+        });
 
         res.status(200).json({
             success: true,

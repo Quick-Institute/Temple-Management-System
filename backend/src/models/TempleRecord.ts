@@ -406,7 +406,7 @@ export const list = async (
                       u."phone"                                              AS "phone",
                       u."designation"                                        AS "designation"
                FROM public."temple_owners" o
-                        LEFT JOIN users u ON LOWER(u."email") = LOWER(o."email")
+                        LEFT JOIN public.users u ON LOWER(u."email") = LOWER(o."email")
                WHERE o."templeId" = t."id"
                ORDER BY o."email"
                LIMIT 1

@@ -2,6 +2,7 @@ import type {ReactNode} from 'react'
 import {useEffect, useRef} from 'react'
 import {
     BarChart3,
+    Bell,
     CalendarCheck,
     CalendarDays,
     ChevronRight,
@@ -43,6 +44,7 @@ const ICONS: Record<IconKey, ReactNode> = {
     settings: <Settings size={ICON_SIZE} strokeWidth={1.7}/>,
     temple: <Landmark size={ICON_SIZE} strokeWidth={1.7}/>,
     announcements: <Megaphone size={ICON_SIZE} strokeWidth={1.7}/>,
+    notifications: <Bell size={ICON_SIZE} strokeWidth={1.7}/>,
     donations: <Heart size={ICON_SIZE} strokeWidth={1.7}/>,
     users: <UsersRound size={ICON_SIZE} strokeWidth={1.7}/>,
     reports: <BarChart3 size={ICON_SIZE} strokeWidth={1.7}/>,

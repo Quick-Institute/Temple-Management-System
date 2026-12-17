@@ -7,21 +7,26 @@ import {
     getAnnouncement,
     createAnnouncement,
     updateAnnouncement,
+    cancelAnnouncement,
     deleteAnnouncement,
+    listAnnouncementRecipients,
+    listAnnouncementVillages,
 } from "../controllers/announcement.controller.js";
 
 import {
     markAnnouncementAsRead,
     getAnnouncementReadStatus,
+    listAnnouncementReadReceipts,
 } from "../controllers/announcementRead.controller.js";
 
-import { announcementUpload } from "../config/announcementUpload.js";
+import { announcementUpload, announcementUploadErrorHandler } from "../config/announcementUpload.js";
 
 import {
     uploadAnnouncementAttachments,
     listAnnouncementAttachments,
     downloadAnnouncementAttachment,
     deleteAnnouncementAttachment,
+    authorizeAnnouncementAttachmentUpload,
 } from "../controllers/announcementAttachment.controller.js";
 
 const router = Router();
@@ -55,6 +60,18 @@ router.get(
 );
 
 router.get(
+    "/temples/:templeId/announcements/recipients",
+    auth,
+    listAnnouncementRecipients
+);
+
+router.get(
+    "/temples/:templeId/announcements/villages",
+    auth,
+    listAnnouncementVillages
+);
+
+router.get(
     "/temples/:templeId/announcements/:announcementId",
     auth,
     getAnnouncement
@@ -70,6 +87,12 @@ router.patch(
     "/temples/:templeId/announcements/:announcementId",
     auth,
     updateAnnouncement
+);
+
+router.post(
+    "/temples/:templeId/announcements/:announcementId/cancel",
+    auth,
+    cancelAnnouncement
 );
 
 router.delete(
@@ -92,12 +115,20 @@ router.get(
     getAnnouncementReadStatus
 );
 
+router.get(
+    "/temples/:templeId/announcements/:announcementId/reads",
+    auth,
+    listAnnouncementReadReceipts
+);
+
 // Announcement Attachments
 
 router.post(
     "/temples/:templeId/announcements/:announcementId/attachments",
     auth,
+    authorizeAnnouncementAttachmentUpload,
     announcementUpload.array("files", 5),
+    announcementUploadErrorHandler,
     uploadAnnouncementAttachments
 );
 
