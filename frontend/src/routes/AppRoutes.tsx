@@ -20,6 +20,7 @@ import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
 import {RequireCompleteProfile} from './RequireCompleteProfile'
 import {usePermissions} from '../hooks/usePermissions'
 import {useAuth} from '../context/AuthContext'
+import {homeFor} from '../data/demoUsers'
 import {useTemples} from '../data/templeStore'
 import {AppShell} from '../layouts/AppShell'
 import {PendingApprovalGate} from '../components/PendingApprovalGate'
@@ -76,6 +77,17 @@ const FamilyAddRoute = () => {
 
 /* Roles that only ever see their own single temple, read-only. */
 const READ_ONLY_OWN_TEMPLE = ['family', 'committeeRepresentative', 'religiousRepresentative']
+
+/*
+ * The bare address - "localhost:5173", or the deployment's own URL - used to jump to the sign-in
+ * screen every time, even for somebody who had ticked "Remember me" and was still signed in. Opening
+ * a new tab and typing the URL therefore looked like the session had been forgotten. The root belongs
+ * to whoever is signed in: their own home screen. Everybody else gets the sign-in page.
+ */
+const RootRoute = () => {
+    const {user} = useAuth()
+    return <Navigate to={user ? homeFor(user.role) : authRoutes.login} replace/>
+}
 
 /**
  * /temple - the Temple Information home.
@@ -345,7 +357,7 @@ export const AppRoutes = () => (
             <Route path="/users" element={<RequirePermissionShell
                 permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-            <Route path="/" element={<Navigate to={authRoutes.login} replace/>}/>
+            <Route path="/" element={<RootRoute/>}/>
             <Route path="*" element={<Navigate to={adminRoutes.dashboard} replace/>}/>
         </Routes>
     </PendingApprovalGate>

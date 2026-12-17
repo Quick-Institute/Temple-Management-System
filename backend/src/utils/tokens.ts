@@ -87,12 +87,57 @@ export const sessionTtlLabel = (): string => {
     return `${minutes} minute${minutes === 1 ? "" : "s"}`;
 };
 
-/** Session token returned by /auth/login and /auth/register. */
-export const sign = (user: { id: string; email: string; role: string }) =>
+/* ---------------------------------------------------------------------------
+ * "Remember me"
+ *
+ * Ticking the box asks for a session that outlives the browser, so it gets the full JWT_EXPIRES_IN
+ * lifetime and the app keeps its token in localStorage. Leaving it clear is a session for this
+ * browser window only: the app keeps the token in sessionStorage, which the browser drops when it
+ * closes, and the token itself is minted short-lived as well - storage is a convenience, the token's
+ * own expiry is what actually ends it. JWT_SESSION_EXPIRES_IN sets that shorter lifetime (default
+ * 12h, never longer than the remembered one).
+ * ------------------------------------------------------------------------- */
+
+const DEFAULT_SESSION_ONLY_HOURS = 12;
+
+/** The lifetime of a session that was not remembered, in seconds. */
+export const sessionOnlyTtlSeconds = (): number => {
+    const remembered = sessionTtlSeconds();
+    const fallback = Math.min(DEFAULT_SESSION_ONLY_HOURS * 3600, remembered);
+    const raw = (process.env.JWT_SESSION_EXPIRES_IN ?? "").trim().toLowerCase();
+    if (!raw) return fallback;
+
+    const match = /^(\d+)\s*([a-z]*)$/.exec(raw);
+    const perUnit = match ? UNIT_SECONDS[match[2]] : undefined;
+    if (!match || perUnit === undefined) return fallback;
+
+    const seconds = Number(match[1]) * perUnit;
+    if (!Number.isFinite(seconds) || seconds <= 0) return fallback;
+
+    /* Remembered or not, nothing outlives a remembered session: the ceiling is the same. */
+    return Math.min(seconds, remembered);
+};
+
+/** How long the token handed out for this sign-in lives, in seconds. */
+export const ttlFor = (remember: boolean): number =>
+    remember ? sessionTtlSeconds() : sessionOnlyTtlSeconds();
+
+/** ISO timestamp of when the token minted now stops working - the client stores and checks it. */
+export const expiresAtFor = (remember: boolean): string =>
+    new Date(Date.now() + ttlFor(remember) * 1000).toISOString();
+
+/**
+ * Session token returned by /auth/login and /auth/register.
+ *
+ * `remember` is the "Remember me" checkbox: true hands out JWT_EXPIRES_IN, false a session-only token
+ * (JWT_SESSION_EXPIRES_IN). The two really are different tokens - the checkbox used to change only
+ * which browser store held the session, so both lasted exactly as long.
+ */
+export const sign = (user: { id: string; email: string; role: string }, remember = false) =>
     jwt.sign(
         {sub: String(user.id), email: user.email, role: user.role},
         secret(),
-        {expiresIn: sessionTtlSeconds()}
+        {expiresIn: ttlFor(remember)}
     );
 
 export const verify = (token: string): TokenPayload =>

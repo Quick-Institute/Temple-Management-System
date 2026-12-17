@@ -1,8 +1,9 @@
 import {useState} from 'react'
-import {Link, useNavigate} from 'react-router-dom'
+import {Link, Navigate, useNavigate} from 'react-router-dom'
 import {useAuth} from '../../context/AuthContext'
 import {homeFor} from '../../data/demoUsers'
 import {ApiRequestError, authApi} from '../../services/authApi'
+import {authService} from '../../services/authService'
 import {useTranslation} from 'react-i18next'
 import {LotusMark} from '../../components/AuthIcons'
 import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
@@ -67,11 +68,12 @@ const FacebookIcon = () => (
 
 export const AuthLoginPage = () => {
     const {t} = useTranslation()
-    const {isSigningIn, signIn} = useAuth()
+    const {isSigningIn, signIn, user} = useAuth()
     const navigate = useNavigate()
     const [identifier, setIdentifier] = useState('')
     const [password, setPassword] = useState('')
-    const [rememberMe, setRememberMe] = useState(false)
+    /* Starts from the last answer, so "Remember me" really does remember something. */
+    const [rememberMe, setRememberMe] = useState(() => authService.rememberChoice())
     const [showPassword, setShowPassword] = useState(false)
     const [error, setError] = useState('')
     /* Set when the API says the address was never confirmed - the password was right, so the way
@@ -110,6 +112,12 @@ export const AuthLoginPage = () => {
             setResending(false)
         }
     }
+
+    /*
+     * A remembered session is already a signed-in person: opening the sign-in screen (a bookmark, the
+     * back button, a typed URL) goes to their own home instead of asking for the password again.
+     */
+    if (user) return <Navigate to={homeFor(user.role)} replace/>
 
     return (
         <AuthShell>
