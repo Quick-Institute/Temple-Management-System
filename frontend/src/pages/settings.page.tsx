@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {useTranslation} from 'react-i18next'
 import {
     BadgeCheck,
@@ -19,9 +19,9 @@ import {
     X,
     ZoomIn,
 } from 'lucide-react'
-import {useAuth} from '../context/AuthContext.tsx'
-import {usePermissions} from '../hooks/usePermissions.ts'
-import {prettyDate} from '../data/templeStatus.ts'
+import {useAuth} from '../context/AuthContext'
+import {usePermissions} from '../hooks/usePermissions'
+import {prettyDate} from '../data/templeStatus'
 import {
     AuditFootnote,
     FormActions,
@@ -31,11 +31,11 @@ import {
     PageHero,
     type RailStep,
     StepRail,
-} from '../components/temple/FormPageKit.tsx'
-import {adminRoutes} from '../routes/adminRoutes.ts'
-import {ApiRequestError} from '../services/authApi.ts'
-import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi.ts'
-import {UserAvatar} from '../components/UserAvatar.tsx'
+} from '../components/temple/FormPageKit'
+import {adminRoutes} from '../routes/adminRoutes'
+import {ApiRequestError} from '../services/authApi'
+import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi'
+import {UserAvatar} from '../components/UserAvatar'
 
 /*
  * Settings - the signed-in person's own account.

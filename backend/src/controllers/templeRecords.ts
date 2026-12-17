@@ -62,8 +62,18 @@ export const list = async (req: Request, res: Response) => {
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
 
+    /*
+     * A Super Administrator owns no temple - every temple belongs to the Temple Admins listed in
+     * temple_owners - so filtering by their own email would answer with an empty list. That empty
+     * answer is worse than it looks: the header switcher then has no temples to work on and the shell
+     * falls back to the demo records it ships, which is how a platform administrator ended up looking
+     * at a temple that exists only in the browser, with no households and no staff behind it.
+     * They administer the platform, so they get the whole register and may open any of it.
+     */
+    const platformWide = isSuperAdmin(req);
+
     await listResponse(res, {
-        ownerEmail: req.user.email,
+        ownerEmail: platformWide ? undefined : req.user.email,
         status: strParam(req.query.status),
         search: strParam(req.query.search),
         /*
@@ -98,14 +108,6 @@ export const one = async (req: Request, res: Response) => {
 
 const editable = ["Active", "Pending approval", "Changes requested"];
 const droppable = ["Pending approval", "Changes requested"];
-
-/*
- * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this one corner is not the system
- * administrator's to touch: only the Temple Admin named in temple_owners manages them and sets what
- * each one may do. A Super Administrator can read the list (it is part of the record they review) but
- * every write here answers 403, which is what the Settings and Temple Information screens rely on.
- */
-const CO_ADMIN_WRITE_ROLES = ["Temple Admin"];
 
 const callerEmail = (req: AuthedRequest): string => {
     const email = req.user?.email;
@@ -335,7 +337,14 @@ export const cancelDeletion = async (req: AuthedRequest, res: Response) => {
     res.json({success: true, message: "Deletion cancelled.", temple: updated});
 };
 
-/* ------------------------------ Co-Administrators ------------------------- */
+/* ------------------------------ Co-Administrators -------------------------
+ *
+ * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this corner is not the system
+ * administrator's to touch: every write below passes {templeAdminOnly: true} to loadForWrite, which
+ * means only the Temple Admin named in temple_owners may appoint, change or remove one. A Super
+ * Administrator can still read the list - it is part of the record they review - and gets a 403 on
+ * every write here, which is what the Settings and Temple Information screens rely on.
+ */
 
 const coAdminConflict = async (email: string, templeId: string) => {
     const existing = await TempleRecord.coAdminAssignment(email);

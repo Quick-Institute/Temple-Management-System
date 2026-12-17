@@ -1,43 +1,47 @@
 import {Navigate, Route, Routes, useParams, useSearchParams} from 'react-router-dom'
-import {ForgotPasswordPage} from '../pages/auth/auth.forgot-password.tsx'
-import {AuthLoginPage} from '../pages/auth/auth.login.tsx'
-import {RegisterPage} from '../pages/auth/auth.register.tsx'
-import {ResetPasswordPage} from '../pages/auth/auth.reset-password.tsx'
-import {SocialSignInRoute} from '../pages/auth/auth.social.tsx'
-import {CompleteProfilePage} from '../pages/auth/auth.complete-profile.tsx'
-import {VerifyEmailPage} from '../pages/auth/auth.verify-email.tsx'
-import {PrivacyPage} from '../pages/legal/legal.privacy.tsx'
-import {TermsPage} from '../pages/legal/legal.terms.tsx'
-import {AddTemplePage} from '../pages/temple/temple.add.tsx'
-import {TempleDetailsPage} from '../pages/temple/temple.details.tsx'
-import {TempleListPage} from '../pages/temple/temple.list.tsx'
-import {TempleModulePage} from '../pages/temple/temple.module.tsx'
-import {MyTemplePage} from '../pages/temple/temple.mine.tsx'
-import {SettingsPage} from '../pages/settings.page.tsx'
-import {adminRoutes} from './adminRoutes.ts'
-import {authRoutes} from './authRoutes.ts'
-import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards.tsx'
-import {RequireCompleteProfile} from './RequireCompleteProfile.tsx'
-import {usePermissions} from '../hooks/usePermissions.ts'
-import {useAuth} from '../context/AuthContext.tsx'
-import {useTemples} from '../data/templeStore.tsx'
-import {AppShell} from '../layouts/AppShell.tsx'
-import {PendingApprovalGate} from '../components/PendingApprovalGate.tsx'
-import {assignedTempleFor, canAccessTemple, canCreateTemple} from '../data/templeAccess.ts'
+import {ForgotPasswordPage} from '../pages/auth/auth.forgot-password'
+import {AuthLoginPage} from '../pages/auth/auth.login'
+import {RegisterPage} from '../pages/auth/auth.register'
+import {ResetPasswordPage} from '../pages/auth/auth.reset-password'
+import {SocialSignInRoute} from '../pages/auth/auth.social'
+import {CompleteProfilePage} from '../pages/auth/auth.complete-profile'
+import {VerifyEmailPage} from '../pages/auth/auth.verify-email'
+import {PrivacyPage} from '../pages/legal/legal.privacy'
+import {TermsPage} from '../pages/legal/legal.terms'
+import {AddTemplePage} from '../pages/temple/temple.add'
+import {TempleDetailsPage} from '../pages/temple/temple.details'
+import {TempleListPage} from '../pages/temple/temple.list'
+import {TempleModulePage} from '../pages/temple/temple.module'
+import {MyTemplePage} from '../pages/temple/temple.mine'
+import {SettingsPage} from '../pages/settings.page'
+import {adminRoutes} from './adminRoutes'
+import {authRoutes} from './authRoutes'
+import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
+import {RequireCompleteProfile} from './RequireCompleteProfile'
+import {usePermissions} from '../hooks/usePermissions'
+import {useAuth} from '../context/AuthContext'
+import {homeFor} from '../data/demoUsers'
+import {useTemples} from '../data/templeStore'
+import {AppShell} from '../layouts/AppShell'
+import {PendingApprovalGate} from '../components/PendingApprovalGate'
+import {assignedTempleFor, canAccessTemple, canCreateTemple} from '../data/templeAccess'
 /* Upstream: donation workflow and community suggestions. */
 import DonationPage from '../pages/DonationPage.tsx'
 import DonationSuccessPage from '../pages/DonationSuccessPage.tsx'
 import SuggestionsPage from '../pages/SuggestionsPage.tsx'
 import AdminSuggestionsPage from '../pages/admin/AdminSuggestionsPage.tsx'
 /* Upstream portal screens. They render inside PortalLayout, which mounts our own AppShell. */
-import {DashboardRoute, PlaceholderPage, PortalLayout} from './PortalLayout.tsx'
-import {portalRoutes} from './portalRoutes.ts'
-import {usePortalUser} from './portalContext.ts'
-import DanaSchedulePage from '../pages/family/DanaSchedulePage.tsx'
-import DanaBookingPage from '../pages/family/DanaBookingPage.tsx'
-import BookingConfirmationPage from '../pages/family/BookingConfirmationPage.tsx'
-import MyBookingsPage from '../pages/family/MyBookingsPage.tsx'
-import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage.tsx'
+import {DashboardRoute, PlaceholderPage, PortalLayout} from './PortalLayout'
+import {portalRoutes} from './portalRoutes'
+import {usePortalUser} from './portalContext'
+import DanaSchedulePage from '../pages/family/DanaSchedulePage'
+import DanaBookingPage from '../pages/family/DanaBookingPage'
+import BookingConfirmationPage from '../pages/family/BookingConfirmationPage'
+import MyBookingsPage from '../pages/family/MyBookingsPage'
+import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage'
+import ActivitiesPage from '../pages/communications/activities/ActivitiesPage'
+import AnnouncementsPage from '../pages/communications/announcements/AnnouncementsPage'
+import NotificationsPage from '../pages/communications/notifications/NotificationsPage'
 
 
 //User and  families pages
@@ -73,6 +77,17 @@ const FamilyAddRoute = () => {
 
 /* Roles that only ever see their own single temple, read-only. */
 const READ_ONLY_OWN_TEMPLE = ['family', 'committeeRepresentative', 'religiousRepresentative']
+
+/*
+ * The bare address - "localhost:5173", or the deployment's own URL - used to jump to the sign-in
+ * screen every time, even for somebody who had ticked "Remember me" and was still signed in. Opening
+ * a new tab and typing the URL therefore looked like the session had been forgotten. The root belongs
+ * to whoever is signed in: their own home screen. Everybody else gets the sign-in page.
+ */
+const RootRoute = () => {
+    const {user} = useAuth()
+    return <Navigate to={user ? homeFor(user.role) : authRoutes.login} replace/>
+}
 
 /**
  * /temple - the Temple Information home.
@@ -270,11 +285,21 @@ export const AppRoutes = () => (
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
             <Route path={adminRoutes.events}
-                   element={<RequirePermissionShell permission="manageTempleRecords"><TempleModulePage
-                       module="events"/></RequirePermissionShell>}/>
-            <Route path={adminRoutes.announcements}
-                   element={<RequirePermissionShell permission="manageAnnouncements"><TempleModulePage
-                       module="announcements"/></RequirePermissionShell>}/>
+                   element={<RequirePermissionShell
+                       permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
+            <Route
+                path={adminRoutes.announcements}
+                element={
+                    <RequirePermissionShell permission="manageAnnouncements">
+                        <AppShell>
+                            <AnnouncementsPage/>
+                        </AppShell>
+                    </RequirePermissionShell>
+                }
+            />
+            <Route path={adminRoutes.notifications}
+                   element={<RequirePermissionShell
+                       permission="manageAnnouncements"><NotificationsPage/></RequirePermissionShell>}/>
             <Route path={adminRoutes.families}
                    element={<RequirePermissionShell
                        permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
@@ -287,9 +312,14 @@ export const AppRoutes = () => (
             <Route path="/audit-logs"
                    element={<RequirePermissionShell
                        permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+            {/* Temple registrations: the sidebar and the Super Admin dashboard both link to
+            /temple-registration, so this route has to exist or those links land on nothing. */}
             <Route path={adminRoutes.registrations}
                    element={<RequirePermissionShell
                        permission="manageRegistrationStatus"><TempleRegistrationsPage/></RequirePermissionShell>}/>
+            <Route path="/temple-registration"
+                   element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
+                       module="families"/></RequirePermissionShell>}/>
 
 
             {/* Dayaka Families Management Routes */}
@@ -327,7 +357,7 @@ export const AppRoutes = () => (
             <Route path="/users" element={<RequirePermissionShell
                 permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-            <Route path="/" element={<Navigate to={authRoutes.login} replace/>}/>
+            <Route path="/" element={<RootRoute/>}/>
             <Route path="*" element={<Navigate to={adminRoutes.dashboard} replace/>}/>
         </Routes>
     </PendingApprovalGate>

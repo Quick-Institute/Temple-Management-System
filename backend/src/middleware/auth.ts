@@ -1,5 +1,5 @@
 import type {NextFunction, Request, Response} from "express";
-import {verify} from "../utils/tokens.js";
+import {sessionTtlLabel, verify} from "../utils/tokens.js";
 import {findById} from "../models/User.js";
 
 export type AuthedRequest = Request & {
@@ -41,7 +41,7 @@ export const auth = async (req: AuthedRequest, res: Response, next: NextFunction
         const name = (error as Error).name;
         const message =
             name === "TokenExpiredError"
-                ? "Session token expired. Send the Register request again to get a fresh one - tokens last 7 days."
+                ? `Session token expired. Sign in again to get a fresh one - sessions last ${sessionTtlLabel()}.`
                 : token.split(".").length !== 3
                     ? "The Authorization header must carry the JWT from the Register response (three dot-separated parts), not the email confirmation token."
                     : "Token rejected by this server. It must be signed with the JWT_SECRET currently set in backend/.env - register again after changing that value.";

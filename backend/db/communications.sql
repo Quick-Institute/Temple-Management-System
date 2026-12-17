@@ -87,11 +87,29 @@ CREATE TABLE IF NOT EXISTS public.communication_announcements (
     "scheduledAt" TIMESTAMPTZ,
     "publishedAt" TIMESTAMPTZ,
     "expiresAt" TIMESTAMPTZ,
+    "dispatchCompletedAt" TIMESTAMPTZ,
+    "cancellationReason" TEXT,
+    "cancelledByUserId" TEXT,
+    "cancelledAt" TIMESTAMPTZ,
+    "cancellationDispatchCompletedAt" TIMESTAMPTZ,
     "createdByUserId" TEXT NOT NULL,
     "updatedByUserId" TEXT,
     "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Safe upgrade for installations that created the table before dispatch recovery was added.
+ALTER TABLE public.communication_announcements
+    ADD COLUMN IF NOT EXISTS "dispatchCompletedAt" TIMESTAMPTZ;
+ALTER TABLE public.communication_announcements
+    ADD COLUMN IF NOT EXISTS "cancellationReason" TEXT,
+    ADD COLUMN IF NOT EXISTS "cancelledByUserId" TEXT,
+    ADD COLUMN IF NOT EXISTS "cancelledAt" TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS "cancellationDispatchCompletedAt" TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_announcements_pending_dispatch
+    ON public.communication_announcements ("publishedAt")
+    WHERE "status" = 'published' AND "dispatchCompletedAt" IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_announcements_temple
     ON public.communication_announcements ("templeId");
@@ -173,6 +191,39 @@ CREATE INDEX IF NOT EXISTS idx_notifications_recipient
 
 CREATE INDEX IF NOT EXISTS idx_notifications_status
     ON public.communication_notifications ("status", "scheduledAt");
+
+-- Refuse the index upgrade if old rows already contain duplicates; preserve data for manual review.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM public.communication_notifications
+        WHERE "relatedEntityType" IN ('announcement', 'event', 'event_cancelled')
+          AND "relatedEntityId" IS NOT NULL
+          AND "recipientUserId" IS NOT NULL
+        GROUP BY "templeId", "recipientUserId", "channel", "relatedEntityType", "relatedEntityId"
+        HAVING COUNT(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Duplicate communication notifications exist; review those records before applying idx_announcement_notification_once.';
+    END IF;
+END $$;
+
+-- Avoid duplicate in-app/email notices when an announcement is re-saved or a publish request retries.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_announcement_notification_once
+    ON public.communication_notifications (
+        "templeId", "recipientUserId", "channel", "relatedEntityType", "relatedEntityId"
+    )
+    WHERE "relatedEntityType" IN ('announcement', 'event', 'event_cancelled')
+      AND "relatedEntityId" IS NOT NULL
+      AND "recipientUserId" IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_announcement_cancellation_notification_once
+    ON public.communication_notifications (
+        "templeId", "recipientUserId", "channel", "relatedEntityType", "relatedEntityId"
+    )
+    WHERE "relatedEntityType" = 'announcement_cancelled'
+      AND "relatedEntityId" IS NOT NULL
+      AND "recipientUserId" IS NOT NULL;
 
 -- 7. NOTIFICATION DELIVERY ATTEMPTS
 CREATE TABLE IF NOT EXISTS public.notification_deliveries (

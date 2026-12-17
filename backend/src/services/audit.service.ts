@@ -31,7 +31,7 @@ export async function resolveAuditActor(
                     designation: string | null;
                 }>(
                     `SELECT first_name, last_name, role, designation
-                     FROM users
+                     FROM public.users
                      WHERE id = $1
                      LIMIT 1`,
                     [payload.sub]
@@ -61,10 +61,10 @@ export interface AuditLogInput {
     templeId?: string | null;
     adminName: string;
     adminRole: string;
-    targetType: "User" | "Family" | "Transfer" | "Role";
+    targetType: "User" | "Family" | "Transfer" | "Role" | "Announcement" | "Event" | "Notification";
     targetName: string;
     targetId: string;
-    action: "Created" | "Updated" | "Deleted" | "Deactivated" | "Reactivated" | "Transferred" | "RoleChanged";
+    action: "Created" | "Updated" | "Deleted" | "Deactivated" | "Reactivated" | "Transferred" | "RoleChanged" | "Published" | "Scheduled" | "Cancelled" | "Archived" | "AttachmentAdded" | "AttachmentRemoved";
     reason?: string;
     statusBadge?: string;
 }

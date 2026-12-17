@@ -6,6 +6,7 @@ import {
     listNotifications,
     getNotification,
     markNotificationAsRead,
+    listNotificationManagement,
 } from "../controllers/notification.controller.js";
 
 const router = Router();
@@ -34,6 +35,13 @@ router.get(
     "/temples/:templeId/notifications",
     auth,
     listNotifications
+);
+
+// Temple-scoped delivery dashboard (manager permission required in controller).
+router.get(
+    "/temples/:templeId/notifications/management",
+    auth,
+    listNotificationManagement
 );
 
 // Get a single notification
