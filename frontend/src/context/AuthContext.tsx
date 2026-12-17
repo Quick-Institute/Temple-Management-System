@@ -1,4 +1,4 @@
-import {createContext, type ReactNode, useContext, useMemo, useState} from 'react'
+import {createContext, type ReactNode, useContext, useEffect, useMemo, useState} from 'react'
 import {authService, type LoginCredentials} from '../services/authService'
 import type {ApiUser} from '../services/authApi'
 import {clearDraft} from '../data/profileCompletion'
@@ -25,6 +25,24 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
     const [user, setUser] = useState<DemoUser | null>(() => authService.current())
     const [token, setToken] = useState<string | null>(() => authService.token())
     const [pendingApproval, setPendingApproval] = useState(() => authService.pendingApproval())
+
+    /*
+     * One check per page load: the stored session is confirmed against the API. A token that has
+     * expired, or an account suspended since last time, is cleared here rather than letting the
+     * person walk around a dashboard whose every request is refused. Offline keeps the session.
+     */
+    useEffect(() => {
+        let cancelled = false
+        void authService.restore().then((restored) => {
+            if (cancelled) return
+            setUser(restored)
+            setToken(authService.token())
+            setPendingApproval(authService.pendingApproval())
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [])
 
     const value = useMemo<AuthContextValue>(() => ({
         isSigningIn,

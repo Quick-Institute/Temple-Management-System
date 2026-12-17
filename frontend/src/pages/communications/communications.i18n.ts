@@ -34,23 +34,23 @@ export const setCommunicationsLanguage = (language: CommunicationsLanguage): voi
 
 /** Approved Sinhala Buddhist religious and cultural terms (review list per §10.2.10). */
 export const religiousTerms: Record<string, { sinhala: string; explanation: string }> = {
-    pirith: { sinhala: 'පිරිත්', explanation: 'Pirith — protective chanting of Buddhist scriptures' },
-    dana: { sinhala: 'දානය', explanation: 'Dana — the act of giving; an almsgiving offering' },
-    almsGiving: { sinhala: 'සංඝදානය', explanation: 'Sangha Dana — alms offered to the monks' },
-    bodhiPooja: { sinhala: 'බෝධි පූජාව', explanation: 'Bodhi Pooja — devotional offering at the Bodhi tree' },
-    bana: { sinhala: 'බණ', explanation: 'Bana — a sermon preached by the monks' },
-    sil: { sinhala: 'සිල්', explanation: 'Sil — observing the eight precepts on full-moon days' },
-    poya: { sinhala: 'පොහොය', explanation: 'Poya — the full-moon observance day' },
-    katina: { sinhala: 'කතින', explanation: 'Katina — the robe-offering ceremony after the rains retreat' },
-    vesak: { sinhala: 'වෙසක්', explanation: 'Vesak — the full-moon commemorating the birth, enlightenment and passing away of the Buddha' },
-    poson: { sinhala: 'පොසොන්', explanation: 'Poson — the full-moon commemorating the arrival of Buddhism in Sri Lanka' },
-    wewPirith: { sinhala: 'වැව් පිරිත්', explanation: 'Wew Pirith — Pirith chanting held at the temple pond' },
+    pirith: { sinhala: 'පිරිත්', explanation: 'Pirith - protective chanting of Buddhist scriptures' },
+    dana: { sinhala: 'දානය', explanation: 'Dana - the act of giving; an almsgiving offering' },
+    almsGiving: { sinhala: 'සංඝදානය', explanation: 'Sangha Dana - alms offered to the monks' },
+    bodhiPooja: { sinhala: 'බෝධි පූජාව', explanation: 'Bodhi Pooja - devotional offering at the Bodhi tree' },
+    bana: { sinhala: 'බණ', explanation: 'Bana - a sermon preached by the monks' },
+    sil: { sinhala: 'සිල්', explanation: 'Sil - observing the eight precepts on full-moon days' },
+    poya: { sinhala: 'පොහොය', explanation: 'Poya - the full-moon observance day' },
+    katina: { sinhala: 'කතින', explanation: 'Katina - the robe-offering ceremony after the rains retreat' },
+    vesak: { sinhala: 'වෙසක්', explanation: 'Vesak - the full-moon commemorating the birth, enlightenment and passing away of the Buddha' },
+    poson: { sinhala: 'පොසොන්', explanation: 'Poson - the full-moon commemorating the arrival of Buddhism in Sri Lanka' },
+    wewPirith: { sinhala: 'වැව් පිරිත්', explanation: 'Wew Pirith - Pirith chanting held at the temple pond' },
 }
 
 const strings = {
     en: {
         'activities.title': 'Temple Activities & Events',
-        'activities.subtitle': 'Religious programmes, Dana arrangements and community gatherings — open to every family.',
+        'activities.subtitle': 'Religious programmes, Dana arrangements and community gatherings - open to every family.',
         'activities.upcoming': 'Upcoming',
         'activities.past': 'Past',
         'activities.viewDetails': 'View details',
@@ -70,7 +70,7 @@ const strings = {
     },
     si: {
         'activities.title': 'පන්සලේ ක්‍රියාකාරකම් සහ උත්සව',
-        'activities.subtitle': 'ආගමික වැඩසටහන්, දාන මෙහෙවර් සහ ප්‍රජා රැස්වීම් — සෑම පවුලකටම විවෘත.',
+        'activities.subtitle': 'ආගමික වැඩසටහන්, දාන මෙහෙවර් සහ ප්‍රජා රැස්වීම් - සෑම පවුලකටම විවෘත.',
         'activities.upcoming': 'ඉදිරි',
         'activities.past': 'පසුගිය',
         'activities.viewDetails': 'විස්තර බලන්න',
