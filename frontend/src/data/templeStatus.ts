@@ -12,6 +12,10 @@ export type TempleStatus =
     | 'Active'
     /** The Super Administrator sent it back for correction; editable, not live. */
     | 'Changes requested'
+    /** The Super Administrator refused the registration (FR-06). Closed; may be submitted again. */
+    | 'Rejected'
+    /** A live temple whose platform access has been withdrawn (FR-06). Reversible. */
+    | 'Suspended'
     /** Active, but a deletion request is waiting for system administrator approval. */
     | 'Deletion requested'
     /**
@@ -19,6 +23,26 @@ export type TempleStatus =
      * record is erased when `deleteAfter` arrives - three days later.
      */
     | 'Deletion scheduled'
+
+/**
+ * What the API says this caller may do with one record (§14.3 / §14.4), computed on the server.
+ *
+ * The screens read this instead of guessing from the role, so a button can never be offered for an
+ * operation the API would refuse - and a Co-Administrator's grant decides what appears.
+ */
+export type TempleAccess = {
+    relationship: 'super-admin' | 'temple-admin' | 'co-admin' | 'committee-member' | 'family-user' | 'none'
+    isSuperAdmin: boolean
+    isOwner: boolean
+    isCoAdmin: boolean
+    permissions: CoAdminPermissions
+    canView: boolean
+    canEdit: boolean
+    canManageCoAdmins: boolean
+    canManageStatus: boolean
+    canConfirmDeletion: boolean
+    reason: string | null
+}
 
 export type CapacityField = {
     id: string
@@ -118,6 +142,11 @@ export type TempleRecord = {
      * or an assistant who administers the Dana and the register alongside the chief incumbent.
      */
     ownerEmails?: string[]
+    /**
+     * The server's answer to "what may this caller do with this record". Present on a record that
+     * came from `GET /api/temple-records/:id`; absent on the demo/seed records the app ships.
+     */
+    access?: TempleAccess
 }
 
 /** Short label for a designation badge; unknown designations show as typed. */
@@ -128,13 +157,19 @@ const CO_ADMIN_SHORT: Record<string, string> = {
     'Designated Technical Administrator': 'Technical Administrator',
 }
 
-/** An approved or pre-approval record can be edited; a deletion request is frozen. */
+/**
+ * A record's own information can be maintained while it is live or still in the workflow. A suspended
+ * temple is frozen (the platform withdrew its access), as is one that is being deleted.
+ */
 export const isEditable = (status: TempleStatus) =>
     status === 'Active' || status === 'Pending approval' || status === 'Changes requested'
 
-/** Only a request that has not been approved may be dropped outright. */
+/**
+ * Only a request that has not been approved may be dropped outright. A rejected request can be
+ * cleared away as well - it is closed, and the temple may submit a fresh registration.
+ */
 export const canDrop = (status: TempleStatus) =>
-    status === 'Pending approval' || status === 'Changes requested'
+    status === 'Pending approval' || status === 'Changes requested' || status === 'Rejected'
 
 /** Whole days left before the record is erased; 0 on the day itself, null when nothing is scheduled. */
 export const daysUntilErase = (deleteAfter: string | null): number | null => {
@@ -155,7 +190,15 @@ export const daysUntilErase = (deleteAfter: string | null): number | null => {
  * colour map below without a key (the crash was `Cannot read properties of undefined (reading 'ring')`).
  * Everything is funnelled through here, so a new or unexpected value can never do that again.
  */
-const KNOWN: TempleStatus[] = ['Active', 'Pending approval', 'Changes requested', 'Deletion requested', 'Deletion scheduled']
+const KNOWN: TempleStatus[] = [
+    'Active',
+    'Pending approval',
+    'Changes requested',
+    'Rejected',
+    'Suspended',
+    'Deletion requested',
+    'Deletion scheduled',
+]
 
 export const normaliseTempleStatus = (value: unknown): TempleStatus => {
     const raw = typeof value === 'string' ? value.trim() : ''
@@ -168,6 +211,8 @@ export const statusTone: Record<TempleStatus, string> = {
     Active: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     'Pending approval': 'border-accent-blue/30 bg-accent-blue-50 text-status-blue',
     'Changes requested': 'border-accent-purple/30 bg-accent-purple-50 text-accent-purple',
+    Rejected: 'border-status-rose/30 bg-rose-50 text-rose-700',
+    Suspended: 'border-status-amber/30 bg-accent-gold-50 text-status-amber',
     'Deletion requested': 'border-status-rose/30 bg-lotus-50 text-status-rose',
     'Deletion scheduled': 'border-status-rose/40 bg-lotus-50 text-rose-700',
 }

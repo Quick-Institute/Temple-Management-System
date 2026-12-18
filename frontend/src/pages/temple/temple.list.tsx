@@ -54,6 +54,8 @@ const FILTERS: { key: Filter; labelKey: string }[] = [
     {key: 'Active', labelKey: 'list.filterActive'},
     {key: 'Pending approval', labelKey: 'list.filterPending'},
     {key: 'Changes requested', labelKey: 'list.filterChanges'},
+    {key: 'Rejected', labelKey: 'list.filterRejected'},
+    {key: 'Suspended', labelKey: 'list.filterSuspended'},
     {key: 'Deletion requested', labelKey: 'list.filterDeletion'},
     {key: 'Deletion scheduled', labelKey: 'list.filterScheduled'},
 ]
@@ -77,6 +79,8 @@ const NO_COUNTS: TempleCounts = {
     'Active': 0,
     'Pending approval': 0,
     'Changes requested': 0,
+    'Rejected': 0,
+    'Suspended': 0,
     'Deletion requested': 0,
     'Deletion scheduled': 0,
 }
@@ -105,6 +109,18 @@ const ROW_TONE: Record<TempleStatus, { ribbon: string; tile: string; ring: strin
         tile: 'bg-accent-purple-50 text-accent-purple ring-1 ring-accent-purple/20',
         ring: 'group-hover:border-purple-300',
         glow: 'lift-violet',
+    },
+    'Rejected': {
+        ribbon: 'from-rose-400 via-rose-500 to-red-600',
+        tile: 'bg-rose-50 text-rose-700 ring-1 ring-rose-500/20',
+        ring: 'group-hover:border-rose-400',
+        glow: 'lift-rose',
+    },
+    'Suspended': {
+        ribbon: 'from-amber-300 via-amber-400 to-orange-500',
+        tile: 'bg-accent-gold-50 text-status-amber ring-1 ring-status-amber/20',
+        ring: 'group-hover:border-amber-300',
+        glow: 'lift-blue',
     },
     'Deletion requested': {
         ribbon: 'from-rose-300 via-rose-400 to-pink-500',
@@ -161,19 +177,19 @@ const Stat = ({icon: Icon, label, value, tone}: {
  * a register reads top to bottom, which is what this page is for.
  */
 const TempleRegisterRow = ({
-                        record,
-                        canManage,
-                        canReview,
-                        busy,
-                        confirmDrop,
-                        onDropRequest,
-                        onDropCancel,
-                        onDropConfirm,
-                        onRequestDeletion,
-                        onCancelDeletion,
-                        onApprove,
-                        onRestore,
-                    }: {
+                               record,
+                               canManage,
+                               canReview,
+                               busy,
+                               confirmDrop,
+                               onDropRequest,
+                               onDropCancel,
+                               onDropConfirm,
+                               onRequestDeletion,
+                               onCancelDeletion,
+                               onApprove,
+                               onRestore,
+                           }: {
     record: TempleRow
     canManage: boolean
     /** Quick Solutions (PVT) Ltd. may approve or send back a request straight from the list. */
@@ -190,6 +206,13 @@ const TempleRegisterRow = ({
     /** The company may restore a temple whose deletion was confirmed, inside the three-day window. */
     onRestore: (id: string) => void
 }) => {
+    /*
+     * The server answers "may this caller edit / review this temple" per row (§14.3, §14.4). The
+     * page-level role answer is only the fallback for a record that came without one.
+     */
+    const mayManageRow = record.access ? record.access.canEdit : canManage
+    const mayReviewRow = record.access ? record.access.canManageStatus : canReview
+
     const {t, i18n} = useTranslation()
     /* The API sums the capacity rows for us, so the row does not need the rows themselves. */
     const seats = record.seats
@@ -238,18 +261,20 @@ const TempleRegisterRow = ({
                 </div>
 
                 {/* ------------------------------------------------------------------ the facts */}
-                <dl className="grid shrink-0 grid-cols-3 gap-2 border-t border-line-soft pt-3 lg:w-[27rem] lg:border-0 lg:pt-0">
+                <dl className="grid shrink-0 grid-cols-3 gap-2 border-t border-line-soft pt-3 lg:w-108 lg:border-0 lg:pt-0">
                     <div className="min-w-0">
                         <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase">
                             <IdCard size={12}/> {t('list.registrationId')}
                         </dt>
                         <dd className="mt-1">
                             {record.registrationId ? (
-                                <span className="mono inline-block rounded-md bg-cream px-1.5 py-0.5 text-[0.92rem] font-semibold text-ink ring-1 ring-line">
+                                <span
+                                    className="mono inline-block rounded-md bg-cream px-1.5 py-0.5 text-[0.92rem] font-semibold text-ink ring-1 ring-line">
                                     {record.registrationId}
                                 </span>
                             ) : (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-accent-blue-50 px-1.5 py-0.5 text-[0.8rem] font-semibold text-status-blue">
+                                <span
+                                    className="inline-flex items-center gap-1 rounded-md bg-accent-blue-50 px-1.5 py-0.5 text-[0.8rem] font-semibold text-status-blue">
                                     <ShieldCheck size={11}/> {t('details.regGiven')}
                                 </span>
                             )}
@@ -272,7 +297,8 @@ const TempleRegisterRow = ({
                 </dl>
 
                 {/* ---------------------------------------------------------------- the actions */}
-                <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3 lg:w-[21rem] lg:justify-end lg:border-0 lg:pt-0">
+                <div
+                    className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3 lg:w-84 lg:justify-end lg:border-0 lg:pt-0">
                     <Link to={details}
                           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-sage-800 px-3 text-[0.93rem] font-semibold text-white transition hover:bg-sage-700">
                         <Eye size={15}/> {t('list.view')}
@@ -290,7 +316,7 @@ const TempleRegisterRow = ({
                     )}
 
                     {/* Inside the window the company and the temple's own administrators can both undo. */}
-                    {(canReview || canManage) && record.status === 'Deletion scheduled' && (
+                    {(mayReviewRow || mayManageRow) && record.status === 'Deletion scheduled' && (
                         <button type="button" disabled={busy}
                                 title={t('deletion.restoreHint')}
                                 className={actionClass}
@@ -299,7 +325,7 @@ const TempleRegisterRow = ({
                         </button>
                     )}
 
-                    {isEditable(record.status) && canManage && (
+                    {isEditable(record.status) && mayManageRow && (
                         <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${record.id}`}
                               title={t('details.editTemple')}
                               className={actionClass}>
@@ -638,7 +664,8 @@ export const TempleListPage = () => {
                 <div
                     className="rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-[0_2px_10px_-8px_rgba(8,47,73,.4)]">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="order-2 flex flex-1 flex-wrap gap-1.5 lg:order-1" role="tablist" aria-label={t('common.status')}>
+                        <div className="order-2 flex flex-1 flex-wrap gap-1.5 lg:order-1" role="tablist"
+                             aria-label={t('common.status')}>
                             {FILTERS.map((item) => {
                                 const count = counts[item.key as keyof typeof counts]
                                 const active = filter === item.key
@@ -698,7 +725,7 @@ export const TempleListPage = () => {
                 {/* Column labels: the three facts every row carries, named once at the top. */}
                 {rows.length > 0 && (
                     <div aria-hidden="true"
-                         className="hidden items-center gap-5 px-6 pb-0.5 text-[0.72rem] font-bold tracking-[0.1em] text-muted uppercase lg:flex">
+                         className="hidden items-center gap-5 px-6 pb-0.5 text-[0.72rem] font-bold tracking-widest text-muted uppercase lg:flex">
                         <span className="min-w-0 flex-1">{t('list.colTemple')}</span>
                         <span className="grid w-80 shrink-0 grid-cols-[1.25fr_0.6fr_1fr] gap-2">
                             <span>{t('list.registrationId')}</span>

@@ -89,28 +89,28 @@ export interface DuplicateCheckResult {
 }
 
 export interface ApiIncomingTransferRecord {
-  id: string;
-  familyId?: string;
-  name: string;
-  firstName: string;
-  lastName: string;
-  nic: string;
-  email: string;
-  phone: string;
-  originTempleName: string;
-  originTempleCode: string;
-  dispatchedBy: string;
-  dispatchedDate: string;
-  certificateNumber: string;
-  transferReason: string;
-  clergyRemarks?: string;
-  newAddress: string;
-  newVillage: string;
-  district: string;
-  postalCode: string;
-  ward: string;
-  danaSeniority: string;
-  members: Array<{ id?: string; name: string; role: string; age: number; gender: 'Male' | 'Female' }>;
+    id: string;
+    familyId?: string;
+    name: string;
+    firstName: string;
+    lastName: string;
+    nic: string;
+    email: string;
+    phone: string;
+    originTempleName: string;
+    originTempleCode: string;
+    dispatchedBy: string;
+    dispatchedDate: string;
+    certificateNumber: string;
+    transferReason: string;
+    clergyRemarks?: string;
+    newAddress: string;
+    newVillage: string;
+    district: string;
+    postalCode: string;
+    ward: string;
+    danaSeniority: string;
+    members: Array<{ id?: string; name: string; role: string; age: number; gender: 'Male' | 'Female' }>;
 }
 
 // Generic Fetch Wrapper
@@ -132,8 +132,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
     if (!response.ok) {
         const errorMsg = (data?.message as string) || `Request failed with status ${response.status}`;
-        const error = new Error(errorMsg);
-        throw error;
+        throw new Error(errorMsg);
     }
 
     return data as T;
@@ -359,6 +358,27 @@ export interface ApiTempleDetail extends ApiTempleSummary {
     committee?: Array<{ role: string; name: string; phone?: string | null }>;
 }
 
+/** One row of `GET /api/temple-directory` - public fields of an approved temple. */
+interface TempleDirectoryListRow {
+    id: string;
+    registrationId: string | null;
+    name: string;
+    type: string | null;
+    village: string | null;
+    district: string | null;
+    province: string | null;
+    phone: string | null;
+    website: string | null;
+    description: string | null;
+}
+
+interface TempleDirectoryListResponse {
+    success: boolean;
+    count: number;
+    total: number;
+    temples: TempleDirectoryListRow[];
+}
+
 interface TempleRecordsListResponse {
     success: boolean;
     count: number;
@@ -370,26 +390,42 @@ interface TempleRecordsListResponse {
 }
 
 export const templesApi = {
-    /** Fetches all Active registered temples from /api/temple-records (handling backend pagination). */
+    /**
+     * Every approved temple, for the pickers that need to name one (a transfer destination, a filter,
+     * a dropdown).
+     *
+     * Reads the PUBLIC directory (`GET /api/temple-directory`) rather than the register: the register
+     * is scoped to the caller's own temple now, so a Temple Admin asking it for "all temples" would
+     * get exactly one - their own. The directory returns approved temples and public fields only,
+     * which is all these lists ever needed (proposal §14.4 rule 9).
+     */
     getActiveList: async (): Promise<ApiTempleSummary[]> => {
-        const firstPage = await request<TempleRecordsListResponse>('/temple-records?status=Active&limit=50&page=1');
-        const allTemples = [...(firstPage.temples || [])];
-        const totalPages = Math.max(firstPage.pages || 1, 1);
+        const firstPage = await request<TempleDirectoryListResponse>('/temple-directory?limit=100&page=1');
+        const rows = [...(firstPage.temples || [])];
+        const total = firstPage.total ?? rows.length;
 
-        if (totalPages > 1) {
-            const restPromises: Promise<TempleRecordsListResponse>[] = [];
-            for (let page = 2; page <= totalPages; page++) {
-                restPromises.push(request<TempleRecordsListResponse>(`/temple-records?status=Active&limit=50&page=${page}`));
-            }
-            const restPages = await Promise.all(restPromises);
-            for (const res of restPages) {
-                if (res.temples?.length) {
-                    allTemples.push(...res.temples);
-                }
+        if (rows.length < total) {
+            const pages = Math.ceil(total / 100);
+            const rest = await Promise.all(
+                Array.from({length: Math.max(pages - 1, 0)}, (_, index) =>
+                    request<TempleDirectoryListResponse>(`/temple-directory?limit=100&page=${index + 2}`)
+                )
+            );
+            for (const page of rest) {
+                if (page.temples?.length) rows.push(...page.temples);
             }
         }
 
-        return allTemples;
+        /* The directory has no status column: every row in it is approved by definition. */
+        return rows.map((row) => ({
+            id: row.id,
+            registrationId: row.registrationId,
+            name: row.name,
+            type: row.type,
+            status: 'Active',
+            village: row.village,
+            district: row.district,
+        }));
     },
 
     /** Fetches a single temple record with chiefIncumbent and committee details. */

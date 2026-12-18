@@ -43,8 +43,8 @@ import {
     canCreateTemple,
     canDeleteTempleRecord,
     canEditTempleRecord,
+    canManageTempleStatus,
     canRestoreTempleRecord,
-    canReviewTemples,
 } from '../../data/templeAccess.ts'
 import {PageHero} from '../../components/temple/FormPageKit.tsx'
 import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess.tsx'
@@ -137,7 +137,7 @@ export const TempleDetailsPage = () => {
             .get(id)
             .then((result) => {
                 if (!live) return
-                setTemple(toTempleRecord(result.temple))
+                setTemple(toTempleRecord(result.temple, result.access))
                 setLoadError(null)
                 setLoadedId(id)
             })
@@ -226,8 +226,11 @@ export const TempleDetailsPage = () => {
     const mayDelete = canDeleteTempleRecord(user, temple)
     const mayAppoint = canAppointCoAdminFor(user, temple)
     const mayCreate = canCreateTemple(role)
-    /* Register and approve temples: Full access for Quick Solutions (PVT) Ltd., nobody else. */
-    const mayReview = canReviewTemples(role)
+    /*
+     * Register and approve temples: Full access for Quick Solutions (PVT) Ltd., nobody else (§14.3).
+     * The server's own answer wins when the record came from the API, so the panel matches the API.
+     */
+    const mayReview = canManageTempleStatus(user, temple)
     /* Inside the three-day window the temple's own administrators can take the decision back. */
     const mayRestore = canRestoreTempleRecord(user, temple)
     const daysLeft = daysUntilErase(temple.deleteAfter)
@@ -323,7 +326,10 @@ export const TempleDetailsPage = () => {
                         reviewNote={temple.reviewNote}
                         busy={busy !== null}
                         onApprove={() => run('approve', () => templeApi.approve(templeId))}
-                        onRequestChanges={(note) => void run('changes', () => templeApi.requestChanges(templeId, note))}/>
+                        onRequestChanges={(note) => void run('changes', () => templeApi.requestChanges(templeId, note))}
+                        onReject={(note) => void run('reject', () => templeApi.reject(templeId, note))}
+                        onSuspend={(note) => void run('suspend', () => templeApi.suspend(templeId, note))}
+                        onReinstate={() => run('reinstate', () => templeApi.reinstate(templeId))}/>
                 )}
 
                 {!mayReview && temple.status === 'Pending approval' && (

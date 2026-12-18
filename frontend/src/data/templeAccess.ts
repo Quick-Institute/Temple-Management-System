@@ -67,12 +67,29 @@ export const canAccessTemple = (
     record: TempleRecord | undefined,
 ): boolean => {
     if (!user || !record) return false
+    /* The API resolved this from the ownership and appointment rows - trust it over the guesswork. */
+    if (record.access) return record.access.canView
     return assignedTemplesFor(user, [record]).some((item) => item.id === record.id)
 }
 
-/** Creating a new temple is reserved for Super Admin / Temple Admin. */
-export const canCreateTemple = (role: RoleKey): boolean =>
-    role === 'superAdmin' || role === 'templeAdmin'
+/**
+ * Creating a temple is the Temple Admin's own act (§10.2.1: the Temple Admin submits the temple
+ * information through the approved workflow). The Super Administrator reviews and approves it - and
+ * the API refuses a create from anybody else, so the form is hidden from them as well.
+ */
+export const canCreateTemple = (role: RoleKey): boolean => role === 'templeAdmin'
+
+/**
+ * Approving, rejecting, suspending or sending back: the platform decision (FR-06, §14.3).
+ * The API is the authority; this mirrors it for the buttons.
+ */
+export const canManageTempleStatus = (
+    user: DemoUser | null | undefined,
+    record: TempleRecord | undefined,
+): boolean => {
+    if (record?.access) return record.access.canManageStatus
+    return Boolean(user) && (user as DemoUser).role === 'superAdmin'
+}
 
 /** May this account change temple information for this record? */
 export const canManageTempleRecord = (
@@ -80,6 +97,12 @@ export const canManageTempleRecord = (
     record: TempleRecord | undefined,
 ): boolean => {
     if (!user || !record) return false
+    /*
+     * A Co-Administrator's edit right is a grant from their Temple Admin, not a property of the role,
+     * so the server's answer is the only one that can be right. Without it (the demo records the app
+     * ships) the matrix decides.
+     */
+    if (record.access) return record.access.canEdit
     const role = user.role as RoleKey
     if (!canEdit(role, 'manageTempleInformation')) return false
     return canAccessTemple(user, record)
@@ -110,6 +133,8 @@ export const canAppointCoAdminFor = (
     record: TempleRecord | undefined,
 ): boolean => {
     if (!user || !record) return false
+    /* §14.4 rule 4: the Temple Admin alone. The server answers this one too. */
+    if (record.access) return record.access.canManageCoAdmins && isEditable(record.status)
     const role = user.role as RoleKey
     return canManageTempleRecord(user, record) && isAllowed(role, 'appointCoAdmin') && isEditable(record.status)
 }

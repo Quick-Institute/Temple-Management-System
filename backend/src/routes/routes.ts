@@ -96,19 +96,32 @@ r.post("/temple-admin-requests/:id/reject", writeLimit, auth, approvalsControlle
 r.post("/temple-admin-requests/:id/reopen", writeLimit, auth, approvalsController.reopen);
 
 /* ------------------------ temple information pages ----------------------- */
-/* The pages under src/pages/temple/ read these: list, my temples, one full record. */
-r.get("/temple-records", readLimit, templeRecordsController.list);
+/*
+ * The pages under src/pages/temple/ read these: list, my temples, one full record.
+ *
+ * Every one of them needs a Bearer token and is scoped to the caller's own temple in the controller
+ * (proposal §14.4 rules 1-3). Private registration data used to be readable by anybody who knew the
+ * URL; the public half now lives on /temple-directory below, with its own projection.
+ */
+r.get("/temple-records", readLimit, auth, templeRecordsController.list);
 r.get("/temple-records/mine", readLimit, auth, templeRecordsController.mine);
-r.get("/temple-records/:id", readLimit, templeRecordsController.one);
+/* Public: approved temples, public fields only. Declared before /:id so "directory" is not an id. */
+r.get("/temple-directory", readLimit, templeRecordsController.directory);
+r.get("/temple-records/:id", readLimit, auth, templeRecordsController.one);
 
 /* Writes. Every one needs a Bearer token; the controller checks who may touch which temple. */
 r.post("/temple-records", writeLimit, auth, templeRecordsController.create);
 r.patch("/temple-records/:id", writeLimit, auth, templeRecordsController.update);
 r.delete("/temple-records/:id", writeLimit, auth, templeRecordsController.remove);
 
-/* Lifecycle: the system administrator approves or sends back; the temple asks for deletion. */
+/* Lifecycle: the system administrator approves, rejects, suspends or sends back (FR-06). */
 r.post("/temple-records/:id/approve", writeLimit, auth, templeRecordsController.approve);
+r.post("/temple-records/:id/reject", writeLimit, auth, templeRecordsController.reject);
 r.post("/temple-records/:id/request-changes", writeLimit, auth, templeRecordsController.requestChanges);
+r.post("/temple-records/:id/suspend", writeLimit, auth, templeRecordsController.suspend);
+r.post("/temple-records/:id/reinstate", writeLimit, auth, templeRecordsController.reinstate);
+
+/* Deletion lifecycle - provisional until the policy is approved; TEMPLE_DELETION_FLOW=disabled stops it. */
 r.post("/temple-records/:id/request-deletion", writeLimit, auth, templeRecordsController.requestDeletion);
 r.post("/temple-records/:id/cancel-deletion", writeLimit, auth, templeRecordsController.cancelDeletion);
 r.post("/temple-records/:id/confirm-deletion", writeLimit, auth, templeRecordsController.confirmDeletion);
