@@ -381,7 +381,7 @@ export const AddTemplePage = () => {
             .get(editId)
             .then((result) => {
                 if (!live) return
-                const loaded = toTempleRecord(result.temple)
+                const loaded = toTempleRecord(result.temple, result.access)
                 setRecord(loaded)
                 setForm(fromRecord(loaded))
                 setLoadError(null)

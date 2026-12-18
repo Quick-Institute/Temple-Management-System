@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {BadgeCheck, CircleAlert, IdCard, PencilLine, Send, ShieldCheck, X} from 'lucide-react'
+import {BadgeCheck, Ban, CircleAlert, IdCard, PencilLine, RotateCcw, Send, ShieldCheck, X} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
 import {isAwaitingReview} from '../../data/templeAccess'
 import type {TempleStatus} from '../../data/templeStatus'
@@ -44,32 +44,50 @@ export const TempleReviewPanel = ({
                                       busy,
                                       onApprove,
                                       onRequestChanges,
+                                      onReject,
+                                      onSuspend,
+                                      onReinstate,
                                   }: {
     status: TempleStatus
     registrationId: string | null
     reviewNote: string | null
-    /** A write is in flight - both decisions wait, so the office cannot send two. */
+    /** A write is in flight - every decision waits, so the office cannot send two. */
     busy: boolean
     onApprove: () => void
     onRequestChanges: (note: string) => void
+    /** FR-06: refuse the registration, with the reason the temple is shown. */
+    onReject: (note: string) => void
+    /** FR-06: withdraw a live temple's access, with an optional note. */
+    onSuspend: (note?: string) => void
+    /** FR-06: lift a suspension. */
+    onReinstate: () => void
 }) => {
     const {t} = useTranslation()
-    /* null = closed, '' = open with an empty note, otherwise the note being typed. */
-    const [note, setNote] = useState<string | null>(null)
+    /*
+     * Which decision is being typed, and the note so far. Three decisions ask for a note (send back,
+     * reject, suspend) and one does not (reinstate), so the open form carries its own kind.
+     */
+    const [form, setForm] = useState<{ kind: 'changes' | 'reject' | 'suspend'; text: string } | null>(null)
     const [noteError, setNoteError] = useState('')
 
     const reviewing = isAwaitingReview(status)
     const approved = status === 'Active' && Boolean(registrationId)
+    const suspended = status === 'Suspended'
+    /* A suspension note is optional; a rejection and a send-back need a reason the temple can act on. */
+    const noteOptional = form?.kind === 'suspend'
 
     const send = () => {
-        const text = (note ?? '').trim()
-        if (text.length < 4) {
+        if (!form) return
+        const text = form.text.trim()
+        if (!noteOptional && text.length < 4) {
             setNoteError(t('review.noteRequired'))
             return
         }
         setNoteError('')
-        onRequestChanges(text)
-        setNote(null)
+        if (form.kind === 'changes') onRequestChanges(text)
+        else if (form.kind === 'reject') onReject(text)
+        else onSuspend(text || undefined)
+        setForm(null)
     }
 
     return (
@@ -88,6 +106,8 @@ export const TempleReviewPanel = ({
                         <span className="badge badge-gold">{t('review.awaiting')}</span>
                     ) : approved ? (
                         <span className="badge badge-green">{t('review.registered')}</span>
+                    ) : suspended ? (
+                        <span className="badge badge-gold">{t('temple.status.Suspended')}</span>
                     ) : (
                         <span className="badge badge-neutral">{t(`temple.status.${status}`)}</span>
                     )}
@@ -116,7 +136,7 @@ export const TempleReviewPanel = ({
                 )}
 
                 {reviewing && (
-                    note === null ? (
+                    form === null ? (
                         <div className="flex flex-wrap items-center gap-2">
                             <button type="button" className="btn btn-primary btn-sm" disabled={busy}
                                     onClick={onApprove}>
@@ -124,22 +144,37 @@ export const TempleReviewPanel = ({
                             </button>
                             <button type="button" className="btn btn-outline btn-sm" disabled={busy}
                                     onClick={() => {
-                                        setNote('')
+                                        setForm({kind: 'changes', text: ''})
                                         setNoteError('')
                                     }}>
                                 <PencilLine size={17}/> {t('review.askChanges')}
+                            </button>
+                            <button type="button"
+                                    className="btn btn-outline btn-sm border-status-rose/40 text-status-rose"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setForm({kind: 'reject', text: ''})
+                                        setNoteError('')
+                                    }}>
+                                <Ban size={17}/> {t('review.reject')}
                             </button>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-2 rounded-xl border border-line bg-cream/40 px-3 py-3">
                             <label className="flex flex-col gap-1">
-                                <span className="text-[0.98rem] font-semibold text-ink">{t('review.noteLabel')}</span>
+                                <span className="text-[0.98rem] font-semibold text-ink">
+                                    {form.kind === 'reject'
+                                        ? t('review.rejectNoteLabel')
+                                        : form.kind === 'suspend'
+                                            ? t('review.suspendNoteLabel')
+                                            : t('review.noteLabel')}
+                                </span>
                                 <textarea
                                     className="min-h-24 w-full rounded-xl border border-line bg-white px-3 py-2 text-[1rem] text-ink placeholder:text-muted focus:border-sage-400 focus:outline-none"
                                     placeholder={t('review.notePlaceholder')}
-                                    value={note}
+                                    value={form.text}
                                     disabled={busy}
-                                    onChange={(event) => setNote(event.target.value)}
+                                    onChange={(event) => setForm({...form, text: event.target.value})}
                                 />
                             </label>
                             {noteError && (
@@ -150,11 +185,15 @@ export const TempleReviewPanel = ({
                             <div className="flex flex-wrap items-center gap-2">
                                 <button type="button" className="btn btn-primary btn-sm" disabled={busy}
                                         onClick={send}>
-                                    <Send size={17}/> {t('review.sendBack')}
+                                    <Send size={17}/> {form.kind === 'reject'
+                                    ? t('review.reject')
+                                    : form.kind === 'suspend'
+                                        ? t('review.suspend')
+                                        : t('review.sendBack')}
                                 </button>
                                 <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
                                         onClick={() => {
-                                            setNote(null)
+                                            setForm(null)
                                             setNoteError('')
                                         }}>
                                     <X size={17}/> {t('review.cancel')}
@@ -164,11 +203,60 @@ export const TempleReviewPanel = ({
                     )
                 )}
 
-                {!reviewing && !approved && (
+                {!reviewing && !approved && !suspended && (
                     <p className="text-[1.02rem] text-muted">{t('review.notReviewable')}</p>
                 )}
 
-                {approved && <p className="text-[1.02rem] text-muted">{t('review.activeNote')}</p>}
+                {approved && (
+                    <div className="flex flex-col gap-2">
+                        <p className="text-[1.02rem] text-muted">{t('review.activeNote')}</p>
+                        {form === null && (
+                            <button type="button"
+                                    className="btn btn-outline btn-sm w-fit border-status-amber/40 text-status-amber"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setForm({kind: 'suspend', text: ''})
+                                        setNoteError('')
+                                    }}>
+                                <Ban size={17}/> {t('review.suspend')}
+                            </button>
+                        )}
+                    </div>
+                )}
+
+                {suspended && form === null && (
+                    <div className="flex flex-col gap-2">
+                        <p className="text-[1.02rem] text-muted">{t('review.suspendedNote')}</p>
+                        <button type="button" className="btn btn-primary btn-sm w-fit" disabled={busy}
+                                onClick={onReinstate}>
+                            <RotateCcw size={17}/> {t('review.reinstate')}
+                        </button>
+                    </div>
+                )}
+
+                {suspended && form !== null && (
+                    <div className="flex flex-col gap-2 rounded-xl border border-line bg-cream/40 px-3 py-3">
+                        <label className="flex flex-col gap-1">
+                            <span
+                                className="text-[0.98rem] font-semibold text-ink">{t('review.suspendNoteLabel')}</span>
+                            <textarea
+                                className="min-h-20 w-full rounded-xl border border-line bg-white px-3 py-2 text-[1rem] text-ink focus:border-sage-400 focus:outline-none"
+                                value={form.text}
+                                disabled={busy}
+                                onChange={(event) => setForm({...form, text: event.target.value})}
+                            />
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={send}>
+                                <Send size={17}/> {t('review.suspend')}
+                            </button>
+                            <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+                                    onClick={() => setForm(null)}>
+                                <X size={17}/> {t('review.cancel')}
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
         </section>
     )

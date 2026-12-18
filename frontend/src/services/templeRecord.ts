@@ -7,7 +7,7 @@
  * `?? ''`.
  */
 
-import type {CapacityField, CoAdministrator, TempleDocument, TempleRecord} from '../data/templeStatus'
+import type {CapacityField, CoAdministrator, TempleAccess, TempleDocument, TempleRecord} from '../data/templeStatus'
 import {normaliseTempleStatus} from '../data/templeStatus'
 import {toPermissions} from '../data/coAdminPermissions'
 import type {TempleApiRecord} from './templeApi'
@@ -27,7 +27,7 @@ const coAdmin = (person: TempleApiRecord['coAdmins'][number]): CoAdministrator =
 })
 
 /** One API record as the pages expect it: every text field a string, every list present. */
-export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
+export const toTempleRecord = (record: TempleApiRecord, access?: TempleAccess): TempleRecord => ({
     id: record.id,
     registrationId: record.registrationId,
     name: record.name,
@@ -81,4 +81,6 @@ export const toTempleRecord = (record: TempleApiRecord): TempleRecord => ({
     reviewNote: record.reviewNote,
     ownerEmail: record.ownerEmail,
     ownerEmails: record.ownerEmails ?? [],
+    /* The server's capabilities, so the screens can hide what the API would refuse. */
+    access,
 })

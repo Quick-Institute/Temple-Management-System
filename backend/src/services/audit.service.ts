@@ -61,10 +61,28 @@ export interface AuditLogInput {
     templeId?: string | null;
     adminName: string;
     adminRole: string;
-    targetType: "User" | "Family" | "Transfer" | "Role" | "Announcement" | "Event" | "Notification";
+    targetType: "User" | "Family" | "Transfer" | "Role" | "Announcement" | "Event" | "Notification" | "Temple";
     targetName: string;
     targetId: string;
-    action: "Created" | "Updated" | "Deleted" | "Deactivated" | "Reactivated" | "Transferred" | "RoleChanged" | "Published" | "Scheduled" | "Cancelled" | "Archived" | "AttachmentAdded" | "AttachmentRemoved";
+    action:
+        | "Created"
+        | "Updated"
+        | "Deleted"
+        | "Deactivated"
+        | "Reactivated"
+        | "Transferred"
+        | "RoleChanged"
+        | "Published"
+        | "Scheduled"
+        | "Cancelled"
+        | "Archived"
+        | "AttachmentAdded"
+        | "AttachmentRemoved"
+        /* Temple registration decisions (FR-06, FR-14) and oversight reads (§14.4 rule 12). */
+        | "Viewed"
+        | "Approved"
+        | "Rejected"
+        | "Suspended";
     reason?: string;
     statusBadge?: string;
 }
