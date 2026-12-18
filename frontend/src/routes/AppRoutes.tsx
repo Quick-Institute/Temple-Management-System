@@ -28,6 +28,7 @@ import DonationPage from '../pages/DonationPage'
 import DonationSuccessPage from '../pages/DonationSuccessPage'
 import SuggestionsPage from '../pages/SuggestionsPage'
 import AdminSuggestionsPage from '../pages/admin/AdminSuggestionsPage'
+import AdminDonationsPage from '../pages/admin/AdminDonationsPage'
 /* Upstream portal screens. They render inside PortalLayout, which mounts our own AppShell. */
 import {DashboardRoute, PlaceholderPage, PortalLayout} from './PortalLayout'
 import {portalRoutes} from './portalRoutes'
@@ -268,8 +269,11 @@ export const AppRoutes = () => (
                element={<RequirePermissionShell
                    permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
         <Route path={adminRoutes.donations}
-               element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
-                   module="donations"/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell permission="viewDonations"><AdminDonationsPage/>
+               </RequirePermissionShell>}/>
+        <Route path="/suggestions-management"
+               element={<RequirePermissionShell permission="manageSuggestions"><AdminSuggestionsPage/>
+                   </RequirePermissionShell>}/>
         <Route path={adminRoutes.reports}
                element={<RequirePermissionShell permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
         <Route path="/audit-logs"

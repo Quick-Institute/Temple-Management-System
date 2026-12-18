@@ -30,6 +30,7 @@ export type PermissionKey =
     | 'validateFamilyTempleChanges'
     | 'viewDonations'
     | 'submitSuggestions'
+    | 'manageSuggestions'
     | 'manageOptionalModules'
     | 'viewDanaSlots'
     | 'bookDanaSlot'
@@ -282,6 +283,21 @@ export const permissionMatrix: PermissionRow[] = [
             family: L
         },
     },
+
+    {
+        key: 'manageSuggestions',
+        label: 'View and manage community suggestions',
+        area: 'Suggestions',
+        levels: {
+            superAdmin: F,
+            templeAdmin: O,
+            coAdmin: L,
+            religiousRepresentative: L,
+            committeeRepresentative: L,
+            family: N
+        },
+    },
+
     {
         key: 'manageOptionalModules',
         label: 'Manage enabled optional modules',
