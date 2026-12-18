@@ -305,8 +305,8 @@ export const AppRoutes = () => (
                    element={<RequirePermissionShell
                        permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
             <Route path={adminRoutes.donations}
-                   element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
-                       module="donations"/></RequirePermissionShell>}/>
+                   element={<RequirePermissionShell permission="viewDonations"><AdminDonationsPage/>
+                   </RequirePermissionShell>}/>
             <Route path={adminRoutes.reports}
                    element={<RequirePermissionShell
                        permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
