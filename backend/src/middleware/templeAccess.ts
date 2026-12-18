@@ -169,11 +169,13 @@ export const resolveTempleAccess = async (
                  WHERE c."templeId" = $1
                    AND LOWER(c."email") = LOWER($2)
                  LIMIT 1)                                   AS "coAdminStatus",
-                (SELECT COALESCE(c."permissions", '{}'::jsonb)
-                 FROM public."temple_co_admins" c
-                 WHERE c."templeId" = $1
-                   AND LOWER(c."email") = LOWER($2)
-                 LIMIT 1)                                   AS "permissions"`,
+                (
+                    /* NOT NULL DEFAULT '{}'::jsonb in db/temple-records.sql, so no COALESCE is needed. */
+                    SELECT c."permissions"
+                    FROM public."temple_co_admins" c
+                    WHERE c."templeId" = $1
+                      AND LOWER(c."email") = LOWER($2)
+                    LIMIT 1)                                AS "permissions"`,
         [templeId, user.email]
     );
 

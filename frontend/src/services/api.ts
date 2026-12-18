@@ -132,8 +132,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
     if (!response.ok) {
         const errorMsg = (data?.message as string) || `Request failed with status ${response.status}`;
-        const error = new Error(errorMsg);
-        throw error;
+        throw new Error(errorMsg);
     }
 
     return data as T;
