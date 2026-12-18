@@ -321,6 +321,10 @@ export const AppRoutes = () => (
             <Route path="/temple-registration"
                    element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
                        module="families"/></RequirePermissionShell>}/>
+            <Route path="/temple-suggestions"
+                   element={<RequirePermissionShell permission="submitSuggestions"><TempleModulePage
+                       module="suggestions"/></RequirePermissionShell>}/>
+                       
 
 
             {/* Dayaka Families Management Routes */}
