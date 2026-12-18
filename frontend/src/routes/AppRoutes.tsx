@@ -38,6 +38,7 @@ import DanaSchedulePage from '../pages/family/DanaSchedulePage'
 import DanaBookingPage from '../pages/family/DanaBookingPage'
 import BookingConfirmationPage from '../pages/family/BookingConfirmationPage'
 import MyBookingsPage from '../pages/family/MyBookingsPage'
+import MyFamilyPage from '../pages/family/MyFamilyPage'
 import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage'
 import ActivitiesPage from '../pages/communications/activities/ActivitiesPage'
 import AnnouncementsPage from '../pages/communications/announcements/AnnouncementsPage'
@@ -233,7 +234,7 @@ export const AppRoutes = () => (
                 <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
                 <Route path={adminRoutes.myFamily}
                        element={<RequirePermission
-                           permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
+                           permission="changeRegisteredTemple"><MyFamilyPage/></RequirePermission>}/>
 
                 {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
                 <Route path={adminRoutes.dana}

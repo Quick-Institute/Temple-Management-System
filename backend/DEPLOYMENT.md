@@ -139,21 +139,22 @@ Framework preset **Other** → build command `npm run build` → deploy.
 
 Production **and** Preview:
 
-| Key                                                                       | Value                                                                                                        |
-|---------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|
-| `DATABASE_URL`                                                            | Supabase **pooler**, port **6543**, transaction mode                                                         |
-| `NODE_ENV`                                                                | `production`                                                                                                 |
-| `JWT_SECRET`                                                              | long random string - `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`              |
-| `JWT_EXPIRES_IN`                                                          | `90d` for three months, or `30d` / `12h` / a bare number of days. Default `7d`, hard ceiling `90d`           |
-| `JWT_SESSION_EXPIRES_IN`                                                  | lifetime of a sign-in where **Remember me** was unticked. Default `12h`, never longer than `JWT_EXPIRES_IN`  |
-| `DB_POOL_MAX`                                                             | `3` (a function instance should not hold ten pooled connections)                                             |
-| `CORS_ORIGIN`                                                             | the frontend URL(s), comma separated - e.g. `https://temple-app.vercel.app,http://localhost:5173`            |
-| `FRONTEND_URL`                                                            | `https://temple-app.vercel.app` - base for the verification, password-reset and approval links sent by email |
-| `SUPER_ADMIN_EMAILS`                                                      | your email(s)                                                                                                |
-| `CRON_SECRET`                                                             | random string - Vercel sends it to the retention cron job as a Bearer token                                  |
-| `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                                       |
-| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                           |
-| `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                                    |
+| Key                                                                       | Value                                                                                                                                                                           |
+|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DATABASE_URL`                                                            | Supabase **pooler**, port **6543**, transaction mode                                                                                                                            |
+| `NODE_ENV`                                                                | `production`                                                                                                                                                                    |
+| `JWT_SECRET`                                                              | long random string - `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`                                                                                 |
+| `JWT_EXPIRES_IN`                                                          | `90d` for three months, or `30d` / `12h` / a bare number of days. Default `7d`, hard ceiling `90d`                                                                              |
+| `JWT_SESSION_EXPIRES_IN`                                                  | lifetime of a sign-in where **Remember me** was unticked. Default `12h`, never longer than `JWT_EXPIRES_IN`                                                                     |
+| `SUPER_ADMIN_TEMPLE_WRITE`                                                | `false`. Off = the Super Administrator reviews and sets status but cannot edit a temple's own information (§14.3). On = allowed, and every use is audit-logged (§14.4 rule 12). |
+| `DB_POOL_MAX`                                                             | `3` (a function instance should not hold ten pooled connections)                                                                                                                |
+| `CORS_ORIGIN`                                                             | the frontend URL(s), comma separated - e.g. `https://temple-app.vercel.app,http://localhost:5173`                                                                               |
+| `FRONTEND_URL`                                                            | `https://temple-app.vercel.app` - base for the verification, password-reset and approval links sent by email                                                                    |
+| `SUPER_ADMIN_EMAILS`                                                      | your email(s)                                                                                                                                                                   |
+| `CRON_SECRET`                                                             | random string - Vercel sends it to the retention cron job as a Bearer token                                                                                                     |
+| `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                                                                                                          |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                                                                                              |
+| `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                                                                                                       |
 
 You do **not** need `PORT` (Vercel ignores it) or `UPLOAD_DIR` (it defaults to `/tmp/uploads` there).
 
@@ -238,3 +239,26 @@ backend/src/app.ts                      CORS_ORIGIN as a comma-separated list, c
 backend/.env.example                    the production variables, documented
 backend/package.json                    "engines": { "node": "22.x" }
 ```
+
+## Temple access control (§14.3 / §14.4)
+
+The temple-record endpoints are authorized on the server, not in the browser. The mapping is:
+
+| Endpoint                                                                     | Who                                                                                                                                                                                |
+|------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `GET /api/temple-directory`                                                  | **Public.** Approved temples, public fields only (name, village, district, contact, description, facilities, Dana sessions). No banking, owners, committee, documents or capacity. |
+| `GET /api/temple-records`                                                    | Signed in. Super Administrator: the whole register. Temple Admin / Co-Administrator: only the temples they own or are appointed to. Everyone else: 403.                            |
+| `GET /api/temple-records/mine`                                               | Signed in. Owned temples **and** temples the caller is an active Co-Administrator of.                                                                                              |
+| `GET /api/temple-records/:id`                                                | Signed in **and** attached to that temple (owner, active Co-Administrator, or the platform role for review - every platform read is audit-logged).                                 |
+| `POST /api/temple-records`                                                   | `temple-admin` only, approved account, one open registration per temple.                                                                                                           |
+| `PATCH /api/temple-records/:id`                                              | Owner, or a Co-Administrator with `"templeProfile": "full"`. The Super Administrator gets 403 unless `SUPER_ADMIN_TEMPLE_WRITE=true`.                                              |
+| `POST /:id/approve`, `/reject`, `/suspend`, `/reinstate`, `/request-changes` | Super Administrator only (FR-06).                                                                                                                                                  |
+| `POST /:id/co-admins…`                                                       | The temple's own Temple Admin only (§14.4 rule 4).                                                                                                                                 |
+| `POST /:id/request-deletion`, `/cancel-deletion`, `/restore`                 | The temple's own administrators (a request, not an erasure).                                                                                                                       |
+| `POST /:id/confirm-deletion`                                                 | Super Administrator only, and only while `TEMPLE_DELETION_FLOW` is not `disabled`.                                                                                                 |
+
+Registration statuses are `Pending approval`, `Active` (shown as **Approved** - FR-06's word), `Changes requested`,
+`Rejected`, `Suspended`, plus the two deletion states. The columns are plain `TEXT`, so no migration is needed.
+
+Every status change, Co-Administrator change, deletion step and platform read of a temple record is written to
+`audit_logs` (§14.4 rules 7 and 12, FR-14).

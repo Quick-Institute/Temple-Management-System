@@ -10,8 +10,18 @@ import pool from "../config/database.js";
 
 export const TEMPLE_STATUSES = [
     "Pending approval",
+    /*
+     * Approved and live. FR-06 calls this state "Approved"; the column has always held "Active", so
+     * the interface shows "Approved" and this value stays as it is - renaming it would rewrite every
+     * row and every query for a label.
+     */
     "Active",
+    /** Sent back for correction. Not the same as Rejected: the request is still open. */
     "Changes requested",
+    /** The Super Administrator refused the registration (FR-06). Terminal until re-submitted. */
+    "Rejected",
+    /** A live temple whose access the platform has withdrawn (FR-06). Reversible. */
+    "Suspended",
     "Deletion requested",
     /*
      * The Super Administrator confirmed the deletion. The temple is already disconnected from its
@@ -232,6 +242,12 @@ export type ListOptions = {
     search?: string;
     ownerEmail?: string;
     /**
+     * Scope a list to everything this sign-in email is attached to: the temples it owns *and* the
+     * temples it was appointed to as an active Co-Administrator. Used by GET /temple-records/mine so
+     * a Co-Administrator's dashboard has a temple to draw.
+     */
+    assignedTo?: string;
+    /**
      * Keep "Deletion scheduled" temples in an owner-scoped list. Off by default: a temple whose
      * deletion the office confirmed is disconnected from the people who ran it. The temple's own
      * administrators ask for it back explicitly, because inside the three-day window they are the
@@ -332,6 +348,22 @@ const filters = (options: ListOptions) => {
             `(t."name" ILIKE ${p} OR t."village" ILIKE ${p} OR t."district" ILIKE ${p}
               OR t."registrationId" ILIKE ${p})`
         );
+    }
+
+    if (options.assignedTo) {
+        params.push(options.assignedTo.toLowerCase());
+        const p = `$${params.length}`;
+        where.push(`(
+            EXISTS (
+                SELECT 1 FROM public."temple_owners" o
+                WHERE o."templeId" = t."id" AND LOWER(o."email") = ${p}
+            )
+            OR EXISTS (
+                SELECT 1 FROM public."temple_co_admins" c
+                WHERE c."templeId" = t."id" AND LOWER(c."email") = ${p} AND c."status" = 'Active'
+            )
+        )`);
+        if (!options.includeScheduled) where.push(`t."status" <> 'Deletion scheduled'`);
     }
 
     if (options.ownerEmail) {
@@ -456,6 +488,110 @@ export const list = async (
             deletionRequestedOn: ISO_DATE(row.deletionRequestedOn),
             deleteAfter: ISO_DATE((row as unknown as { deleteAfter: Date | null }).deleteAfter),
             seats: Number(row.seats ?? 0),
+        })),
+    };
+};
+
+/* ---------------------------------------------------------------------------
+ * The public half of a temple record
+ *
+ * Proposal §14.4 rule 9: public information must be distinguishable from private and restricted
+ * information. This projection *is* that distinction - it is the only shape of a temple record that
+ * leaves the building without a signed-in administrator behind the request. No owner emails, no
+ * Co-Administrator list, no committee, no documents, no banking details, and nothing from a temple
+ * that has not been approved.
+ * ------------------------------------------------------------------------- */
+
+export type PublicTemple = {
+    id: string;
+    registrationId: string | null;
+    name: string;
+    type: string | null;
+    village: string | null;
+    district: string | null;
+    province: string | null;
+    phone: string | null;
+    website: string | null;
+    description: string | null;
+    facilities: string[];
+    danaSessions: string[];
+};
+
+/** Only an approved temple is public: pending, rejected, suspended and deleting ones are not. */
+const PUBLIC_STATUS: TempleStatus = "Active";
+
+export const directory = async (options: {
+    search?: string;
+    page?: number;
+    limit?: number;
+}): Promise<{ temples: PublicTemple[]; total: number }> => {
+    const where: string[] = [`t."status" = $1`];
+    const params: unknown[] = [PUBLIC_STATUS];
+
+    if (options.search) {
+        params.push(`%${options.search}%`);
+        const p = `$${params.length}`;
+        where.push(`(t."name" ILIKE ${p} OR t."village" ILIKE ${p} OR t."district" ILIKE ${p})`);
+    }
+
+    const clause = `WHERE ${where.join(" AND ")}`;
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+    const page = Math.max(options.page ?? 1, 1);
+
+    const totalResult = await pool.query<{ total: number }>(
+        `SELECT COUNT(*) ::int AS total
+         FROM public."temples" t ${clause}`,
+        params
+    );
+
+    const {rows} = await pool.query<{
+        id: string;
+        registrationId: string | null;
+        name: string;
+        type: string | null;
+        village: string | null;
+        district: string | null;
+        province: string | null;
+        phone: string | null;
+        website: string | null;
+        description: string | null;
+        facilities: string[] | null;
+        danaSessions: string[] | null;
+    }>(
+        `SELECT t."id",
+                t."registrationId",
+                t."name",
+                t."type",
+                t."village",
+                t."district",
+                t."province",
+                t."phone",
+                t."website",
+                t."description",
+                t."facilities",
+                t."danaSessions"
+         FROM public."temples" t ${clause}
+         ORDER BY t."name" ASC
+             LIMIT $${params.length + 1}
+         OFFSET $${params.length + 2}`,
+        [...params, limit, (page - 1) * limit]
+    );
+
+    return {
+        total: totalResult.rows[0]?.total ?? 0,
+        temples: rows.map((row) => ({
+            id: row.id,
+            registrationId: row.registrationId,
+            name: row.name,
+            type: row.type,
+            village: row.village,
+            district: row.district,
+            province: row.province,
+            phone: row.phone,
+            website: row.website,
+            description: row.description,
+            facilities: row.facilities ?? [],
+            danaSessions: row.danaSessions ?? [],
         })),
     };
 };
