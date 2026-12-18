@@ -532,21 +532,24 @@ export const updateEvent = async (
         const audienceType = typeof updated.audience.type === "string"
             ? updated.audience.type
             : "all_families";
-        if ((existing.status !== "published" && updated.status === "published") ||
-            (existing.status === "published" && updated.status === "cancelled")) {
+        if (updated.notificationDispatchPending) {
             const isCancellation = updated.status === "cancelled";
+            const isUpdate = updated.notificationDispatchType?.startsWith("event_update:") ?? false;
             try {
                 await notifyCommunicationAudience({
                     templeId,
-                    entityType: isCancellation ? "event_cancelled" : "event",
+                    entityType: updated.notificationDispatchType ?? (isCancellation ? "event_cancelled" : "event"),
                     entityId: updated.id,
-                    title: isCancellation ? `Activity cancelled: ${updated.title}` : updated.title,
+                    title: isCancellation ? `Activity cancelled: ${updated.title}` : isUpdate ? `Activity updated: ${updated.title}` : updated.title,
                     content: isCancellation
                         ? `The temple has cancelled this activity. ${updated.title}`
+                        : isUpdate
+                        ? "The temple has updated this activity. Open it to see the current details."
                         : updated.description ?? `A new temple activity is scheduled for ${updated.startAt.toISOString()}.`,
                     audienceType,
                     audienceDetails: updated.audience,
                 });
+                await Event.markNotificationDispatchCompleted(templeId, updated.id);
             } catch (notificationError) {
                 console.error("Event notification dispatch failed:", notificationError);
             }

@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useMemo, useState, type FormEvent} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
+import {useSearchParams} from 'react-router-dom'
 import {CalendarDays, ChevronLeft, ChevronRight, Clock3, MapPin, Plus, Search, SlidersHorizontal, Users, X} from 'lucide-react'
 import {useActiveTemple} from '../../../hooks/useActiveTemple'
 import {usePermissions} from '../../../hooks/usePermissions'
@@ -20,6 +21,9 @@ const asInputDate = (date: Date) => `${date.getFullYear()}-${String(date.getMont
 
 const ActivitiesPage = () => {
   const {t} = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedEventId = searchParams.get('eventId')
+  const handledDeepLink = useRef<string | null>(null)
   const statusLabels: Record<EventStatus,string> = {draft:t('communications.status.draft'),pending_approval:t('communications.status.legacyPending'),approved:t('communications.status.legacyApproved'),published:t('communications.status.published'),cancelled:t('communications.status.cancelled'),rejected:t('communications.status.legacyRejected')}
   const {temple} = useActiveTemple()
   const {can, canEdit} = usePermissions()
@@ -54,6 +58,18 @@ const ActivitiesPage = () => {
     const timer = window.setTimeout(() => void load(), 0)
     return () => window.clearTimeout(timer)
   }, [load])
+
+  useEffect(() => {
+    if (!requestedEventId) { handledDeepLink.current = null; return }
+    if (loading || !templeId || handledDeepLink.current === requestedEventId) return
+    handledDeepLink.current = requestedEventId
+    const requested = items.find(item => item.id === requestedEventId)
+    const timer = requested ? window.setTimeout(() => setSelectedEvent(requested), 0) : undefined
+    const next = new URLSearchParams(searchParams)
+    next.delete('eventId')
+    setSearchParams(next, {replace: true})
+    return () => { if (timer) window.clearTimeout(timer) }
+  }, [requestedEventId, loading, templeId, items, searchParams, setSearchParams])
 
   const categories = useMemo(() => [...new Set(items.map(item => item.category).filter((value): value is string => Boolean(value)))].sort(), [items])
   const filtered = useMemo(() => items.filter(item => {

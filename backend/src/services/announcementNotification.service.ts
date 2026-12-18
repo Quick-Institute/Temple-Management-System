@@ -1,17 +1,14 @@
 import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
-import {mail, mailConfigured} from "../utils/mailer.js";
+import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
 
 type Recipient = {
     id: string;
-    email: string;
-    first_name: string;
-    email_verified: boolean;
 };
 
 type DispatchInput = {
     templeId: string;
-    entityType: "announcement" | "announcement_cancelled" | "event" | "event_cancelled";
+    entityType: string;
     entityId: string;
     title: string;
     content: string;
@@ -19,40 +16,15 @@ type DispatchInput = {
     audienceDetails: Record<string, unknown> | null;
 };
 
-const escapeHtml = (value: string): string => value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-const deliverEmailNotice = async (notice: Notification.Notification): Promise<void> => {
-    if (!notice.recipientAddress) {
-        await Notification.updateStatus(notice.id, notice.templeId, "failed");
-        return;
-    }
-    const delivery = await Notification.createDelivery({
-        notificationId: notice.id,
-        channel: "email",
-        provider: "smtp",
-    });
-    const result = await mail(
-        notice.recipientAddress,
-        notice.title,
-        `<main><h1>${escapeHtml(notice.title)}</h1><p>${escapeHtml(notice.message).replaceAll("\n", "<br>")}</p></main>`,
-        `${notice.title}\n\n${notice.message}`
-    );
-    const status = result.sent ? "sent" : "failed";
-    await Notification.updateDeliveryStatus(delivery.id, {
-        status,
-        errorMessage: result.error ?? null,
-        providerReference: result.messageId ?? null,
-    });
-    await Notification.updateStatus(notice.id, notice.templeId, status, result.sent ? new Date() : null);
-};
-
-/** Persist the in-app notice and optionally send opted-in email through the existing SMTP transport. */
+/** Persist idempotent in-app system notifications for eligible users in the temple audience. */
 export const notifyCommunicationAudience = async (input: DispatchInput): Promise<void> => {
+    const sourceType = input.entityType.startsWith("announcement") ? "announcement" : "event";
+    const attempt = await DispatchAttempt.start(input.templeId, sourceType, input.entityId);
+    let eligibleRecipients = 0;
+    let createdNotifications = 0;
+    let duplicatesSkipped = 0;
+    const failedRecipients: string[] = [];
+    try {
     const details = input.audienceDetails ?? {};
     const specificIds = Array.isArray(details.userIds)
         ? details.userIds.filter((value): value is string => typeof value === "string")
@@ -62,7 +34,7 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
     const village = typeof details.village === "string" ? details.village.trim() : "";
 
     const {rows} = await pool.query<Recipient>(
-        `SELECT u.id, u.email, u.first_name, u.email_verified
+        `SELECT u.id
          FROM registration.users u
          JOIN registration.temples rt ON rt.id = u.temple_id
          JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
@@ -77,11 +49,10 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
          ORDER BY u.id`,
         [input.templeId, input.audienceType, village, specificIds]
     );
-
-    const failedRecipients: string[] = [];
+    eligibleRecipients = rows.length;
     for (const recipient of rows) {
         try {
-            await Notification.createOnce({
+            const created = await Notification.createOnce({
                 templeId: input.templeId,
                 recipientUserId: recipient.id,
                 channel: "in_app",
@@ -91,40 +62,21 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
                 relatedEntityId: input.entityId,
                 status: "sent",
             });
-            // The current user schema has no announcement email preference/consent field.
-            // Keep the in-app notice and defer external email until consent can be represented.
-            if (input.entityType.startsWith("announcement")) continue;
-            if (!mailConfigured() || !recipient.email_verified) continue;
-
-            const emailNotice = await Notification.claimEmailNotification({
-                templeId: input.templeId,
-                recipientUserId: recipient.id,
-                recipientAddress: recipient.email,
-                title: input.title,
-                message: input.content,
-                relatedEntityType: input.entityType,
-                relatedEntityId: input.entityId,
-            });
-            if (emailNotice) await deliverEmailNotice(emailNotice);
+            if (created) createdNotifications += 1;
+            else duplicatesSkipped += 1;
         } catch (error) {
             failedRecipients.push(recipient.id);
             console.error(`Announcement notification dispatch failed for recipient ${recipient.id}:`, error);
         }
     }
     if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
-};
-
-/** Retry SMTP failures with a bounded number of recorded attempts. */
-export const retryFailedCommunicationEmails = async (): Promise<void> => {
-    if (!mailConfigured()) return;
-    const notices = await Notification.claimFailedEmailRetries(50);
-    for (const notice of notices) {
-        try {
-            await deliverEmailNotice(notice);
-        } catch (error) {
-            console.error(`Email retry failed for notification ${notice.id}:`, error);
-            await Notification.updateStatus(notice.id, notice.templeId, "failed");
-        }
+    await DispatchAttempt.finish(attempt.id, {status: "completed", eligibleRecipients, createdNotifications, duplicatesSkipped});
+    } catch (error) {
+        await DispatchAttempt.finish(attempt.id, {
+            status: "failed", eligibleRecipients, createdNotifications, duplicatesSkipped,
+            failureReason: error instanceof Error ? error.message : "Unknown dispatch error",
+        });
+        throw error;
     }
 };
 

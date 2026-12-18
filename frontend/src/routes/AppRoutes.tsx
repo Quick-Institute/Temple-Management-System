@@ -52,7 +52,6 @@ import UsersRolesPage from '../pages/admin/users/UsersRolesPage.tsx';
 import AddUserPage from '../pages/admin/users/AddUserPage.tsx';
 import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
-import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
@@ -285,7 +284,7 @@ export const AppRoutes = () => (
             }
         />
         <Route path={adminRoutes.notifications}
-               element={<RequirePermissionShell permission="manageAnnouncements"><NotificationsPage/></RequirePermissionShell>}/>
+               element={<RequirePermissionShell permission="manageAnnouncements"><AppShell><NotificationsPage/></AppShell></RequirePermissionShell>}/>
         <Route path={adminRoutes.families}
                element={<RequirePermissionShell
                    permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>

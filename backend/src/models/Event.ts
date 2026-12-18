@@ -23,6 +23,8 @@ export type EventRow = {
     recurrenceRule: Record<string, unknown>;
     audience: Record<string, unknown>;
     status: EventStatus;
+    notificationDispatchPending: boolean;
+    notificationDispatchType: string | null;
     createdByUserId: string;
     createdByRole: string;
     approvedByUserId: string | null;
@@ -66,7 +68,7 @@ const COLUMNS = `
     "venue", "startAt", "endAt", "isRecurring",
     "recurrenceRule", "audience", "status",
     "createdByUserId", "createdByRole",
-    "approvedByUserId", "approvedAt", "publishedAt",
+    "approvedByUserId", "approvedAt", "publishedAt", "notificationDispatchPending", "notificationDispatchType",
     "createdAt", "updatedAt"
 `;
 
@@ -176,6 +178,37 @@ export const update = async (
             "recurrenceRule" = COALESCE($14::jsonb, "recurrenceRule"),
             "audience" = COALESCE($15::jsonb, "audience"),
             "status" = COALESCE($16::varchar, "status"),
+            "notificationDispatchPending" = CASE
+                WHEN ($16::varchar IN ('published', 'cancelled') AND $16::varchar IS DISTINCT FROM "status")
+                  OR ("status" = 'published' AND COALESCE($16::varchar, "status") = 'published' AND (
+                    ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
+                    ($4::boolean AND $5::text IS DISTINCT FROM "description") OR
+                    ($6::boolean AND $7::text IS DISTINCT FROM "category") OR
+                    ($8::boolean AND $9::text IS DISTINCT FROM "venue") OR
+                    ($10::timestamptz IS NOT NULL AND $10::timestamptz IS DISTINCT FROM "startAt") OR
+                    ($11::boolean AND $12::timestamptz IS DISTINCT FROM "endAt") OR
+                    ($13::boolean IS NOT NULL AND $13::boolean IS DISTINCT FROM "isRecurring") OR
+                    ($14::jsonb IS NOT NULL AND $14::jsonb IS DISTINCT FROM "recurrenceRule") OR
+                    ($15::jsonb IS NOT NULL AND $15::jsonb IS DISTINCT FROM "audience")
+                  )) THEN TRUE
+                ELSE "notificationDispatchPending"
+            END,
+            "notificationDispatchType" = CASE
+                WHEN $16::varchar IN ('published', 'cancelled') AND $16::varchar IS DISTINCT FROM "status"
+                    THEN CASE WHEN $16::varchar = 'cancelled' THEN 'event_cancelled' ELSE 'event' END
+                WHEN "status" = 'published' AND COALESCE($16::varchar, "status") = 'published' AND (
+                    ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
+                    ($4::boolean AND $5::text IS DISTINCT FROM "description") OR
+                    ($6::boolean AND $7::text IS DISTINCT FROM "category") OR
+                    ($8::boolean AND $9::text IS DISTINCT FROM "venue") OR
+                    ($10::timestamptz IS NOT NULL AND $10::timestamptz IS DISTINCT FROM "startAt") OR
+                    ($11::boolean AND $12::timestamptz IS DISTINCT FROM "endAt") OR
+                    ($13::boolean IS NOT NULL AND $13::boolean IS DISTINCT FROM "isRecurring") OR
+                    ($14::jsonb IS NOT NULL AND $14::jsonb IS DISTINCT FROM "recurrenceRule") OR
+                    ($15::jsonb IS NOT NULL AND $15::jsonb IS DISTINCT FROM "audience")
+                  ) THEN 'event_update:' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS') || substr(md5(random()::text), 1, 8)
+                ELSE "notificationDispatchType"
+            END,
             "updatedAt" = NOW()
          WHERE "templeId" = $1 AND "id" = $2
          RETURNING ${COLUMNS}`,
@@ -200,6 +233,28 @@ export const update = async (
     );
 
     return rows[0];
+};
+
+export const listPendingNotificationDispatch = async (limit = 50): Promise<EventRow[]> => {
+    const {rows} = await pool.query<EventRow>(
+        `SELECT ${COLUMNS}
+         FROM public.communication_events
+         WHERE "notificationDispatchPending" = TRUE
+           AND "status" IN ('published', 'cancelled')
+         ORDER BY "updatedAt" ASC
+         LIMIT $1`,
+        [Math.min(Math.max(limit, 1), 200)]
+    );
+    return rows;
+};
+
+export const markNotificationDispatchCompleted = async (templeId: string, id: string): Promise<void> => {
+    await pool.query(
+        `UPDATE public.communication_events
+         SET "notificationDispatchPending" = FALSE, "updatedAt" = NOW()
+         WHERE "templeId" = $1 AND "id" = $2`,
+        [templeId, id]
+    );
 };
 
 export const remove = async (

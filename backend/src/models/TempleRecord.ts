@@ -227,6 +227,7 @@ const hasRegistrationUsers = (): Promise<boolean> => {
 };
 
 export type ListOptions = {
+    id?: string;
     status?: string;
     search?: string;
     ownerEmail?: string;
@@ -313,6 +314,11 @@ export const publicRecord = (
 const filters = (options: ListOptions) => {
     const where: string[] = [];
     const params: unknown[] = [];
+
+    if (options.id) {
+        params.push(options.id);
+        where.push(`t."id" = $${params.length}`);
+    }
 
     if (options.status && options.status !== "all") {
         params.push(options.status);
@@ -1008,8 +1014,26 @@ export const coAdminAssignment = async (
         `SELECT c."templeId", t."name" AS "templeName"
          FROM public."temple_co_admins" c
                   JOIN public."temples" t ON t."id" = c."templeId"
-         WHERE LOWER(c."email") = LOWER($1)`,
+         WHERE LOWER(c."email") = LOWER($1)
+           AND c."status" = 'Active'`,
         [email]
+    );
+    return rows[0];
+};
+
+/** Resolve a registration member's assigned temple to the communication temple UUID. */
+export const memberTempleAssignment = async (
+    userId: string,
+    email: string
+): Promise<{templeId: string} | undefined> => {
+    const {rows} = await pool.query<{templeId: string}>(
+        `SELECT pt."id" AS "templeId"
+         FROM registration.users u
+         JOIN registration.temples rt ON rt."id" = u."temple_id"
+         JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt."code")
+         WHERE u."id" = $1 AND LOWER(u."email") = LOWER($2) AND u."status" = 'active'
+         LIMIT 1`,
+        [userId, email]
     );
     return rows[0];
 };

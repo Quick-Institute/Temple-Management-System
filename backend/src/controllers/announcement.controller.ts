@@ -17,7 +17,7 @@ import type { AuthedRequest } from "../middleware/auth.js";
 import * as AnnouncementRead from "../models/AnnouncementRead.js";
 import * as AnnouncementAttachment from "../models/AnnouncementAttachment.js";
 import {canViewAnnouncement} from "../services/communicationAudience.js";
-import {notifyCancelledAnnouncement, notifyPublishedAnnouncement} from "../services/announcementNotification.service.js";
+import {notifyCancelledAnnouncement, notifyCommunicationAudience, notifyPublishedAnnouncement} from "../services/announcementNotification.service.js";
 import pool from "../config/database.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 import {canTransitionAnnouncement, isEditableAnnouncement, normalizeCancellationReason} from "../services/announcementLifecycle.js";
@@ -596,13 +596,15 @@ export const updateAnnouncement = async (
         if (!announcement) {
             throw ApiError.conflict("The announcement changed while you were editing it. Reload and try again.");
         }
-        if (existing.status !== "published" && announcement.status === "published") {
+        if (announcement.status === "published" && announcement.dispatchCompletedAt === null && announcement.notificationDispatchType) {
             try {
-                await notifyPublishedAnnouncement({
+                const isUpdate = announcement.notificationDispatchType.startsWith("announcement_update:");
+                await notifyCommunicationAudience({
                     templeId,
-                    announcementId: announcement.id,
-                    title: announcement.title,
-                    content: announcement.content,
+                    entityType: announcement.notificationDispatchType,
+                    entityId: announcement.id,
+                    title: isUpdate ? `Announcement updated: ${announcement.title}` : announcement.title,
+                    content: isUpdate ? "This announcement has been updated. Open it to see the current details." : announcement.content,
                     audienceType: announcement.audienceType,
                     audienceDetails: announcement.audienceDetails,
                 });
