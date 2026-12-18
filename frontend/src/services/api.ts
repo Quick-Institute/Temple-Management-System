@@ -176,6 +176,17 @@ export const familiesApi = {
         return request<{ success: boolean; data: ApiFamilyRecord }>(`/families/${encodeURIComponent(id)}`);
     },
 
+    getMyFamily: () => {
+        return request<{ success: boolean; data: ApiFamilyRecord }>('/families/my-family');
+    },
+
+    updateMyFamily: (data: Record<string, unknown>) => {
+        return request<{ success: boolean; message: string; data: ApiFamilyRecord }>('/families/my-family', {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        });
+    },
+
     create: (data: Record<string, unknown>) => {
         return request<{ success: boolean; message: string; data: ApiFamilyRecord }>('/families', {
             method: 'POST',

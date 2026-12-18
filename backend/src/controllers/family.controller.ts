@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { randomInt, randomBytes } from "crypto";
 import pool from "../config/database.js";
+import type { AuthedRequest } from "../middleware/auth.js";
 import { logAuditTrail, resolveAuditActor } from "../services/audit.service.js";
 import {
   getOrCreateTemple,
@@ -246,6 +247,261 @@ export async function getFamilies(req: Request, res: Response) {
   } catch (error) {
     console.error("Error fetching families:", error);
     res.status(500).json({ success: false, message: "Internal server error fetching families" });
+  }
+}
+
+// Helper to fetch members for a family
+async function fetchFamilyMembers(familyId: string) {
+  const membersRes = await pool.query(
+    `SELECT "id", "fullName" as "name", "relationship" as "role", "age", "gender"
+     FROM family_members WHERE "familyId" = $1 ORDER BY "createdAt" ASC`,
+    [familyId]
+  );
+  return membersRes.rows;
+}
+
+// GET /api/families/my-family - Get logged-in family-user's own household & members
+export async function getMyFamily(req: AuthedRequest, res: Response) {
+  try {
+    const userEmail = (req.user?.email || "").trim().toLowerCase();
+    const userId = req.user?.id;
+    if (!userEmail) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
+
+    const familyQuery = `
+      SELECT f.*, t."name" as "templeName", t."code" as "templeCode"
+      FROM families f
+      LEFT JOIN temples t ON f."templeId" = t."id"
+      WHERE LOWER(COALESCE(f."email", '')) = $1
+      LIMIT 1
+    `;
+    let familyRes = await pool.query(familyQuery, [userEmail]);
+
+    // Auto-provision a families ledger row if a demo/registered family-user has a users row but no families row yet
+    if (familyRes.rows.length === 0) {
+      const userRes = await pool.query<{
+        first_name: string;
+        last_name: string;
+        name: string;
+        email: string;
+        phone: string | null;
+        nic: string | null;
+        address: string | null;
+        village: string | null;
+        district: string | null;
+        postal_code: string | null;
+        temple_name: string | null;
+        temple_code: string | null;
+      }>(
+        `SELECT first_name, last_name, name, email, phone, nic, address, village, district, postal_code, temple_name, temple_code
+         FROM public.users
+         WHERE id::text = $1 OR LOWER(email) = $2
+         LIMIT 1`,
+        [String(userId || ""), userEmail]
+      );
+
+      if (userRes.rows.length === 0) {
+        return res.status(404).json({ success: false, message: "Family profile not found" });
+      }
+
+      const u = userRes.rows[0];
+      const templeId = await getOrCreateTemple(u.temple_code || "", u.temple_name || "", {
+        address: u.address || undefined,
+        village: u.village || undefined,
+        district: u.district || undefined,
+        postalCode: u.postal_code || undefined,
+      });
+      const firstName = (u.first_name || "Family").trim();
+      const lastName = (u.last_name || "Member").trim();
+      const fullName = (u.name || `${firstName} ${lastName}`).trim();
+      const village = (u.village || "Colombo").trim();
+      const ward = village.toLowerCase().replace(/\s+/g, "-");
+      const familyCode = `FAM-${randomInt(1000, 10000)}`;
+      const familyId = generateSecureId("fam");
+
+      await pool.query(
+        `INSERT INTO families (
+          "id", "familyCode", "templeId", "firstName", "lastName", "name", "alias",
+          "nic", "email", "phone", "address", "village", "district", "postalCode", "ward",
+          "status", "enrollmentMode", "enrollmentType", "familyQrPass", "createdAt", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7,
+          $8, $9, $10, $11, $12, $13, $14, $15,
+          'Active', 'Self-Service Portal', 'manual', $16, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )`,
+        [
+          familyId,
+          familyCode,
+          templeId,
+          firstName,
+          lastName,
+          fullName,
+          `Household of ${fullName}`,
+          u.nic || `NIC-${Date.now()}`,
+          userEmail,
+          u.phone || "0770000000",
+          u.address || "Parish Address",
+          village,
+          u.district || "Colombo",
+          u.postal_code || null,
+          ward,
+          `PASS-${familyCode}-${Date.now().toString().slice(-4)}`,
+        ]
+      );
+
+      familyRes = await pool.query(familyQuery, [userEmail]);
+    }
+
+    const family = familyRes.rows[0];
+    delete family.passwordHash;
+    const members = await fetchFamilyMembers(family.id);
+
+    res.json({
+      success: true,
+      data: { ...family, members },
+    });
+  } catch (error) {
+    console.error("Error fetching my family:", error);
+    res.status(500).json({ success: false, message: "Internal server error fetching family profile" });
+  }
+}
+
+// PUT /api/families/my-family - Update logged-in family-user's own household & members
+export async function updateMyFamily(req: AuthedRequest, res: Response) {
+  const client = await pool.connect();
+  try {
+    const userEmail = (req.user?.email || "").trim().toLowerCase();
+    if (!userEmail) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
+
+    const {
+      firstName,
+      lastName,
+      phone,
+      address,
+      village,
+      district,
+      postalCode,
+      danaTurnNotes,
+      members,
+    } = req.body;
+
+    if (!firstName?.trim() || !lastName?.trim() || !phone?.trim() || !address?.trim() || !village?.trim() || !district?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "First name, last name, phone, address, village, and district are required.",
+      });
+    }
+
+    const existingRes = await client.query(
+      `SELECT * FROM families WHERE LOWER(COALESCE("email", '')) = $1 LIMIT 1`,
+      [userEmail]
+    );
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: "Family record not found" });
+    }
+
+    const current = existingRes.rows[0];
+    const familyDbId = current.id;
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    const fullName = `${cleanFirst} ${cleanLast}`.trim();
+    const cleanVillage = village.trim();
+    const derivedWard = cleanVillage.toLowerCase().replace(/\s+/g, "-");
+
+    await client.query("BEGIN");
+
+    await client.query(
+      `UPDATE families SET
+        "firstName" = $1,
+        "lastName" = $2,
+        "name" = $3,
+        "phone" = $4,
+        "address" = $5,
+        "village" = $6,
+        "district" = $7,
+        "postalCode" = $8,
+        "ward" = $9,
+        "danaTurnNotes" = COALESCE($10, "danaTurnNotes"),
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = $11`,
+      [
+        cleanFirst,
+        cleanLast,
+        fullName,
+        phone.trim(),
+        address.trim(),
+        cleanVillage,
+        district.trim(),
+        postalCode ? postalCode.trim() : null,
+        derivedWard,
+        danaTurnNotes !== undefined ? (danaTurnNotes ? String(danaTurnNotes).trim() : null) : null,
+        familyDbId,
+      ]
+    );
+
+    if (Array.isArray(members)) {
+      await client.query(`DELETE FROM family_members WHERE "familyId" = $1`, [familyDbId]);
+      for (const m of members) {
+        const memberName = (m?.fullName || m?.name || "").trim();
+        if (!memberName) continue;
+        const mId = generateSecureId("mem");
+        await client.query(
+          `INSERT INTO family_members ("id", "familyId", "fullName", "relationship", "age", "gender", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          [mId, familyDbId, memberName, (m.relationship || m.role || "Dependent").trim(), Number(m.age) || null, m.gender || "Male"]
+        );
+      }
+    }
+
+    await client.query("COMMIT");
+
+    await updateRegistrationUserByEmail(userEmail, {
+      firstName: cleanFirst,
+      lastName: cleanLast,
+      phone: phone.trim(),
+      address: address.trim(),
+      village: cleanVillage,
+      district: district.trim(),
+      postalCode: postalCode ? postalCode.trim() : undefined,
+    });
+
+    await logAuditTrail({
+      templeId: current.templeId,
+      adminName: fullName,
+      adminRole: "Family Member",
+      targetType: "Family",
+      targetName: fullName,
+      targetId: current.familyCode,
+      action: "Updated",
+      reason: "Household details and members updated via My Family portal",
+      statusBadge: current.status,
+    });
+
+    const refreshed = await pool.query(
+      `SELECT f.*, t."name" as "templeName", t."code" as "templeCode"
+       FROM families f
+       LEFT JOIN temples t ON f."templeId" = t."id"
+       WHERE f."id" = $1 LIMIT 1`,
+      [familyDbId]
+    );
+    const updatedFamily = refreshed.rows[0];
+    delete updatedFamily.passwordHash;
+    const updatedMembers = await fetchFamilyMembers(familyDbId);
+
+    res.json({
+      success: true,
+      message: "Your family profile has been updated.",
+      data: { ...updatedFamily, members: updatedMembers },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Error updating my family:", error);
+    res.status(500).json({ success: false, message: "Internal server error updating family profile" });
+  } finally {
+    client.release();
   }
 }
 

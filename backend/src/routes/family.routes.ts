@@ -1,8 +1,11 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
+import { auth } from "../middleware/auth.js";
 import {
   getFamilies,
   getFamilyById,
+  getMyFamily,
+  updateMyFamily,
   checkDuplicate,
   createFamily,
   updateFamily,
@@ -40,6 +43,10 @@ router.get("/temple-qr/:code", getTempleQr);
 router.get("/incoming-transfers", getIncomingTransfers);
 router.post("/incoming-transfers/:transferId/accept", acceptIncomingTransfer);
 router.post("/incoming-transfers/:transferId/reject", rejectIncomingTransfer);
+
+// Self-service My Family endpoints for authenticated family-user (must be before /:id)
+router.get("/my-family", auth, getMyFamily);
+router.put("/my-family", auth, updateMyFamily);
 
 // Family CRUD & Operations
 router.get("/", getFamilies);
