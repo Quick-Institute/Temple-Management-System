@@ -31,7 +31,7 @@ export async function resolveAuditActor(
                     designation: string | null;
                 }>(
                     `SELECT first_name, last_name, role, designation
-                     FROM public.users
+                     FROM registration.users
                      WHERE id = $1
                      LIMIT 1`,
                     [payload.sub]

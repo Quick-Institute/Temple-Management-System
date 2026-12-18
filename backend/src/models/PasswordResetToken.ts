@@ -24,9 +24,9 @@ export const replace = async (
     tokenHash: string,
     expiresAt: Date
 ): Promise<TokenRow> => {
-    await pool.query("DELETE FROM public.password_reset_tokens WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM registration.password_reset_tokens WHERE user_id = $1", [userId]);
     const {rows} = await pool.query<TokenRow>(
-        `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at)
+        `INSERT INTO registration.password_reset_tokens (user_id, token_hash, expires_at)
          VALUES ($1, $2, $3)
          RETURNING ${COLUMNS}`,
         [userId, tokenHash, expiresAt]
@@ -37,7 +37,7 @@ export const replace = async (
 export const findByHash = async (tokenHash: string): Promise<TokenRow | undefined> => {
     const {rows} = await pool.query<TokenRow>(
         `SELECT ${COLUMNS}
-         FROM public.password_reset_tokens
+         FROM registration.password_reset_tokens
          WHERE token_hash = $1`,
         [tokenHash]
     );
@@ -46,14 +46,14 @@ export const findByHash = async (tokenHash: string): Promise<TokenRow | undefine
 
 export const consume = async (id: string) => {
     await pool.query(
-        "UPDATE public.password_reset_tokens SET consumed_at = now() WHERE id = $1",
+        "UPDATE registration.password_reset_tokens SET consumed_at = now() WHERE id = $1",
         [id]
     );
 };
 
 /** Used when the password changes by any route, so no reset link survives it. */
 export const removeForUser = async (userId: string) => {
-    await pool.query("DELETE FROM public.password_reset_tokens WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM registration.password_reset_tokens WHERE user_id = $1", [userId]);
 };
 
 /**
@@ -65,7 +65,7 @@ export const removeForUser = async (userId: string) => {
  */
 export const removeOthers = async (userId: string, keepId: string) => {
     await pool.query(
-        "DELETE FROM public.password_reset_tokens WHERE user_id = $1 AND id <> $2",
+        "DELETE FROM registration.password_reset_tokens WHERE user_id = $1 AND id <> $2",
         [userId, keepId]
     );
 };

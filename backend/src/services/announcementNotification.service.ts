@@ -1,10 +1,13 @@
-import pool from "../config/database.js";
+﻿import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 
 type Recipient = {
     id: string;
+    email: string;
+    first_name: string;
+    email_verified: boolean;
 };
 
 type DispatchInput = {
@@ -49,7 +52,7 @@ const deliverEmailNotice = async (notice: Notification.Notification): Promise<vo
     await Notification.updateStatus(notice.id, notice.templeId, status, result.sent ? new Date() : null);
 };
 
-/** Persist idempotent in-app system notifications for eligible users in the temple audience. */
+/** Persist idempotent in-app notices and record a complete dispatch attempt. */
 export const notifyCommunicationAudience = async (input: DispatchInput): Promise<void> => {
     const sourceType = input.entityType.startsWith("announcement") ? "announcement" : "event";
     const attempt = await DispatchAttempt.start(input.templeId, sourceType, input.entityId);
@@ -68,13 +71,9 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
 
     const {rows} = await pool.query<Recipient>(
         `SELECT u.id, u.email, u.first_name, u.email_verified
-         FROM public.users u
-                  JOIN public.temples rt ON rt.id = u.temple_id
-                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-        `SELECT u.id
          FROM registration.users u
-         JOIN registration.temples rt ON rt.id = u.temple_id
-         JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+                  JOIN registration.temples rt ON rt.id = u.temple_id
+                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
          WHERE pt.id = $1
            AND u.status = 'active'
            AND (
@@ -87,6 +86,7 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         [input.templeId, input.audienceType, village, specificIds]
     );
     eligibleRecipients = rows.length;
+
     for (const recipient of rows) {
         try {
             const created = await Notification.createOnce({
@@ -101,6 +101,8 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             });
             if (created) createdNotifications += 1;
             else duplicatesSkipped += 1;
+            // The current user schema has no announcement email preference/consent field.
+            // Keep the in-app notice and defer external email until consent can be represented.
             if (input.entityType.startsWith("announcement")) continue;
             if (!mailConfigured() || !recipient.email_verified) continue;
 
@@ -160,7 +162,6 @@ export const notifyPublishedAnnouncement = async (input: {
     audienceType: input.audienceType,
     audienceDetails: input.audienceDetails,
 });
-
 export const notifyCancelledAnnouncement = async (input: {
     templeId: string;
     announcementId: string;
@@ -177,3 +178,4 @@ export const notifyCancelledAnnouncement = async (input: {
     audienceType: input.audienceType,
     audienceDetails: input.audienceDetails,
 });
+

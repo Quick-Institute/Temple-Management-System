@@ -6,6 +6,7 @@ import { resolveCommunicationPermissions } from "../middleware/communicationPerm
 import * as Notification from "../models/Notification.js";
 import * as AnnouncementRead from "../models/AnnouncementRead.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
+import {mailConfigured} from "../utils/mailer.js";
 import pool from "../config/database.js";
 import { calculateReadRate } from "../utils/notificationAnalytics.js";
 import {requireAnnouncementManage, requireAnnouncementView} from "../middleware/communicationPermissions.js";
@@ -92,7 +93,7 @@ export const listNotificationManagement = async (
         const countValues = [...filterValues];
         const listValues = [...filterValues, pageSize, offset];
 
-        const [totalsResult, countResult, recentResult, monitoringResult] = await Promise.all([
+        const [totalsResult, countResult, recentResult, monitoringResult, channelsResult, deliveryRecentResult] = await Promise.all([
             pool.query(
                 `SELECT COUNT(*)::int AS all,
                         COUNT(*) FILTER (WHERE "status" <> 'read' AND "readAt" IS NULL)::int AS unread,
@@ -129,6 +130,35 @@ export const listNotificationManagement = async (
                    (SELECT json_build_object('sourceType', "sourceType", 'sourceId', "sourceId", 'attemptNumber', "attemptNumber", 'failureReason', "failureReason", 'startedAt', "startedAt") FROM public.communication_notification_dispatch_attempts WHERE "templeId" = $1 AND "status" = 'failed' ORDER BY "startedAt" DESC LIMIT 1) AS "lastFailure"`,
                 [templeId]
             ),
+            pool.query(
+                `SELECT "channel", COUNT(*)::int AS count,
+                        COUNT(*) FILTER (WHERE "status" = 'failed')::int AS failed
+                 FROM public.communication_notifications
+                 WHERE "templeId" = $1
+                 GROUP BY "channel"
+                 ORDER BY "channel"`,
+                [templeId]
+            ),
+            pool.query(
+                `SELECT n."id", n."channel", n."title", n."status", n."createdAt",
+                        delivery."provider" AS "deliveryProvider",
+                        delivery."status" AS "deliveryStatus",
+                        delivery."errorMessage" AS "deliveryError",
+                        delivery."attemptCount" AS "deliveryAttempts"
+                 FROM public.communication_notifications n
+                 LEFT JOIN LATERAL (
+                    SELECT d."provider", d."status", d."errorMessage", d."attemptCount"
+                    FROM public.notification_deliveries d
+                    WHERE d."notificationId" = n."id"
+                    ORDER BY d."createdAt" DESC
+                    LIMIT 1
+                 ) delivery ON TRUE
+                 WHERE n."templeId" = $1
+                   AND n."channel" <> 'in_app'
+                 ORDER BY n."createdAt" DESC
+                 LIMIT 20`,
+                [templeId]
+            ),
         ]);
         const totals = totalsResult.rows[0];
         totals.readRate = calculateReadRate(totals.read, totals.all);
@@ -138,6 +168,15 @@ export const listNotificationManagement = async (
                 totals,
                 monitoring: monitoringResult.rows[0],
                 recent: recentResult.rows,
+                channels: channelsResult.rows,
+                providers: {
+                    in_app: true,
+                    email: mailConfigured(),
+                    sms: false,
+                    whatsapp: false,
+                    push: false,
+                },
+                deliveryRecent: deliveryRecentResult.rows,
                 pagination: {
                     page,
                     pageSize,
@@ -211,8 +250,8 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
         const pageValues = [...params, pageSize, (page - 1) * pageSize];
         const [aggregate, count, recipients, latestAttempt] = await Promise.all([
             pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE n."status" = 'read' OR n."readAt" IS NOT NULL)::int AS read, COUNT(*) FILTER (WHERE n."status" <> 'read' AND n."readAt" IS NULL)::int AS unread FROM public.communication_notifications n WHERE ${common}`, [templeId, prefix, sourceId]),
-            pool.query(`SELECT COUNT(*)::int AS total FROM public.communication_notifications n LEFT JOIN registration.users u ON u.id = n."recipientUserId" WHERE ${common}${matchStatus}${searchClause}`, countValues),
-            pool.query(`SELECT NULLIF(BTRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "recipientName", CASE WHEN n."status" = 'read' OR n."readAt" IS NOT NULL THEN 'read' ELSE 'unread' END AS "readStatus", n."readAt", n."createdAt" FROM public.communication_notifications n LEFT JOIN registration.users u ON u.id = n."recipientUserId" WHERE ${common}${matchStatus}${searchClause} ORDER BY n."createdAt" DESC, n."id" ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, pageValues),
+            pool.query(`SELECT COUNT(*)::int AS total FROM public.communication_notifications n LEFT JOIN registration.users u ON u.id::text = n."recipientUserId" WHERE ${common}${matchStatus}${searchClause}`, countValues),
+            pool.query(`SELECT NULLIF(BTRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "recipientName", CASE WHEN n."status" = 'read' OR n."readAt" IS NOT NULL THEN 'read' ELSE 'unread' END AS "readStatus", n."readAt", n."createdAt" FROM public.communication_notifications n LEFT JOIN registration.users u ON u.id::text = n."recipientUserId" WHERE ${common}${matchStatus}${searchClause} ORDER BY n."createdAt" DESC, n."id" ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, pageValues),
             pool.query(`SELECT "status", "attemptNumber", "eligibleRecipients", "failureReason", "startedAt" FROM public.communication_notification_dispatch_attempts WHERE "templeId" = $1 AND "sourceType" = $2 AND "sourceId" = $3 ORDER BY "attemptNumber" DESC LIMIT 1`, [templeId, sourceType, sourceId]),
         ]);
         const counts = aggregate.rows[0];

@@ -116,6 +116,9 @@ export type NotificationDispatchAttempt = {
 export type NotificationManagementSummary = {
   totals: {all: number; unread: number; read: number; readRate: number}
   monitoring: {pendingDispatches: number; failedNotifications: number; failedDispatchAttempts: number; retryAttempts: number; lastFailure: null | {sourceType: string; sourceId: string; attemptNumber: number; failureReason: string | null; startedAt: string}}
+  channels: Array<{channel: NotificationChannel; count: number; failed: number}>
+  providers: {in_app: boolean; email: boolean; sms: boolean; whatsapp: boolean; push: boolean}
+  deliveryRecent: Array<Pick<CommunicationNotification, 'id' | 'channel' | 'title' | 'status' | 'createdAt' | 'deliveryProvider' | 'deliveryStatus' | 'deliveryError' | 'deliveryAttempts'>>
   pagination: {page: number; pageSize: number; total: number; pageCount: number}
   recent: Array<Omit<CommunicationNotification, 'recipientAddress' | 'recipientUserId'> & {recipientAddress?: never; recipientUserId?: never}>
 }

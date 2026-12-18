@@ -52,10 +52,9 @@ export const resolveCommunicationPermissions = async (
     }
 
     // Retrieve the authenticated user's registration details.
-// Retrieve the authenticated user's registration details.
     const {rows} = await pool.query<RegistrationUser>(
         `SELECT id, role, designation, temple_id, village
-         FROM public.users
+         FROM registration.users
          WHERE id = $1
            AND LOWER(email) = LOWER($2)
            AND status = 'active'
@@ -122,7 +121,7 @@ export const resolveCommunicationPermissions = async (
     const templeResult = await pool.query(
         `SELECT 1
          FROM public."temples" pt
-                  JOIN public.temples rt ON LOWER(rt.code) = LOWER(pt.code)
+                  JOIN registration.temples rt ON LOWER(rt.code) = LOWER(pt.code)
          WHERE pt."id" = $1
            AND rt.id = $2
          LIMIT 1`,

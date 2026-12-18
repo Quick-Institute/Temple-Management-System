@@ -79,7 +79,7 @@ export const listReadDetailsByAnnouncement = async (
                 r."readAt",
                 NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "userName"
          FROM public.announcement_reads r
-                  LEFT JOIN public.users u ON u.id::text = r."userId"
+                  LEFT JOIN registration.users u ON u.id::text = r."userId"
          WHERE r."announcementId" = $1
            AND r."templeId" = $2
            AND r."userId" = ANY ($3::text[])
@@ -101,8 +101,8 @@ export const listEligibleRecipientIds = async (
     const village = typeof audienceDetails?.village === "string" ? audienceDetails.village.trim() : "";
     const {rows} = await pool.query<{ id: string }>(
         `SELECT u.id::text AS id
-         FROM public.users u
-                  JOIN public.temples rt ON rt.id = u.temple_id
+         FROM registration.users u
+                  JOIN registration.temples rt ON rt.id = u.temple_id
                   JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
          WHERE pt.id = $1
            AND u.status = 'active'

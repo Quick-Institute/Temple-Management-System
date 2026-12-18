@@ -33,8 +33,8 @@ const validateEventAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -54,8 +54,8 @@ const validateEventAudience = async (
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
         const {rows} = await pool.query<{ id: string }>(
             `SELECT u.id::text AS id
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'

@@ -143,7 +143,7 @@ export const listByTemple = async (
     const {rows} = await pool.query<AnnouncementRow>(
         `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "createdByName"
          FROM public.communication_announcements a
-                  LEFT JOIN public.users u ON u.id::text = a."createdByUserId"
+                  LEFT JOIN registration.users u ON u.id::text = a."createdByUserId"
          WHERE a."templeId" = $1
          ORDER BY a."createdAt" DESC`,
         [templeId]

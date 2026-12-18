@@ -412,7 +412,7 @@ export const list = async (
                       u."phone"                                              AS "phone",
                       u."designation"                                        AS "designation"
                FROM public."temple_owners" o
-                        LEFT JOIN public.users u ON LOWER(u."email") = LOWER(o."email")
+                        LEFT JOIN registration.users u ON LOWER(u."email") = LOWER(o."email")
                WHERE o."templeId" = t."id"
                ORDER BY o."email"
                LIMIT 1
@@ -1021,7 +1021,7 @@ export const coAdminAssignment = async (
     return rows[0];
 };
 
-/** Resolve a registration member's assigned temple to the communication temple UUID. */
+/** Resolve a member account's assigned temple to the communication temple UUID. */
 export const memberTempleAssignment = async (
     userId: string,
     email: string
@@ -1029,8 +1029,8 @@ export const memberTempleAssignment = async (
     const {rows} = await pool.query<{templeId: string}>(
         `SELECT pt."id" AS "templeId"
          FROM registration.users u
-         JOIN registration.temples rt ON rt."id" = u."temple_id"
-         JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt."code")
+         JOIN registration.temples rt ON rt.id = u.temple_id
+         JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt.code)
          WHERE u."id" = $1 AND LOWER(u."email") = LOWER($2) AND u."status" = 'active'
          LIMIT 1`,
         [userId, email]
