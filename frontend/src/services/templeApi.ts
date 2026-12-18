@@ -11,12 +11,17 @@
 
 import {ApiRequestError} from './authApi'
 import {authService} from './authService'
+import type {TempleAccess} from '../data/templeStatus'
 
 /** The four statuses the register moves through. Matches the frontend's TempleStatus exactly. */
 export type TempleApiStatus =
     | 'Pending approval'
     | 'Active'
     | 'Changes requested'
+    /** The office refused the registration, with a reason (FR-06). */
+    | 'Rejected'
+    /** Live temple whose platform access has been withdrawn (FR-06). Reversible. */
+    | 'Suspended'
     | 'Deletion requested'
     /** Confirmed by the office: disconnected now, erased when `deleteAfter` arrives. */
     | 'Deletion scheduled'
@@ -51,6 +56,8 @@ export type TempleSummary = {
     applicantEmail: string | null
     applicantPhone: string | null
     applicantDesignation: string | null
+    /** What this caller may do with this temple - the same answer `GET /:id` returns. */
+    access?: TempleAccess
 }
 
 /** How many records sit in each status - the tab badges and the header figures. */
@@ -67,6 +74,29 @@ export type TempleListResult = {
     pages: number
     counts: TempleCounts
     temples: TempleSummary[]
+}
+
+/** One row of `GET /api/temple-directory` - the public fields of an approved temple. */
+export type TempleDirectoryRow = {
+    id: string
+    registrationId: string | null
+    name: string
+    type: string | null
+    village: string | null
+    district: string | null
+    province: string | null
+    phone: string | null
+    website: string | null
+    description: string | null
+    facilities: string[]
+    danaSessions: string[]
+}
+
+export type TempleDirectoryResult = {
+    success: true
+    count: number
+    total: number
+    temples: TempleDirectoryRow[]
 }
 
 export type TempleListQuery = {
@@ -185,10 +215,18 @@ export type CoAdminWritePayload = {
     status?: 'Active' | 'Invited' | 'Suspended'
 }
 
-export type TempleRecordResult = { success: true; message?: string; temple: TempleApiRecord }
+export type TempleRecordResult = {
+    success: true
+    message?: string
+    temple: TempleApiRecord
+    /** What the caller may do with this record. Absent only on an older deployment. */
+    access?: TempleAccess
+}
 
 /** The Co-Administrator endpoints answer with the single person they touched, not the record. */
 export type CoAdminResult = { success: true; message?: string; coAdmin: TempleApiCoAdmin }
+
+export type {TempleAccess}
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
@@ -249,9 +287,26 @@ const queryString = (query: TempleListQuery): string => {
 }
 
 export const templeApi = {
-    /** GET /api/temple-records - the whole register, filtered and paged by the server. */
+    /**
+     * GET /api/temple-records - the register, filtered and paged by the server.
+     * Signed-in now, and scoped by the API: the platform role sees everything, a Temple Admin sees
+     * the temples they administer. Public information comes from `directory()` instead.
+     */
     list: (query: TempleListQuery = {}) =>
-        request<TempleListResult>(`/temple-records${queryString(query)}`),
+        request<TempleListResult>(`/temple-records${queryString(query)}`, {signedIn: true}),
+
+    /**
+     * GET /api/temple-directory - approved temples, public fields only. No sign-in needed, so this
+     * is what a transfer destination list or a QR landing page reads.
+     */
+    directory: (query: { search?: string; page?: number; limit?: number } = {}) => {
+        const params = new URLSearchParams()
+        if (query.search?.trim()) params.set('search', query.search.trim())
+        if (query.page && query.page > 1) params.set('page', String(query.page))
+        if (query.limit) params.set('limit', String(query.limit))
+        const text = params.toString()
+        return request<TempleDirectoryResult>(`/temple-directory${text ? `?${text}` : ''}`)
+    },
 
     /** GET /api/temple-records/mine - only the temples this account owns. Needs the JWT. */
     mine: (query: TempleListQuery = {}) =>
@@ -281,6 +336,29 @@ export const templeApi = {
             {method: 'POST', signedIn: true},
         ),
 
+    /** POST /api/temple-records/:id/reject - refuses the registration, with a reason (FR-06). */
+    reject: (id: string, note: string) =>
+        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}/reject`, {
+            method: 'POST',
+            body: {note},
+            signedIn: true,
+        }),
+
+    /** POST /api/temple-records/:id/suspend - withdraws a live temple's access (FR-06). */
+    suspend: (id: string, note?: string) =>
+        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}/suspend`, {
+            method: 'POST',
+            body: note ? {note} : {},
+            signedIn: true,
+        }),
+
+    /** POST /api/temple-records/:id/reinstate - lifts a suspension. */
+    reinstate: (id: string) =>
+        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}/reinstate`, {
+            method: 'POST',
+            signedIn: true,
+        }),
+
     /** POST /api/temple-records/:id/request-changes - sends the request back with a note. */
     requestChanges: (id: string, note: string) =>
         request<{ success: true; message: string; temple: TempleApiRecord }>(
@@ -307,7 +385,7 @@ export const templeApi = {
 
     /** GET /api/temple-records/:id - one whole record, for the detail and edit screens. */
     get: (id: string) =>
-        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}`),
+        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}`, {signedIn: true}),
 
     /** POST /api/temple-records - submits a new temple for approval. The caller becomes owner. */
     create: (payload: TempleWritePayload) =>
