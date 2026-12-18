@@ -22,6 +22,16 @@ export type LoginCredentials = {
 
 const USER_KEY = 'tms.session.user'
 const TOKEN_KEY = 'tms.session.token'
+/* When the API says this token stops working - a stored session past it is dropped, not trusted. */
+const EXPIRES_KEY = 'tms.session.expiresAt'
+/* '1' while a Temple Admin's registration is still waiting for Quick Solutions (PVT) Ltd. */
+const PENDING_KEY = 'tms.session.pendingApproval'
+/*
+ * The "Remember me" answer itself, so the box comes back ticked the next time this browser opens the
+ * sign-in screen instead of resetting to empty and quietly shortening the next session. It holds no
+ * account information - a '1' or a '0'.
+ */
+const REMEMBER_KEY = 'tms.login.remember'
 
 /** The API's four roles onto the six the screens were designed around. */
 const ROLE_BY_API: Record<ApiUser['role'], DemoRole> = {
@@ -76,6 +86,8 @@ export const toSessionUser = (user: ApiUser): DemoUser => {
                 ? user.designationOther
                 : user.designation ?? ROLE_LABEL[role],
         initials: initialsOf(user.firstName, user.lastName, name),
+        /* Carried in the session so every avatar in every shell can draw the same picture at once. */
+        avatarUrl: user.avatarUrl ?? null,
         templeName: user.templeName ?? 'Temple not set',
         contactNumber: user.phone ?? '',
     }
@@ -95,6 +107,79 @@ const readStored = () => {
     return null
 }
 
+/** The stored expiry timestamp, or null. */
+const readExpiry = (): string | null => {
+    try {
+        for (const store of stores()) {
+            const value = store.getItem(EXPIRES_KEY)
+            if (value) return value
+        }
+    } catch {
+        /* private mode */
+    }
+    return null
+}
+
+/** True when the stored token says it is past its own expiry. Missing timestamp counts as alive. */
+const storedExpired = (): boolean => {
+    const value = readExpiry()
+    if (!value) return false
+    const at = Date.parse(value)
+    return Number.isFinite(at) && at <= Date.now()
+}
+
+/**
+ * Puts a session in the store the "Remember me" answer asks for, and empties the other one.
+ *
+ * localStorage survives a browser restart, sessionStorage does not - that is what the checkbox
+ * changes on this side. The token's own lifetime is decided by the API (JWT_EXPIRES_IN versus
+ * JWT_SESSION_EXPIRES_IN), and its `expiresAt` is kept here so a session that has run out is not
+ * shown as signed in.
+ */
+const writeSession = (
+    session: DemoUser,
+    token: string,
+    remember: boolean,
+    extra: { expiresAt?: string; pendingApproval?: boolean } = {},
+): void => {
+    const [local, sessionStore] = stores()
+    const target = remember ? local : sessionStore
+    const other = remember ? sessionStore : local
+    try {
+        target.setItem(USER_KEY, JSON.stringify(session))
+        target.setItem(TOKEN_KEY, token)
+        if (extra.expiresAt) target.setItem(EXPIRES_KEY, extra.expiresAt)
+        else target.removeItem(EXPIRES_KEY)
+        if (extra.pendingApproval) target.setItem(PENDING_KEY, '1')
+        else target.removeItem(PENDING_KEY)
+        other.removeItem(USER_KEY)
+        other.removeItem(TOKEN_KEY)
+        other.removeItem(EXPIRES_KEY)
+        other.removeItem(PENDING_KEY)
+    } catch {
+        /* private mode - the session still works for this tab */
+    }
+}
+
+/** The stored "Remember me" choice - false until the box has been used once. */
+const readRememberChoice = (): boolean => {
+    try {
+        return window.localStorage.getItem(REMEMBER_KEY) === '1'
+    } catch {
+        /* private mode */
+    }
+    return false
+}
+
+/** Remembers the box for next time. No account data, just the choice. */
+const writeRememberChoice = (remember: boolean): void => {
+    try {
+        window.localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0')
+    } catch {
+        /* private mode */
+    }
+}
+
 export const authService = {
     /**
      * Signs in through POST /api/auth/login.
@@ -105,21 +190,80 @@ export const authService = {
      * sign-in screen can offer the right next step.
      */
     login: async ({identifier, password, remember}: LoginCredentials): Promise<DemoUser> => {
-        const {user, token} = await authApi.login(identifier.trim(), password)
+        const {user, token, pendingApproval, expiresAt} = await authApi.login(
+            identifier.trim(),
+            password,
+            remember,
+        )
         const session = toSessionUser(user)
+        writeSession(session, token, remember, {expiresAt, pendingApproval})
+        /* The box keeps its last answer for the next visit. */
+        writeRememberChoice(remember)
+        return session
+    },
 
-        const [local, sessionStore] = stores()
-        const target = remember ? local : sessionStore
-        const other = remember ? sessionStore : local
-        try {
-            target.setItem(USER_KEY, JSON.stringify(session))
-            target.setItem(TOKEN_KEY, token)
-            other.removeItem(USER_KEY)
-            other.removeItem(TOKEN_KEY)
-        } catch {
-            /* private mode - the session still works for this tab */
+    /**
+     * Re-checks a stored session once, when the app starts.
+     *
+     * This is the other half of "Remember me": a remembered token that expired - or an account
+     * deactivated since last time - is dropped here, instead of leaving the person on a dashboard
+     * whose every request fails. An unreachable API is not a sign-out; the session is kept.
+     */
+    restore: async (): Promise<DemoUser | null> => {
+        const stored = readStored()
+        const token = authService.token()
+        if (!stored || !token) return stored?.user ?? null
+
+        if (storedExpired()) {
+            authService.signOut()
+            return null
         }
 
+        try {
+            const {user} = await authApi.me(token)
+            const session = toSessionUser(user)
+            const remembered = Boolean(window.localStorage.getItem(USER_KEY))
+            writeSession(session, token, remembered, {
+                expiresAt: readExpiry() ?? undefined,
+                pendingApproval: authService.pendingApproval(),
+            })
+            return session
+        } catch (error) {
+            /* 401/403: the token is no longer good. Anything else (offline, 5xx) keeps the session. */
+            const status = (error as { status?: number }).status ?? 0
+            if (status === 401 || status === 403) {
+                /*
+                 * Say why. A remembered session that disappears is otherwise indistinguishable from
+                 * "Remember me is broken": the usual reason is a token signed with a different
+                 * JWT_SECRET than the server is running now, which happens after switching .env files
+                 * or restarting against another build.
+                 */
+                console.warn(
+                    '[session] The API would not accept the stored token (HTTP ' + status + '), so it was cleared. ' +
+                    'Sign in again - if this repeats, check that JWT_SECRET has not changed.',
+                )
+                authService.signOut()
+                return null
+            }
+            return stored.user
+        }
+    },
+
+    /**
+     * Rewrites the session after the Settings page saves the profile.
+     *
+     * The top bar reads the name, the initials and the role label out of this record, so the saved
+     * answer replaces it in whichever store holds the session - and it therefore survives a reload.
+     */
+    replace: (user: ApiUser): DemoUser => {
+        const session = toSessionUser(user)
+        const found = readStored()
+        try {
+            const target = found?.store ?? window.sessionStorage
+            target.setItem(USER_KEY, JSON.stringify(session))
+        } catch {
+            /* private mode - the in-memory session still updates */
+        }
         return session
     },
 
@@ -139,11 +283,36 @@ export const authService = {
         return null
     },
 
+    /**
+     * The last "Remember me" answer, for the sign-in screen's initial state.
+     *
+     * Read from storage rather than held in memory, so the box comes back ticked after a reload and
+     * every tab agrees.
+     */
+    rememberChoice: (): boolean => readRememberChoice(),
+
+    /**
+     * True while the signed-in Temple Admin is still waiting for Quick Solutions (PVT) Ltd. to approve the
+     * registration. Every operation is refused by the API until then; the shell says so in a banner.
+     */
+    pendingApproval: (): boolean => {
+        try {
+            for (const store of stores()) {
+                if (store.getItem(PENDING_KEY)) return true
+            }
+        } catch {
+            /* private mode */
+        }
+        return false
+    },
+
     signOut: () => {
         try {
             for (const store of stores()) {
                 store.removeItem(USER_KEY)
                 store.removeItem(TOKEN_KEY)
+                store.removeItem(EXPIRES_KEY)
+                store.removeItem(PENDING_KEY)
             }
         } catch {
             /* nothing to clear */

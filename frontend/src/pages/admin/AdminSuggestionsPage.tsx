@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import { AppShell } from '../../layouts/AppShell';
 import type {Suggestion} from '../SuggestionsPage';
 import {Link} from 'react-router-dom';
 
@@ -191,6 +192,7 @@ export default function AdminSuggestionsPage() {
     );
 
     return (
+        <AppShell>
         <div style={{
             minHeight: '100vh',
             background: '#F0f9ff',
@@ -574,7 +576,6 @@ export default function AdminSuggestionsPage() {
 
             </div>
         </div>
+        </AppShell>
     );
-
-
 }

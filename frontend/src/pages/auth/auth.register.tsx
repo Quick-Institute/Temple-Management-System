@@ -223,6 +223,8 @@ type TextFieldProps = {
     onBlur?: () => void
     error?: string
     full?: boolean
+    maxLength?: number
+    inputMode?: 'numeric' | 'tel' | 'text'
 }
 
 const FieldError = ({id, message}: { id: string; message?: string }) =>
@@ -240,7 +242,9 @@ const TextField = ({
                        onChange,
                        onBlur,
                        error,
-                       full
+                       full,
+                       maxLength,
+                       inputMode
                    }: TextFieldProps) => (
     <div className={full ? 'sm:col-span-2' : undefined}>
         <label className={labelClass} htmlFor={id}>{label}</label>
@@ -253,6 +257,8 @@ const TextField = ({
                 className={inputClass}
                 placeholder={placeholder}
                 autoComplete={autoComplete}
+                maxLength={maxLength}
+                inputMode={inputMode}
                 value={value}
                 aria-invalid={Boolean(error) || undefined}
                 aria-describedby={error ? `${id}-error` : undefined}
@@ -360,7 +366,12 @@ const RegisteredPanel = ({result}: { result: RegisterResult }) => {
                 <header className="text-center">
                     <LotusMark width={168} className="mx-auto mb-1"/>
                     <h1 className={AUTH_HEADING}>{t('auth.regCheckInboxTitle')}</h1>
-                    <p className={AUTH_SUBTITLE}>{t('auth.regCheckInboxSubtitle')}</p>
+                    {/* One step is not the last one for a Temple Admin: an approval follows the click. */}
+                    <p className={AUTH_SUBTITLE}>
+                        {result.user.role === 'temple-admin'
+                            ? t('auth.regCheckInboxSubtitleAdmin')
+                            : t('auth.regCheckInboxSubtitle')}
+                    </p>
                 </header>
 
                 <div role="status" aria-live="polite"
@@ -394,8 +405,10 @@ const RegisteredPanel = ({result}: { result: RegisterResult }) => {
                     </Link>
                 </div>
 
+                {/* A Temple Admin's account is approved by the office before it can be used, so the
+                    note says that outright instead of the general "may need to approve" line. */}
                 <p className="mt-5 border-t border-[#d9d3bf] pt-4 text-center text-[0.8rem] leading-relaxed text-[#5b7285]">
-                    {t('auth.regApproveNote')}
+                    {result.user.role === 'temple-admin' ? t('auth.regApproveNoteAdmin') : t('auth.regApproveNote')}
                 </p>
             </div>
         </AuthShell>
@@ -465,6 +478,9 @@ export const RegisterPage = () => {
        inbox" panel so the details cannot be submitted a second time. */
     const [registered, setRegistered] = useState<RegisterResult | null>(null)
 
+    /* A phone box takes digits and nothing else - the number is ten of them. */
+    const setDigits = (key: keyof Form) => (value: string) => set(key)(value.replace(/\D/g, '').slice(0, 10))
+
     const set = (key: keyof Form) => (value: string) => {
         setForm((current) => ({...current, [key]: value}))
         setErrors((current) => ({...current, [key]: undefined}))
@@ -482,7 +498,7 @@ export const RegisterPage = () => {
 
         if (role !== 'temple-admin') {
             required('templeName', 'Enter the name of your temple.')
-            required('templeCode', 'Enter the temple code given by the temple office.')
+            required('templeCode', 'Enter the temple code given by Quick Solutions (PVT) Ltd.')
         }
 
         required('firstName', t('auth.errFirstNameRequired'))
@@ -490,6 +506,11 @@ export const RegisterPage = () => {
         if (!form.email.trim()) next.email = t('auth.errEmailRequiredShort')
         else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) next.email = t('auth.errEmailInvalidShort')
         required('phone', t('auth.errPhoneRequired'))
+        /*
+         * Ten digits, starting with 0. The API applies the same rule and normalises "+94 ..." to the
+         * ten-digit form, so a number can only belong to one account; here it is caught as you type.
+         */
+        if (form.phone.trim() && !/^0\d{9}$/.test(form.phone.trim())) next.phone = t('auth.errPhoneFormat')
 
         if (role === 'temple-admin') {
             required('designation', t('auth.errDesignationRequired'))
@@ -700,7 +721,8 @@ export const RegisterPage = () => {
                                    error={errors.email}/>
                         <TextField id="phone" label={t('auth.phoneNumber')} icon="phone"
                                    placeholder={t('auth.phonePlaceholder')} type="tel" autoComplete="tel"
-                                   value={form.phone} onChange={set('phone')} error={errors.phone}/>
+                                   maxLength={10} inputMode="numeric"
+                                   value={form.phone} onChange={setDigits('phone')} error={errors.phone}/>
 
                         {/* Committee Member - committee name and designation */}
                         {role === 'committee-member' && (

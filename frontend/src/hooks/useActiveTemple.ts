@@ -254,7 +254,16 @@ export const useActiveTemple = (): {
 
     const temples = state.temples.length ? state.temples : seeded
 
+    /*
+     * The account's own temple comes first. A demo Temple Admin can be listed as the owner of
+     * several records, and picking whichever row arrived first used to open the wrong temple - the
+     * Family Registry then queried a temple that has no households and looked empty.
+     */
+    const ownTempleName = (user?.templeName ?? '').trim().toLowerCase()
     const chosen = temples.find((record) => record.id === stored)
+        ?? (ownTempleName
+            ? temples.find((record) => record.name.trim().toLowerCase() === ownTempleName)
+            : undefined)
         ?? temples.find((record) => record.status === 'Active')
         ?? temples[0]
 
@@ -267,10 +276,32 @@ export const useActiveTemple = (): {
         ?? seededRecords.find((record) => record.status === 'Active')
         ?? seededRecords[0]
 
+    /*
+     * What the screens get while the full record is still on its way.
+     *
+     * The seeded demo record supplies the parts the list endpoint does not carry (address,
+     * incumbent, capacity) so the layout keeps its shape - but the identity always comes from the
+     * API once the API has answered. That matters: the demo ids are `t-rec-1`, `t-rec-2`, ..., and a
+     * page that sent one of those to /api/temple-records/<id> got 404 while
+     * /api/temples/<id>/notifications answered 403, filling the console with two errors per visit.
+     * The seeded record is still the whole story when nobody is signed in or the API is unreachable.
+     */
+    const fallbackTemple: TempleRecord | undefined = chosen && state.temples.length
+        ? {
+            ...(seededTemple ?? ({} as TempleRecord)),
+            id: chosen.id,
+            name: chosen.name,
+            registrationId: chosen.registrationId ?? '',
+            status: chosen.status,
+            village: chosen.village || seededTemple?.village || '',
+            district: chosen.district || seededTemple?.district || '',
+        }
+        : seededTemple
+
     const temple = (liveRecord.record
         && (!chosen || liveRecord.record.id === chosen.id))
         ? liveRecord.record
-        : seededTemple
+        : fallbackTemple
 
     const setTempleId = useCallback((id: string) => selectTemple(id), [])
 

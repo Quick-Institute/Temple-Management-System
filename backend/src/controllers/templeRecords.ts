@@ -62,8 +62,18 @@ export const list = async (req: Request, res: Response) => {
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
 
+    /*
+     * A Super Administrator owns no temple - every temple belongs to the Temple Admins listed in
+     * temple_owners - so filtering by their own email would answer with an empty list. That empty
+     * answer is worse than it looks: the header switcher then has no temples to work on and the shell
+     * falls back to the demo records it ships, which is how a platform administrator ended up looking
+     * at a temple that exists only in the browser, with no households and no staff behind it.
+     * They administer the platform, so they get the whole register and may open any of it.
+     */
+    const platformWide = isSuperAdmin(req);
+
     await listResponse(res, {
-        ownerEmail: req.user.email,
+        ownerEmail: platformWide ? undefined : req.user.email,
         status: strParam(req.query.status),
         search: strParam(req.query.search),
         /*
@@ -119,11 +129,23 @@ const isSuperAdmin = (req: AuthedRequest): boolean => {
 };
 
 /** Loads the record and checks the caller may change it. */
-const loadForWrite = async (req: AuthedRequest, id: string, options: { superAdmin?: boolean } = {}) => {
+const loadForWrite = async (
+    req: AuthedRequest,
+    id: string,
+    options: { superAdmin?: boolean; templeAdminOnly?: boolean } = {}
+) => {
     const temple = await TempleRecord.findById(id);
     if (!temple) throw ApiError.notFound("Temple not found.");
 
     const email = callerEmail(req);
+
+    /* Refused before the super-admin shortcut below, so "only the Temple Admin" really means only. */
+    if (options.templeAdminOnly && isSuperAdmin(req)) {
+        throw new ApiError(403, "Only this temple's own administrator can manage its Co-Administrators.", {
+            code: "TEMPLE_ADMIN_ONLY",
+        });
+    }
+
     if (isSuperAdmin(req)) return {temple, email};
 
     if (options.superAdmin) {
@@ -315,7 +337,14 @@ export const cancelDeletion = async (req: AuthedRequest, res: Response) => {
     res.json({success: true, message: "Deletion cancelled.", temple: updated});
 };
 
-/* ------------------------------ Co-Administrators ------------------------- */
+/* ------------------------------ Co-Administrators -------------------------
+ *
+ * Co-Administrators are Quick Solutions (PVT) Ltd.'s own staff, so this corner is not the system
+ * administrator's to touch: every write below passes {templeAdminOnly: true} to loadForWrite, which
+ * means only the Temple Admin named in temple_owners may appoint, change or remove one. A Super
+ * Administrator can still read the list - it is part of the record they review - and gets a 403 on
+ * every write here, which is what the Settings and Temple Information screens rely on.
+ */
 
 const coAdminConflict = async (email: string, templeId: string) => {
     const existing = await TempleRecord.coAdminAssignment(email);
@@ -334,7 +363,7 @@ const coAdminConflict = async (email: string, templeId: string) => {
 /** POST /api/temple-records/:id/co-admins */
 export const addCoAdmin = async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id ?? "").trim();
-    const {temple} = await loadForWrite(req, id);
+    const {temple} = await loadForWrite(req, id, {templeAdminOnly: true});
     assertStatus(temple, editable, "appoint a Co-Administrator to");
 
     const parsed = validateCoAdmin((req.body ?? {}) as Record<string, unknown>);
@@ -349,7 +378,7 @@ export const addCoAdmin = async (req: AuthedRequest, res: Response) => {
 export const updateCoAdmin = async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id ?? "").trim();
     const coAdminId = String(req.params.coAdminId ?? "").trim();
-    const {temple} = await loadForWrite(req, id);
+    const {temple} = await loadForWrite(req, id, {templeAdminOnly: true});
     assertStatus(temple, editable, "change a Co-Administrator of");
 
     /* PATCH: only the fields that were sent are validated and written, so { "status": "Suspended" }
@@ -385,11 +414,72 @@ export const updateCoAdmin = async (req: AuthedRequest, res: Response) => {
 export const removeCoAdmin = async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id ?? "").trim();
     const coAdminId = String(req.params.coAdminId ?? "").trim();
-    const {temple} = await loadForWrite(req, id);
+    const {temple} = await loadForWrite(req, id, {templeAdminOnly: true});
     assertStatus(temple, editable, "remove a Co-Administrator from");
 
     const removed = await TempleRecord.removeCoAdmin(id, coAdminId);
     if (!removed) throw ApiError.notFound("Co-Administrator not found.");
 
     res.json({success: true, message: "Co-Administrator removed."});
+};
+/* ---------------------------------------------------------------------------
+ * Co-Administrators: the list, and the permission matrix
+ * ------------------------------------------------------------------------- */
+
+/**
+ * GET /api/temple-records/:id/co-admins
+ *
+ * One read for the whole section: the people, the modules the matrix has a column for, the levels a
+ * cell may take, and whether this caller may change any of it. The screen never has to guess.
+ */
+export const listCoAdmins = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const temple = await TempleRecord.findById(id);
+    if (!temple) throw ApiError.notFound("Temple not found.");
+
+    const email = callerEmail(req);
+    const isOwner = await TempleRecord.isOwner(id, email);
+    const canManage = isOwner && !isSuperAdmin(req) && editable.includes(temple.status);
+
+    res.json({
+        success: true,
+        canManage,
+        reason: canManage
+            ? null
+            : !isOwner
+                ? "Only this temple's own administrator can manage its Co-Administrators."
+                : `Co-Administrators cannot be changed while the temple is "${temple.status}".`,
+        coAdmins: temple.coAdmins,
+        modules: TempleRecord.CO_ADMIN_MODULES,
+        levels: TempleRecord.CO_ADMIN_LEVELS,
+    });
+};
+
+/**
+ * PUT /api/temple-records/:id/co-admins/:coAdminId/permissions
+ *
+ * Body: { "permissions": { "donations": "view", "events": "full" } }
+ *
+ * The whole object is replaced, so a module left out is a module taken away. Unknown module names
+ * and unknown levels are dropped rather than stored - the matrix can only show the three levels, and
+ * silently keeping something else would make the next read disagree with what was saved.
+ */
+export const updateCoAdminPermissions = async (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id ?? "").trim();
+    const coAdminId = String(req.params.coAdminId ?? "").trim();
+    if (!coAdminId) throw ApiError.badRequest("A Co-Administrator id is required.");
+
+    const {temple} = await loadForWrite(req, id, {templeAdminOnly: true});
+    assertStatus(temple, editable, "change the permissions of a Co-Administrator of");
+
+    const current = await TempleRecord.coAdminPermissions(id, coAdminId);
+    if (!current) throw ApiError.notFound("Co-Administrator not found.");
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const permissions = TempleRecord.normalisePermissions(body.permissions ?? body);
+
+    const coAdmin = await TempleRecord.setCoAdminPermissions(id, coAdminId, permissions);
+    if (!coAdmin) throw ApiError.notFound("Co-Administrator not found.");
+
+    res.json({success: true, message: "Permissions saved.", coAdmin});
 };

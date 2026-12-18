@@ -1,0 +1,198 @@
+import {authService} from './authService'
+
+const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+
+export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'published' | 'cancelled' | 'rejected'
+export type AudienceType = 'all_families' | 'committee' | 'village' | 'specific_families'
+export type AnnouncementStatus = 'draft' | 'scheduled' | 'published' | 'archived' | 'cancelled'
+export type AnnouncementPriority = 'low' | 'normal' | 'high' | 'urgent'
+export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'whatsapp' | 'push'
+export type NotificationStatus = 'pending' | 'processing' | 'sent' | 'delivered' | 'failed' | 'read'
+
+export type CommunicationEvent = {
+  id: string
+  templeId: string
+  title: string
+  description: string | null
+  category: string | null
+  venue: string | null
+  startAt: string
+  endAt: string | null
+  isRecurring: boolean
+  recurrenceRule: Record<string, unknown>
+  audience: Record<string, unknown>
+  status: EventStatus
+  createdAt: string
+  updatedAt: string
+}
+
+export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & {status?: EventStatus}
+
+export type AnnouncementRecipient = {id: string; name: string; village: string | null}
+
+export type AnnouncementAttachment = {
+  id: string
+  announcementId: string
+  templeId: string
+  fileName: string
+  fileUrl: string
+  mimeType: string
+  fileSize: number
+  createdAt: string
+  downloadUrl: string
+}
+
+export type AnnouncementReadReceipt = {
+  id: string
+  announcementId: string
+  templeId: string
+  userId: string
+  userName: string | null
+  readAt: string
+}
+
+export type CommunicationAnnouncement = {
+  id: string
+  templeId: string
+  title: string
+  content: string
+  priority: AnnouncementPriority
+  audienceType: AudienceType
+  audienceDetails?: Record<string, unknown> | null
+  status: AnnouncementStatus
+  scheduledAt: string | null
+  publishedAt: string | null
+  expiresAt: string | null
+  createdByUserId?: string
+  createdByName?: string | null
+  updatedByUserId: string | null
+  createdAt: string
+  updatedAt: string
+  isRead?: boolean
+  readAt?: string | null
+  cancellationReason?: string | null
+  cancelledByUserId?: string | null
+  cancelledAt?: string | null
+}
+
+export type AnnouncementReadSummary = {
+  data: AnnouncementReadReceipt[]
+  counts: {eligible: number; read: number; unread: number}
+}
+
+export type AnnouncementInput = Pick<CommunicationAnnouncement, 'title' | 'content' | 'priority' | 'audienceType' | 'status' | 'scheduledAt' | 'expiresAt'> & {audienceDetails: Record<string, unknown> | null}
+
+export type CommunicationNotification = {
+  id: string
+  templeId: string
+  recipientUserId: string | null
+  recipientAddress: string | null
+  channel: NotificationChannel
+  title: string
+  message: string
+  relatedEntityType: string | null
+  relatedEntityId: string | null
+  status: NotificationStatus
+  scheduledAt: string | null
+  sentAt: string | null
+  readAt: string | null
+  createdAt: string
+  deliveryProvider?: string | null
+  deliveryStatus?: string | null
+  deliveryError?: string | null
+  deliveryAttempts?: number | null
+}
+
+export type NotificationManagementSummary = {
+  totals: {all: number; unread: number; failed: number; delivered: number}
+  channels: Array<{channel: NotificationChannel; count: number; failed: number}>
+  providers: {in_app: boolean; email: boolean; sms: boolean; whatsapp: boolean; push: boolean}
+  recent: Array<Omit<CommunicationNotification, 'recipientAddress'> & {recipientAddress?: never; deliveryProvider?: string | null; deliveryStatus?: string | null; deliveryError?: string | null; deliveryAttempts?: number | null}>
+}
+
+type ApiEnvelope<T> = {success: boolean; message?: string; data: T; count?: number}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init.body instanceof FormData ? {} : init.body ? {'Content-Type': 'application/json'} : {}),
+        ...(authService.token() ? {Authorization: `Bearer ${authService.token()}`} : {}),
+        ...init.headers,
+      },
+    })
+  } catch {
+    throw new Error('Cannot reach the Temple Management System API. Check the server connection and try again.')
+  }
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null) as {message?: string; errors?: Record<string, string>} | null
+    const error = new Error(errorBody?.message || `Request failed (${response.status}).`) as Error & {status?: number; fields?: Record<string, string>}
+    error.status = response.status
+    error.fields = errorBody?.errors
+    throw error
+  }
+  return response.json() as Promise<T>
+}
+
+const templePath = (templeId: string) => `/temples/${encodeURIComponent(templeId)}`
+const json = (method: string, body?: unknown): RequestInit => ({method, ...(body === undefined ? {} : {body: JSON.stringify(body)})})
+
+export const communicationsApi = {
+  events: {
+    list: async (templeId: string) => (await request<ApiEnvelope<CommunicationEvent[]>>(`${templePath(templeId)}/events`)).data,
+    create: async (templeId: string, input: EventInput) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events`, json('POST', input))).data,
+    update: async (templeId: string, id: string, input: Partial<EventInput> & {status?: EventStatus}) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('PATCH', input))).data,
+    remove: (templeId: string, id: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('DELETE')),
+  },
+  announcements: {
+    list: async (templeId: string) => (await request<ApiEnvelope<CommunicationAnnouncement[]>>(`${templePath(templeId)}/announcements`)).data,
+    recipients: async (templeId: string) => (await request<ApiEnvelope<AnnouncementRecipient[]>>(`${templePath(templeId)}/announcements/recipients`)).data,
+    villages: async (templeId: string) => (await request<ApiEnvelope<string[]>>(`${templePath(templeId)}/announcements/villages`)).data,
+    create: async (templeId: string, input: AnnouncementInput) => (await request<ApiEnvelope<CommunicationAnnouncement>>(`${templePath(templeId)}/announcements`, json('POST', input))).data,
+    update: async (templeId: string, id: string, input: Partial<AnnouncementInput>) => (await request<ApiEnvelope<CommunicationAnnouncement>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}`, json('PATCH', input))).data,
+    cancel: async (templeId: string, id: string, reason: string) => (await request<ApiEnvelope<CommunicationAnnouncement>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/cancel`, json('POST', {reason}))).data,
+    remove: (templeId: string, id: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}`, json('DELETE')),
+    attachments: async (templeId: string, id: string) => (await request<ApiEnvelope<AnnouncementAttachment[]>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/attachments`)).data,
+    reads: async (templeId: string, id: string) => {
+      const response = await request<ApiEnvelope<AnnouncementReadReceipt[]> & {counts: AnnouncementReadSummary['counts']}>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/reads`)
+      return {data: response.data, counts: response.counts}
+    },
+    upload: async (templeId: string, id: string, files: File[], uploadId?: string) => {
+      const form = new FormData()
+      files.forEach(file => form.append('files', file))
+      const headers: Record<string, string> = {}
+      if (uploadId) {
+        if (files.length !== 1) throw new Error('Retry-safe uploads must contain exactly one file.')
+        const bytes = await files[0].arrayBuffer()
+        const digest = await crypto.subtle.digest('SHA-256', bytes)
+        const contentHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
+        headers['X-Upload-Id'] = uploadId
+        headers['X-Upload-Content-SHA256'] = contentHash
+      }
+      return (await request<ApiEnvelope<AnnouncementAttachment[]>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/attachments`, {method: 'POST', body: form, headers})).data
+    },
+    deleteAttachment: (templeId: string, id: string, attachmentId: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`, json('DELETE')),
+    markRead: (templeId: string, id: string) => request<ApiEnvelope<{id: string; readAt: string}>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/read`, json('POST', {})),
+  },
+  notifications: {
+    mine: async (templeId: string) => (await request<ApiEnvelope<CommunicationNotification[]>>(`${templePath(templeId)}/notifications`)).data,
+    markRead: async (templeId: string, id: string) => (await request<ApiEnvelope<CommunicationNotification>>(`${templePath(templeId)}/notifications/${encodeURIComponent(id)}/read`, json('PATCH', {}))).data,
+    management: async (templeId: string) => (await request<ApiEnvelope<NotificationManagementSummary>>(`${templePath(templeId)}/notifications/management`)).data,
+  },
+  downloadAttachment: async (templeId: string, announcementId: string, attachmentId: string, fileName: string) => {
+    const response = await fetch(`${BASE_URL}${templePath(templeId)}/announcements/${encodeURIComponent(announcementId)}/attachments/${encodeURIComponent(attachmentId)}/download`, {
+      headers: authService.token() ? {Authorization: `Bearer ${authService.token()}`} : {},
+    })
+    if (!response.ok) throw new Error('The attachment could not be downloaded. Please try again.')
+    const url = URL.createObjectURL(await response.blob())
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = fileName
+    anchor.click()
+    URL.revokeObjectURL(url)
+  },
+}

@@ -32,6 +32,8 @@ export type ApiUser = {
     emailVerified: boolean
     emailVerifiedAt: string | null
     status: string
+    /** The URL of the uploaded picture (`/uploads/avatar/...`), or null. */
+    avatarUrl?: string | null
     createdAt?: string
     updatedAt?: string
 }
@@ -59,8 +61,14 @@ export type RegisterResult = {
 export type LoginResult = {
     success: true
     message: string
+    /** True for a Temple Admin whose registration Quick Solutions (PVT) Ltd. has not approved yet. */
+    pendingApproval?: boolean
     user: ApiUser
     token: string
+    /** What the API did with the "Remember me" box: a long-lived token, or a session-only one. */
+    rememberMe?: boolean
+    /** ISO timestamp when that token stops working - the client stores it and drops a dead session. */
+    expiresAt?: string
 }
 
 export type VerifyResult = {
@@ -198,9 +206,14 @@ async function request<T>(path: string, {method = 'POST', body, token}: RequestO
 }
 
 export const authApi = {
-    /** POST /api/auth/login - JWT plus the signed-in user. */
-    login: (email: string, password: string) =>
-        request<LoginResult>('/auth/login', {body: {email, password}}),
+    /**
+     * POST /api/auth/login - JWT plus the signed-in user.
+     *
+     * `rememberMe` decides how long that token lives: ticked, the person stays signed in for
+     * JWT_EXPIRES_IN; unticked, the API mints a session-only token (JWT_SESSION_EXPIRES_IN).
+     */
+    login: (email: string, password: string, rememberMe = false) =>
+        request<LoginResult>('/auth/login', {body: {email, password, rememberMe}}),
 
     /** POST /api/auth/register - creates the account and sends the confirmation email. */
     register: (payload: RegisterPayload) =>

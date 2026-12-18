@@ -3,13 +3,13 @@ import {Link, Navigate, useLocation, useNavigate, useParams} from 'react-router-
 import {
     ArrowLeft,
     Banknote,
-    Building2,
     CalendarCheck,
     CalendarClock,
     CircleAlert,
     CircleCheck,
     FileText,
     Landmark,
+    Loader2,
     Lock,
     Mail,
     MapPin,
@@ -26,17 +26,18 @@ import {
     UserCog,
     UserPlus,
     Users2,
+    X,
 } from 'lucide-react'
-import {AppShell} from '../../layouts/AppShell'
-import TempleFooterWave from '../../components/TempleFooterWave'
+import {AppShell} from '../../layouts/AppShell.tsx'
+import TempleFooterWave from '../../components/TempleFooterWave.tsx'
 import {useTranslation} from 'react-i18next'
-import type {CoAdministrator, TempleRecord} from '../../data/templeStatus'
-import {canDrop, coAdminRoleShort, daysUntilErase, prettyDate, statusTone} from '../../data/templeStatus'
-import {DISTRICTS} from '../../data/temples'
-import {adminRoutes} from '../../routes/adminRoutes'
-import {useAuth} from '../../context/AuthContext'
-import {refreshMyTemples} from '../../hooks/useActiveTemple'
-import {usePermissions} from '../../hooks/usePermissions'
+import type {CoAdministrator, TempleRecord} from '../../data/templeStatus.ts'
+import {canDrop, coAdminRoleShort, daysUntilErase, prettyDate} from '../../data/templeStatus.ts'
+import {DISTRICTS} from '../../data/temples.ts'
+import {adminRoutes} from '../../routes/adminRoutes.ts'
+import {useAuth} from '../../context/AuthContext.tsx'
+import {refreshMyTemples} from '../../hooks/useActiveTemple.ts'
+import {usePermissions} from '../../hooks/usePermissions.ts'
 import {
     canAppointCoAdminFor,
     canCreateTemple,
@@ -44,51 +45,60 @@ import {
     canEditTempleRecord,
     canRestoreTempleRecord,
     canReviewTemples,
-} from '../../data/templeAccess'
-import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess'
-import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision'
-import {ApiRequestError} from '../../services/authApi'
-import {templeApi} from '../../services/templeApi'
-import {toTempleRecord} from '../../services/templeRecord'
+} from '../../data/templeAccess.ts'
+import {PageHero} from '../../components/temple/FormPageKit.tsx'
+import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess.tsx'
+import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision.tsx'
+import {CoAdminPermissionTable} from '../../components/temple/CoAdminPermissionTable.tsx'
+import {CO_ADMIN_MODULES, grantedCount} from '../../data/coAdminPermissions.ts'
+import {ApiRequestError} from '../../services/authApi.ts'
+import {templeApi} from '../../services/templeApi.ts'
+import {toTempleRecord} from '../../services/templeRecord.ts'
 
 /** A message from the API that reads the way the screen needs it to. */
 const messageOf = (error: unknown): string =>
     error instanceof ApiRequestError || error instanceof Error ? error.message : 'Something went wrong.'
 
 /** One label above one value - the only row style on this page. */
-const Row = ({label, children}: { label: string; children: React.ReactNode }) => (
-    <div className="border-b border-line-soft py-3">
-        <div className="text-[0.92rem] font-semibold tracking-[0.06em] text-muted uppercase">{label}</div>
-        <div className="mt-0.5 text-[1.18rem] font-medium wrap-break-word text-ink">{children}</div>
+const Row = ({label, wide, children}: {
+    label: string
+    /** A long value (an address, a note) takes the whole width of the two-column grid. */
+    wide?: boolean
+    children: React.ReactNode
+}) => (
+    <div className={`border-b border-[#E7EEF5] py-2.5 last:border-b-0 ${wide ? 'sm:col-span-2' : ''}`}>
+        <div className="text-[11px] font-bold tracking-wider text-sage-900 uppercase">{label}</div>
+        <div className={`mt-0.5 text-[0.95rem] leading-relaxed font-medium wrap-break-word ${
+            children === '-' || children === '' ? 'text-muted' : 'text-[#0F172A]'
+        }`}>{children}</div>
     </div>
 )
 
-const Card = ({icon, title, action, children}: {
+/**
+ * One group of facts inside the record: a heading, then its rows. Everything lives in ONE section -
+ * the page is read top to bottom, so nothing is hidden behind a tab.
+ */
+const Block = ({icon, title, action, first, grid, children}: {
     icon: React.ReactNode
     title: string
     action?: React.ReactNode
+    /** The first group has no hairline above it. */
+    first?: boolean
+    /** Short facts sit two abreast, so the record stays one screen tall on a wide display. */
+    grid?: boolean
     children: React.ReactNode
 }) => (
-    <section className="section-card">
-        <div className="section-card-head">
-            <span
-                className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-accent-gold-50 text-status-amber">{icon}</span>
-            <h2 className="font-temple text-[1.32rem] font-semibold text-ink">{title}</h2>
+    <div className={`${first ? '' : 'border-t border-[#E7EEF5]'} py-3.5`}>
+        <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-[#E6F3FB] text-[#0c7bb3]">
+                {icon}
+            </span>
+            <h2 className="text-[1rem] font-bold text-[#0F172A]">{title}</h2>
             {action && <span className="ml-auto">{action}</span>}
         </div>
-        <div className="px-4 sm:px-5">{children}</div>
-    </section>
+        <div className={grid ? 'mt-1 grid gap-x-8 sm:grid-cols-2' : 'mt-1'}>{children}</div>
+    </div>
 )
-
-const TABS = [
-    {key: 'summary', labelKey: 'details.summary'},
-    {key: 'place', labelKey: 'details.whereItIs'},
-    {key: 'people', labelKey: 'details.people'},
-    {key: 'facilities', labelKey: 'details.facilitiesDana'},
-    {key: 'documents', labelKey: 'details.documents'},
-] as const
-
-type TabKey = typeof TABS[number]['key']
 
 export const TempleDetailsPage = () => {
     const {id} = useParams<{ id: string }>()
@@ -108,8 +118,11 @@ export const TempleDetailsPage = () => {
     const [actionError, setActionError] = useState<string | null>(null)
     /* Which Co-Administrator is open in the form: a new one (null draft) or one being edited. */
     const [coAdminForm, setCoAdminForm] = useState<{ admin: CoAdministrator | null } | null>(null)
+    /* Which Co-Administrator's permission table is open - one at a time keeps the card readable. */
+    const [permissionFor, setPermissionFor] = useState<string | null>(null)
+    /* Which Co-Administrator is waiting for the "Remove this appointment?" confirmation. */
+    const [removing, setRemoving] = useState<string | null>(null)
     const location = useLocation()
-    const [tab, setTab] = useState<TabKey>('summary')
     const flashState = location.state as { flash?: string; warning?: string } | null
     const flash = flashState?.flash
     const flashWarning = flashState?.warning
@@ -231,43 +244,33 @@ export const TempleDetailsPage = () => {
         <AppShell footer={<TempleFooterWave/>}>
             <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
 
-                {/* Header */}
-                <header className="flex flex-col gap-3">
-                    <Link to={adminRoutes.templeInformation}
-                          className="inline-flex w-fit items-center gap-2 text-[1rem] font-semibold text-ink-soft hover:text-ink">
-                        <ArrowLeft size={18}/> {t('details.backToAll')}
-                    </Link>
+                {/* Header - the same hero the Add Temple form opens with, so a record and its form
+                    read as one screen. */}
+                <PageHero
+                    backTo={adminRoutes.templeInformation}
+                    backLabel={t('details.backToAll')}
+                    badges={[
+                        {label: t(`temple.status.${temple.status}`), tone: 'sky'},
+                        {label: t('common.templeAdmin'), tone: 'emerald'},
+                    ]}
+                    lead={`${temple.village}, ${district(temple.district)}`}
+                    title={temple.name}
+                    meta={temple.registrationId ?? t('list.onApproval')}
+                    tagline={t('common.heroTagline')}
+                    verse={{line1: t('common.heroBlessingLine1'), line2: t('common.heroBlessingLine2')}}
+                />
 
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="min-w-0">
-                            <h1 className="font-temple text-[1.85rem] leading-tight font-semibold text-ink sm:text-[2.2rem]">
-                                {temple.name}
-                            </h1>
-                            <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                                <span
-                                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-[1.02rem] font-semibold ${statusTone[temple.status]}`}>
-                                    <span
-                                        className="h-2 w-2 rounded-full bg-current"/>{t(`temple.status.${temple.status}`)}
-                                </span>
-                                <span className="text-[1.08rem] text-ink-soft">
-                                    {temple.village}, {district(temple.district)}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                            {mayEdit && (
-                                <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${temple.id}`}
-                                      className="btn btn-primary">
-                                    <Pencil size={18}/> {t('details.editTemple')}
-                                </Link>
-                            )}
-                            <button type="button" className="btn btn-outline" onClick={() => window.print()}>
-                                <Printer size={18}/> {t('common.print')}
-                            </button>
-                        </div>
-                    </div>
-                </header>
+                <div className="flex flex-wrap gap-2">
+                    {mayEdit && (
+                        <Link to={`${adminRoutes.templeAdd}?mode=edit&id=${temple.id}`}
+                              className="btn btn-primary btn-sm">
+                            <Pencil size={16}/> {t('details.editTemple')}
+                        </Link>
+                    )}
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
+                        <Printer size={16}/> {t('common.print')}
+                    </button>
+                </div>
 
                 {role === 'coAdmin' && (
                     <div
@@ -420,41 +423,35 @@ export const TempleDetailsPage = () => {
                         },
                     ].map((item) => (
                         <div key={item.label}
-                             className="flex items-center gap-3.5 rounded-2xl border border-line bg-paper px-4 py-4">
+                             className="flex items-center gap-3.5 rounded-2xl border border-[#DBE7F1] bg-white px-4 py-4 shadow-[0_1px_2px_rgba(15,43,61,0.05)]">
                             <span className={`grid h-12 w-12 flex-none place-items-center rounded-xl ${item.tone}`}>
                                 {item.icon}
                             </span>
                             <div className="min-w-0">
-                                <div className="text-[1.42rem] leading-tight font-semibold wrap-break-word text-ink">
+                                <div className="text-[1.28rem] leading-tight font-bold wrap-break-word text-[#0F172A]">
                                     {item.value}
                                 </div>
-                                <div className="text-[1.02rem] text-muted">{item.label}</div>
+                                <div
+                                    className="mt-0.5 text-[11px] font-bold tracking-wider text-sage-900 uppercase">
+                                    {item.label}
+                                </div>
                             </div>
                         </div>
                     ))}
                 </div>
 
-                {/* Sections as big tabs - one thing on screen at a time */}
-                <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('details.tabsAria')}>
-                    {TABS.map((item) => {
-                        const active = tab === item.key
-                        return (
-                            <button key={item.key} type="button" role="tab" aria-selected={active}
-                                    onClick={() => setTab(item.key)}
-                                    className={`min-h-12 rounded-full border px-5 text-[1.08rem] font-semibold transition ${
-                                        active
-                                            ? 'border-sage-800 bg-sage-800 text-white'
-                                            : 'border-line bg-white text-ink-soft hover:border-sage-300 hover:bg-sage-50'
-                                    }`}>
-                                {t(item.labelKey)}
-                            </button>
-                        )
-                    })}
-                </div>
+                {/*
+                  * One continuous record. These facts used to sit behind five tabs (Summary, Where it
+                  * is, People, Facilities & Dana, Documents), which hid most of the temple from the
+                  * reader and made the page look like separate screens. They are now one section,
+                  * read top to bottom, grouped by a heading - nothing is hidden behind a click.
+                  */}
+                <section
+                    className="rounded-2xl border border-[#DBE7F1] bg-white shadow-[0_1px_2px_rgba(15,43,61,0.05)]">
+                    <div className="px-4 sm:px-6">
 
-                {tab === 'summary' && (
-                    <div className="grid gap-4 xl:grid-cols-2">
-                        <Card icon={<FileText size={19}/>} title={t('dash.templeInfo')}>
+                        {/* ---------------------------------------------------- temple information */}
+                        <Block icon={<FileText size={18}/>} title={t('dash.templeInfo')} grid first>
                             <Row label={t('temple.form.fName')}>{temple.name}</Row>
                             <Row label={t('temple.form.fType')}>
                                 {opt('type', temple.type)}
@@ -464,17 +461,35 @@ export const TempleDetailsPage = () => {
                             <Row label={t('temple.form.fChief')}>{temple.chiefIncumbent || '-'}</Row>
                             <Row label={t('temple.form.fLand')}>{temple.landExtent || '-'}</Row>
                             {temple.description && (
-                                <div className="py-4">
-                                    <div
-                                        className="text-[0.92rem] font-semibold tracking-[0.06em] text-muted uppercase">
-                                        {t('details.description')}
-                                    </div>
-                                    <p className="mt-1 text-[1.05rem] leading-relaxed text-ink-soft">{temple.description}</p>
-                                </div>
+                                <Row label={t('details.description')} wide>
+                                    <span className="font-normal text-ink-soft">{temple.description}</span>
+                                </Row>
                             )}
-                        </Card>
+                        </Block>
 
-                        <Card icon={<ShieldCheck size={19}/>} title={t('details.registration')}>
+                        {/* ------------------------------------------------------------- where it is */}
+                        <Block icon={<MapPin size={18}/>} title={t('details.whereItIs')} grid>
+                            <Row label={t('temple.form.fAddress')} wide>{temple.address || '-'}</Row>
+                            <Row label={t('temple.form.fVillage')}>{temple.village}</Row>
+                            <Row label={t('temple.form.fGN')}>{temple.gnDivision || '-'}</Row>
+                            <Row label={t('temple.form.fDS')}>{temple.dsDivision || '-'}</Row>
+                            <Row label={t('temple.form.fDistrict')}>{district(temple.district)}</Row>
+                            <Row label={t('temple.form.fProvince')}>{opt('province', temple.province)}</Row>
+                            <Row label={t('temple.form.fPostal')}>{temple.postalCode || '-'}</Row>
+                        </Block>
+
+                        {/* ------------------------------------------------------------------ contact */}
+                        <Block icon={<Phone size={18}/>} title={t('details.reach')} grid>
+                            <Row label={t('temple.form.fPhone')}>{temple.phone || '-'}</Row>
+                            <Row label={t('temple.form.fPhoneAlt')}>{temple.phoneAlt || '-'}</Row>
+                            <Row label={t('temple.form.fEmail')}>
+                                <span className="font-normal break-all">{temple.email || '-'}</span>
+                            </Row>
+                            <Row label={t('temple.form.fWebsite')}>{temple.website || '-'}</Row>
+                        </Block>
+
+                        {/* ------------------------------------------------------------- registration */}
+                        <Block icon={<ShieldCheck size={18}/>} title={t('details.registration')} grid>
                             <Row label={t('list.registrationId')}>
                                 {temple.registrationId
                                     ? <span className="mono font-semibold">{temple.registrationId}</span>
@@ -483,46 +498,19 @@ export const TempleDetailsPage = () => {
                             <Row label={t('common.status')}>{t(`temple.status.${temple.status}`)}</Row>
                             <Row label={t('details.sentForApproval')}>{date(temple.submittedOn)}</Row>
                             <Row label={t('details.approved')}>{date(temple.approvedOn)}</Row>
-                            <div className="py-4">
-                                <p className="text-[1.02rem] leading-relaxed text-muted">
-                                    {t('details.regNote')}
-                                </p>
-                            </div>
-                        </Card>
-                    </div>
-                )}
+                            <Row label={t('details.note')} wide>
+                                <span className="font-normal text-muted">{t('details.regNote')}</span>
+                            </Row>
+                        </Block>
 
-                {tab === 'place' && (
-                    <div className="grid gap-4 xl:grid-cols-2">
-                        <Card icon={<MapPin size={19}/>} title={t('details.whereItIs')}>
-                            <Row label={t('temple.form.fAddress')}>{temple.address || '-'}</Row>
-                            <Row label={t('temple.form.fVillage')}>{temple.village}</Row>
-                            <Row label={t('temple.form.fGN')}>{temple.gnDivision || '-'}</Row>
-                            <Row label={t('temple.form.fDS')}>{temple.dsDivision || '-'}</Row>
-                            <Row label={t('temple.form.fDistrict')}>{district(temple.district)}</Row>
-                            <Row label={t('temple.form.fProvince')}>{opt('province', temple.province)}</Row>
-                            <Row label={t('temple.form.fPostal')}>{temple.postalCode || '-'}</Row>
-                        </Card>
-
-                        <Card icon={<Phone size={19}/>} title={t('details.reach')}>
-                            <Row label={t('temple.form.fPhone')}>{temple.phone || '-'}</Row>
-                            <Row label={t('temple.form.fPhoneAlt')}>{temple.phoneAlt || '-'}</Row>
-                            <Row label={t('temple.form.fEmail')}><span
-                                className="break-all">{temple.email || '-'}</span></Row>
-                            <Row label={t('temple.form.fWebsite')}>{temple.website || '-'}</Row>
-                        </Card>
-                    </div>
-                )}
-
-                {tab === 'people' && (
-                    <div className="flex flex-col gap-4">
-                        <Card icon={<UserCog size={19}/>} title={t('details.coAdmins')}
-                              action={mayAppoint ? (
-                                  <button type="button" className="btn btn-outline btn-sm"
-                                          onClick={() => setCoAdminForm({admin: null})}>
-                                      <UserPlus size={17}/> {t('details.appoint')}
-                                  </button>
-                              ) : undefined}>
+                        {/* -------------------------------------------------------- co-administrators */}
+                        <Block icon={<UserCog size={18}/>} title={t('details.coAdmins')}
+                               action={mayAppoint ? (
+                                   <button type="button" className="btn btn-outline btn-sm"
+                                           onClick={() => setCoAdminForm({admin: null})}>
+                                       <UserPlus size={16}/> {t('details.appoint')}
+                                   </button>
+                               ) : undefined}>
                             {mayAppoint && coAdminForm && (
                                 <CoAdminForm templeId={templeId}
                                              admin={coAdminForm.admin}
@@ -532,7 +520,7 @@ export const TempleDetailsPage = () => {
                                              }}/>
                             )}
                             {temple.coAdmins.length > 0 ? (
-                                <div className="grid gap-4 py-4 sm:grid-cols-2">
+                                <div className="grid gap-3 pt-1 sm:grid-cols-2">
                                     {temple.coAdmins.map((admin) => (
                                         <div key={admin.id}
                                              className="rounded-xl border border-line bg-cream/40 px-4 py-3">
@@ -585,13 +573,66 @@ export const TempleDetailsPage = () => {
                                                             <Pause size={16}/> {t('details.suspend')}
                                                         </button>
                                                     )}
+                                                    {/* The permission table: what this person may reach. */}
+                                                    <button type="button" className="btn btn-outline btn-sm"
+                                                            aria-expanded={permissionFor === admin.id}
+                                                            onClick={() => setPermissionFor((current) => current === admin.id ? null : admin.id)}>
+                                                        <ShieldCheck size={16}/> {t('details.permissions')}
+                                                        <span className="badge badge-muted ml-1">
+                                                            {grantedCount(admin.permissions)}/{CO_ADMIN_MODULES.length}
+                                                        </span>
+                                                    </button>
+                                                    {/* Withdrawing the appointment - asked twice, because it cannot be undone. */}
+                                                    {removing === admin.id ? (
+                                                        <span className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-[0.9rem] text-ink-soft">
+                                                                {t('details.removeCoAdminAsk')}
+                                                            </span>
+                                                            <button type="button"
+                                                                    className="btn btn-sm border-status-rose/40 bg-lotus-50 text-status-rose"
+                                                                    disabled={busy !== null}
+                                                                    onClick={() => run(`co-remove-${admin.id}`, async () => {
+                                                                        await templeApi.removeCoAdmin(templeId, admin.id)
+                                                                        setRemoving(null)
+                                                                        setPermissionFor(null)
+                                                                    })}>
+                                                                {busy === `co-remove-${admin.id}`
+                                                                    ? <Loader2 size={15} className="animate-spin"/>
+                                                                    : <Trash2 size={15}/>}
+                                                                {t('details.removeCoAdmin')}
+                                                            </button>
+                                                            <button type="button" className="btn btn-outline btn-sm"
+                                                                    onClick={() => setRemoving(null)}>
+                                                                <X size={15}/> {t('common.cancel')}
+                                                            </button>
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-outline btn-sm"
+                                                                onClick={() => setRemoving(admin.id)}>
+                                                            <Trash2 size={16}/> {t('details.removeCoAdmin')}
+                                                        </button>
+                                                    )}
                                                 </div>
+                                            )}
+
+                                            {mayAppoint && permissionFor === admin.id && (
+                                                <CoAdminPermissionTable
+                                                    templeId={templeId}
+                                                    coAdminId={admin.id}
+                                                    permissions={admin.permissions}
+                                                    busy={busy !== null}
+                                                    onSaved={(saved) => setTemple((current) => current && ({
+                                                        ...current,
+                                                        coAdmins: current.coAdmins.map((person) => person.id === admin.id
+                                                            ? {...person, permissions: saved}
+                                                            : person),
+                                                    }))}/>
                                             )}
                                         </div>
                                     ))}
                                 </div>
                             ) : (
-                                <div className="flex flex-col items-start gap-3 py-5">
+                                <div className="flex flex-col items-start gap-3 py-4">
                                     <p className="text-[1.08rem] text-ink-soft">
                                         {t('details.noCoAdmins')}
                                     </p>
@@ -604,20 +645,19 @@ export const TempleDetailsPage = () => {
                                 </div>
                             )}
                             {!mayAppoint && (
-                                <div
-                                    className="flex items-start gap-2 border-t border-line-soft py-3 text-[0.98rem] text-muted">
+                                <p className="flex items-start gap-2 pt-2 text-[0.98rem] text-muted">
                                     <Lock size={16} className="mt-0.5 flex-none text-muted"/>
                                     {t('details.coAdminNoAccess')}
-                                </div>
+                                </p>
                             )}
-                            <div
-                                className="flex items-start gap-2 border-t border-line-soft py-3 text-[0.98rem] text-muted">
+                            <p className="flex items-start gap-2 pt-2 text-[0.98rem] text-muted">
                                 <ShieldCheck size={16} className="mt-0.5 flex-none text-status-amber"/>
                                 {t('details.coAdminNote')}
-                            </div>
-                        </Card>
+                            </p>
+                        </Block>
 
-                        <Card icon={<Users2 size={19}/>} title={t('details.dayakaSabha')}>
+                        {/* ----------------------------------------------------------- dayaka sabhawa */}
+                        <Block icon={<Users2 size={18}/>} title={t('details.dayakaSabha')}>
                             {temple.committee.length > 0 ? (
                                 <div className="divide-y divide-line-soft">
                                     {temple.committee.map((member) => (
@@ -635,17 +675,12 @@ export const TempleDetailsPage = () => {
                                     ))}
                                 </div>
                             ) : (
-                                <p className="py-5 text-[1.08rem] text-muted">
-                                    {t('details.committeeEmpty')}
-                                </p>
+                                <p className="py-3 text-[1.08rem] text-muted">{t('details.committeeEmpty')}</p>
                             )}
-                        </Card>
-                    </div>
-                )}
+                        </Block>
 
-                {tab === 'facilities' && (
-                    <div className="grid gap-4 xl:grid-cols-2">
-                        <Card icon={<Ruler size={19}/>} title={t('details.seating')}>
+                        {/* -------------------------------------------------------- seating and dana */}
+                        <Block icon={<Ruler size={18}/>} title={t('details.seating')}>
                             <div className="divide-y divide-line-soft">
                                 {temple.capacity.length > 0 ? temple.capacity.map((row) => (
                                     <div key={row.id} className="flex items-center justify-between gap-3 py-3">
@@ -654,13 +689,13 @@ export const TempleDetailsPage = () => {
                                         <span
                                             className="text-[1.14rem] font-semibold text-ink">{t('details.seatsValue', {count: row.seats || '-'})}</span>
                                     </div>
-                                )) : <p className="py-4 text-[1.08rem] text-muted">{t('details.noSeating')}</p>}
+                                )) : <p className="py-3 text-[1.08rem] text-muted">{t('details.noSeating')}</p>}
                             </div>
                             <Row label={t('details.totalSeats')}>{seats}</Row>
-                        </Card>
+                        </Block>
 
-                        <Card icon={<Building2 size={19}/>} title={t('details.facilities')}>
-                            <div className="flex flex-wrap gap-2 py-4">
+                        <Block icon={<CircleCheck size={18}/>} title={t('details.facilities')}>
+                            <div className="flex flex-wrap gap-2 pt-1">
                                 {temple.facilities.length > 0
                                     ? temple.facilities.map((facility) => (
                                         <span key={facility} className="chip">
@@ -670,19 +705,20 @@ export const TempleDetailsPage = () => {
                                     ))
                                     : <p className="text-[1.08rem] text-muted">{t('details.noFacilities')}</p>}
                             </div>
-                        </Card>
+                        </Block>
 
-                        <Card icon={<CalendarCheck size={19}/>} title={t('details.danaSessions')}>
-                            <div className="flex flex-wrap gap-2 py-4">
+                        <Block icon={<CalendarCheck size={18}/>} title={t('details.danaSessions')}>
+                            <div className="flex flex-wrap gap-2 pt-1">
                                 {temple.danaSessions.length > 0
                                     ? temple.danaSessions.map((session) => (
                                         <span key={session} className="chip">{opt('dana', session)}</span>
                                     ))
                                     : <p className="text-[1.08rem] text-muted">{t('details.noDana')}</p>}
                             </div>
-                        </Card>
+                        </Block>
 
-                        <Card icon={<Banknote size={19}/>} title={t('details.bankAccount')}>
+                        {/* ------------------------------------------------------------------ banking */}
+                        <Block icon={<Banknote size={18}/>} title={t('details.bankAccount')} grid>
                             <Row label={t('temple.form.fBank')}>{temple.banking.bank || '-'}</Row>
                             <Row label={t('temple.form.fBranch')}>{temple.banking.branch || '-'}</Row>
                             <Row label={t('temple.form.fAccName')}>{temple.banking.accountName || '-'}</Row>
@@ -691,17 +727,14 @@ export const TempleDetailsPage = () => {
                                     ? <span className="mono">•••• {temple.banking.accountNumber.slice(-4)}</span>
                                     : '-'}
                             </Row>
-                        </Card>
-                    </div>
-                )}
+                        </Block>
 
-                {tab === 'documents' && (
-                    <div className="grid gap-4 xl:grid-cols-2">
-                        <Card icon={<FileText size={19}/>} title={t('details.photosDocs')}>
+                        {/* ---------------------------------------------------------------- documents */}
+                        <Block icon={<FileText size={18}/>} title={t('details.photosDocs')}>
                             {temple.documents.length > 0 ? (
                                 <ul className="m-0 list-none divide-y divide-line-soft p-0">
                                     {temple.documents.map((doc) => (
-                                        <li key={doc.name} className="flex items-center gap-3 py-3.5">
+                                        <li key={doc.name} className="flex items-center gap-3 py-3">
                                             <span
                                                 className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-cream text-[0.72rem] font-bold text-ink-soft">
                                                 {doc.kind}
@@ -715,12 +748,13 @@ export const TempleDetailsPage = () => {
                                     ))}
                                 </ul>
                             ) : (
-                                <p className="py-5 text-[1.08rem] text-muted">{t('details.noDocs')}</p>
+                                <p className="py-3 text-[1.08rem] text-muted">{t('details.noDocs')}</p>
                             )}
-                        </Card>
+                        </Block>
 
-                        <Card icon={<ShieldCheck size={19}/>} title={t('details.otherActions')}>
-                            <div className="flex flex-col items-start gap-3 py-4">
+                        {/* ------------------------------------------------------------ other actions */}
+                        <Block icon={<ShieldCheck size={18}/>} title={t('details.otherActions')}>
+                            <div className="flex flex-col items-start gap-3 pt-1">
                                 {mayDelete && canDrop(temple.status) && (
                                     <button type="button" className="btn btn-outline" disabled={busy !== null}
                                             onClick={async () => {
@@ -747,13 +781,11 @@ export const TempleDetailsPage = () => {
                                         <PlusCircle size={18}/> {t('details.addAnother')}
                                     </Link>
                                 )}
-                                <p className="text-[1.02rem] text-muted">
-                                    {t('details.deleteNote')}
-                                </p>
+                                <p className="text-[1.02rem] text-muted">{t('details.deleteNote')}</p>
                             </div>
-                        </Card>
+                        </Block>
                     </div>
-                )}
+                </section>
 
                 <div className="flex flex-wrap items-center gap-3 text-[1.02rem] text-muted">
                     <Landmark size={17} className="text-muted"/>

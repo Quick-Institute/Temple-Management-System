@@ -5,9 +5,10 @@ import * as Token from "../models/EmailVerificationToken.js";
 import * as ResetToken from "../models/PasswordResetToken.js";
 import ApiError from "../utils/errors.js";
 import {comparePassword, hashPassword, validatePassword} from "../utils/password.js";
-import {hashToken, randomToken, sign} from "../utils/tokens.js";
+import {expiresAtFor, hashToken, randomToken, sign} from "../utils/tokens.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 import verificationEmail, {emailConfirmed} from "../EmailTemplates/VerificationEmail.js";
+import {awaitingApproval} from "../EmailTemplates/ApprovalEmail.js";
 import passwordResetEmail from "../EmailTemplates/PasswordResetEmail.js";
 import {isValidEmail, validateRegistration} from "../utils/validation.js";
 import type {AuthedRequest} from "../middleware/auth.js";
@@ -95,13 +96,13 @@ export const register = async (req: Request, res: Response) => {
                     "Temple code not found. Check the code or pick a temple from GET /api/temples.",
             });
         }
-        if (temple.status === "suspended" || temple.status === "rejected") {
+        if (["suspended", "rejected", "pending"].includes(temple.availability)) {
             throw ApiError.badRequest("Validation failed.", {
                 templeCode: "That temple is not accepting registrations at the moment.",
             });
         }
         templeId = temple.id;
-        data.templeName = temple.name_en;
+        data.templeName = temple.name;
     }
 
     if (await User.findByEmail(data.email)) {
@@ -113,6 +114,16 @@ export const register = async (req: Request, res: Response) => {
     if (data.nic && (await User.findByNic(data.nic))) {
         throw ApiError.conflict("An account with this NIC already exists.", {
             nic: "This NIC is already registered.",
+        });
+    }
+
+    /*
+     * Ten digits, one owner. `data.phone` is already normalised by validateRegistration, so
+     * "+94 77 123 4567" and "0771234567" are the same number here as well as in the index.
+     */
+    if (await User.findByPhone(data.phone)) {
+        throw ApiError.conflict("An account with this phone number already exists.", {
+            phone: "This phone number is already registered to another account.",
         });
     }
 
@@ -147,10 +158,15 @@ export const register = async (req: Request, res: Response) => {
     res.status(201).json({
         success: true,
         message: verification.sent
-            ? "Registration successful. Check your inbox to confirm your email address."
+            ? data.role === "temple-admin"
+                ? "Registration successful. Confirm your email address, then wait for Quick Solutions (PVT) Ltd. to approve the account."
+                : "Registration successful. Check your inbox to confirm your email address."
             : "Registration successful, but the confirmation email could not be sent. Use /auth/resend-verification once SMTP is configured.",
         user: User.publicUser(user),
         token: sign({id: user.id, email: user.email, role: user.role}),
+        /* The register form has no checkbox: a fresh sign-up starts as a session-only session. */
+        rememberMe: false,
+        expiresAt: expiresAtFor(false),
         emailVerification: verification,
     });
 };
@@ -207,8 +223,16 @@ export const verify = async (req: Request, res: Response) => {
     await Token.consume(record.id);
     const confirmed = await User.markEmailVerified(user.id);
 
-    /* A quiet confirmation email - failure here is not worth failing the request. */
-    const followUp = emailConfirmed(confirmed?.first_name ?? user.first_name);
+    /*
+     * A quiet confirmation email - failure here is not worth failing the request. It says which of the
+     * two things happens next: a Temple Admin's account is still reviewed after this click, so a
+     * "your account is now active" note would be wrong for them.
+     */
+    const firstName = confirmed?.first_name ?? user.first_name;
+    const followUp =
+        (confirmed?.role ?? user.role) === "temple-admin"
+            ? awaitingApproval(firstName)
+            : emailConfirmed(firstName);
     void mail(user.email, followUp.subject, followUp.html, followUp.text);
 
     res.json({
@@ -288,7 +312,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
         return;
     }
 
-    /* A suspended account keeps its password: the temple office has to lift the suspension. */
+    /* A suspended account keeps its password: Quick Solutions (PVT) Ltd. has to lift the suspension. */
     if (user.status === "suspended") {
         res.json(generic);
         return;
@@ -366,7 +390,7 @@ const resetTokenProblem = async (token: string): Promise<ResetTokenProblem | und
     if (user.status === "suspended") {
         return {
             status: 403,
-            message: "This account is suspended. Contact the temple office.",
+            message: "This account is suspended. Contact Quick Solutions (PVT) Ltd.",
             code: "ACCOUNT_SUSPENDED",
         };
     }
@@ -474,6 +498,11 @@ const DUMMY_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKcEe.5rZ5o6b2e1w9l1Q0Yh3nB0aBcDeFgHi
 export const login = async (req: Request, res: Response) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    /*
+     * "Remember me" from the sign-in form. Ticked: a long-lived token, kept in localStorage so the
+     * person is still signed in tomorrow. Clear: a short session-only token, kept in sessionStorage.
+     */
+    const rememberMe = req.body?.rememberMe === true || req.body?.remember === true;
 
     const errors: Record<string, string> = {};
     if (!email) errors.email = "Email is required.";
@@ -489,21 +518,47 @@ export const login = async (req: Request, res: Response) => {
     }
 
     if (user.status === "suspended") {
-        throw new ApiError(403, "This account is suspended. Contact the temple office.", {
+        throw new ApiError(403, "This account is suspended. Contact Quick Solutions (PVT) Ltd.", {
             code: "ACCOUNT_SUSPENDED",
         });
     }
 
+    if (user.status === "rejected") {
+        throw new ApiError(
+            403,
+            "This registration was rejected. Check the reason in the email from Quick Solutions (PVT) Ltd., or register again.",
+            {code: "ACCOUNT_REJECTED"}
+        );
+    }
+
+    /*
+     * Confirming the address comes first, because that is the step the person can take themselves;
+     * approval comes after it. Telling a Temple Admin "waiting for approval" while the confirmation
+     * link is still unopened would hide the one thing they have to do next.
+     */
     if (!user.email_verified) {
         throw new ApiError(403, "Confirm your email address before signing in.", {
             code: "EMAIL_NOT_VERIFIED",
         });
     }
 
+    /*
+     * A Temple Admin account created by the public registration form signs in before the office
+     * approves it: the person can see their own account and the approval state, and nothing else.
+     * Every other operation is refused by the auth middleware while status is 'pending'.
+     */
+    const pendingApproval = user.role === "temple-admin" && user.status === "pending";
+
     res.json({
         success: true,
-        message: "Signed in.",
+        message: pendingApproval
+            ? "Signed in. Your account is waiting for approval from Quick Solutions (PVT) Ltd."
+            : "Signed in.",
+        pendingApproval,
         user: User.publicUser(user),
-        token: sign({id: user.id, email: user.email, role: user.role}),
+        token: sign({id: user.id, email: user.email, role: user.role}, rememberMe),
+        rememberMe,
+        /* When that token stops working, so the client can drop a dead session instead of trusting it. */
+        expiresAt: expiresAtFor(rememberMe),
     });
 };

@@ -1,19 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useNavigate} from 'react-router-dom'
-import {
-    Bell,
-    Building2,
-    Check,
-    ChevronDown,
-    Landmark,
-    LogOut,
-    Menu,
-    Search,
-    Settings as SettingsGlyph,
-    User,
-    Users,
-    X,
-} from 'lucide-react'
+import {Bell, Building2, Check, ChevronDown, Landmark, LogOut, Menu, Search, User, Users, X,} from 'lucide-react'
 import {searchContent, type SearchHit} from '../../data/searchIndex'
 import {useMembers} from '../../data/members'
 import {useNotifications} from '../../hooks/useNotifications'
@@ -24,6 +11,7 @@ import {usePermissions} from '../../hooks/usePermissions'
 import {useActiveTemple} from '../../hooks/useActiveTemple'
 import {assignedTemplesFor} from '../../data/templeAccess'
 import {LanguageToggle} from '../LanguageToggle'
+import {UserAvatar} from '../UserAvatar'
 import {useTranslation} from 'react-i18next'
 import {useAuth} from '../../context/AuthContext'
 import {adminRoutes} from '../../routes/adminRoutes'
@@ -67,7 +55,7 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
     const bellRef = useRef<HTMLDivElement>(null)
     const menuRef = useRef<HTMLDivElement>(null)
 
-    const {items: notificationItems, unread, markRead, markUnread, markAllRead, clearAll} = useNotifications()
+    const {items: notificationItems, unread, markRead, markAllRead} = useNotifications()
 
     const {records} = useTemples()
     const members = useMembers()
@@ -416,13 +404,6 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                                             Mark all read
                                         </button>
                                         <button
-                                            className="rounded-lg px-2 py-1 text-[0.74rem] font-semibold text-status-rose hover:bg-lotus-50 disabled:opacity-40"
-                                            onClick={clearAll}
-                                            disabled={!notificationItems.length}
-                                        >
-                                            Clear all
-                                        </button>
-                                        <button
                                             className="rounded-lg p-1.5 text-muted hover:bg-cream hover:text-sage-800"
                                             onClick={() => setBell(false)}
                                             aria-label={t('shell.notifications')}
@@ -470,23 +451,6 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                                                     </span>
                                                 </span>
                                             </button>
-                                            <div className="flex justify-end gap-1 px-4 pb-2">
-                                                {item.read ? (
-                                                    <button
-                                                        className="text-[0.72rem] font-semibold text-muted hover:underline"
-                                                        onClick={() => markUnread(item.id)}
-                                                    >
-                                                        Mark as unread
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        className="text-[0.72rem] font-semibold text-sage-800 hover:underline"
-                                                        onClick={() => markRead(item.id)}
-                                                    >
-                                                        Mark as read
-                                                    </button>
-                                                )}
-                                            </div>
                                         </li>
                                     ))}
                                 </ul>
@@ -495,10 +459,10 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                                     className="w-full border-t border-line-soft bg-cream/60 px-4 py-2 text-left text-[0.78rem] font-semibold text-sage-800 hover:bg-cream"
                                     onClick={() => {
                                         setBell(false)
-                                        navigate(adminRoutes.settings)
+                                        navigate(adminRoutes.notifications)
                                     }}
                                 >
-                                    Notification settings
+                                    View all notifications
                                 </button>
                             </div>
                         )}
@@ -517,10 +481,11 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                             aria-haspopup="menu"
                             aria-expanded={menu}
                         >
-                            <span
-                                className="grid h-9 w-9 place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                {user?.initials ?? 'TA'}
-                            </span>
+                            <UserAvatar
+                                src={user?.avatarUrl}
+                                initials={user?.initials ?? 'TA'}
+                                name={user?.name}
+                                size={36}/>
                             <span className="hidden text-left md:block">
                                 <span className="block text-[0.82rem] leading-tight font-semibold text-ink">
                                     {user?.shortName ?? 'Temple Admin'}
@@ -540,10 +505,11 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                             >
                                 <div className="border-b border-line-soft px-4 py-3">
                                     <div className="flex items-center gap-2.5">
-                                        <span
-                                            className="grid h-9 w-9 flex-none place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                            {user?.initials ?? 'TA'}
-                                        </span>
+                                        <UserAvatar
+                                            src={user?.avatarUrl}
+                                            initials={user?.initials ?? 'TA'}
+                                            name={user?.name}
+                                            size={36}/>
                                         <span className="min-w-0">
                                             <span className="block truncate text-[0.86rem] font-semibold text-sage-900">
                                                 {user?.name ?? 'Temple Admin'}
@@ -581,20 +547,6 @@ export default function DashboardHeader({onMenuClick, className = ''}: Dashboard
                                                 label: 'User management',
                                                 to: adminRoutes.users,
                                                 icon: <Users size={16} strokeWidth={1.8}/>,
-                                            },
-                                        ]
-                                        : []),
-                                    ...(can('manageOptionalModules')
-                                        ? [
-                                            {
-                                                label: 'Settings',
-                                                to: adminRoutes.settings,
-                                                icon: (
-                                                    <SettingsGlyph
-                                                        size={16}
-                                                        strokeWidth={1.8}
-                                                    />
-                                                ),
                                             },
                                         ]
                                         : []),

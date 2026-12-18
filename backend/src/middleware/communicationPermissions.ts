@@ -1,6 +1,6 @@
-
-import type { AuthedRequest } from "./auth.js";
+import type {AuthedRequest} from "./auth.js";
 import pool from "../config/database.js";
+import ApiError from "../utils/errors.js";
 
 export type CommunicationRole =
     | "superAdmin"
@@ -16,6 +16,7 @@ export interface CommunicationPermissionResult {
     role: CommunicationRole;
     manageAnnouncements: PermissionLevel;
     templeId: string;
+    village: string | null;
 }
 
 type RegistrationUser = {
@@ -23,6 +24,7 @@ type RegistrationUser = {
     role: string;
     designation: string | null;
     temple_id: string | null;
+    village: string | null;
 };
 
 const getAuthenticatedUser = (req: AuthedRequest) => {
@@ -45,13 +47,15 @@ export const resolveCommunicationPermissions = async (
             role: "superAdmin",
             manageAnnouncements: "full",
             templeId,
+            village: null,
         };
     }
 
     // Retrieve the authenticated user's registration details.
-    const { rows } = await pool.query<RegistrationUser>(
-        `SELECT id, role, designation, temple_id
-         FROM registration.users
+// Retrieve the authenticated user's registration details.
+    const {rows} = await pool.query<RegistrationUser>(
+        `SELECT id, role, designation, temple_id, village
+         FROM public.users
          WHERE id = $1
            AND LOWER(email) = LOWER($2)
            AND status = 'active'
@@ -66,6 +70,7 @@ export const resolveCommunicationPermissions = async (
             role: "family",
             manageAnnouncements: "none",
             templeId,
+            village: null,
         };
     }
 
@@ -84,32 +89,14 @@ export const resolveCommunicationPermissions = async (
     if (coAdminResult.rows.length > 0) {
         return {
             role: "coAdmin",
-            manageAnnouncements: "limited",
+            manageAnnouncements: "ownTemple",
             templeId,
+            village: null,
         };
     }
 
-    // Verify that the registration account belongs to this temple.
-    const templeResult = await pool.query(
-        `SELECT 1
-         FROM public."temples"
-         WHERE "id" = $1
-           AND "registrationId" = $2
-         LIMIT 1`,
-        [templeId, registrationUser.temple_id]
-    );
-
-    const belongsToTemple = templeResult.rows.length > 0;
-
-    if (!belongsToTemple) {
-        return {
-            role: "family",
-            manageAnnouncements: "none",
-            templeId,
-        };
-    }
-
-    // Temple Admin: must also be the registered temple owner.
+    // Temple Admin accounts initially have no registration.temple_id because they register a new
+    // temple themselves. Authorize that role by the explicit owner assignment instead.
     if (registrationUser.role === "temple-admin") {
         const ownerResult = await pool.query(
             `SELECT 1
@@ -125,20 +112,43 @@ export const resolveCommunicationPermissions = async (
                 role: "templeAdmin",
                 manageAnnouncements: "ownTemple",
                 templeId,
+                village: registrationUser.village,
             };
         }
+    }
+
+    // Member accounts use public.temples UUIDs; map through the shared temple code rather
+    // than comparing the UUID to the separate public temple registrationId string.
+    const templeResult = await pool.query(
+        `SELECT 1
+         FROM public."temples" pt
+                  JOIN public.temples rt ON LOWER(rt.code) = LOWER(pt.code)
+         WHERE pt."id" = $1
+           AND rt.id = $2
+         LIMIT 1`,
+        [templeId, registrationUser.temple_id]
+    );
+
+    if (templeResult.rows.length === 0) {
+        return {
+            role: "family",
+            manageAnnouncements: "none",
+            templeId,
+            village: registrationUser.village,
+        };
     }
 
     // Religious Representative
     if (
         registrationUser.role === "committee-member" &&
         registrationUser.designation?.trim().toLowerCase() ===
-            "authorized religious representative"
+        "authorized religious representative"
     ) {
         return {
             role: "religiousRepresentative",
             manageAnnouncements: "limited",
             templeId,
+            village: registrationUser.village,
         };
     }
 
@@ -148,6 +158,7 @@ export const resolveCommunicationPermissions = async (
             role: "committeeRepresentative",
             manageAnnouncements: "limited",
             templeId,
+            village: registrationUser.village,
         };
     }
 
@@ -157,6 +168,7 @@ export const resolveCommunicationPermissions = async (
             role: "family",
             manageAnnouncements: "limited",
             templeId,
+            village: registrationUser.village,
         };
     }
 
@@ -164,9 +176,9 @@ export const resolveCommunicationPermissions = async (
         role: "family",
         manageAnnouncements: "none",
         templeId,
+        village: registrationUser.village,
     };
 };
-import ApiError from "../utils/errors.js";
 
 export const requireAnnouncementView = (
     permissions: CommunicationPermissionResult
@@ -175,7 +187,7 @@ export const requireAnnouncementView = (
         throw new ApiError(
             403,
             "You do not have permission to view announcements.",
-            { code: "ANNOUNCEMENT_VIEW_DENIED" }
+            {code: "ANNOUNCEMENT_VIEW_DENIED"}
         );
     }
 };
@@ -191,7 +203,7 @@ export const requireAnnouncementManage = (
         throw new ApiError(
             403,
             "You do not have permission to manage announcements.",
-            { code: "ANNOUNCEMENT_MANAGE_DENIED" }
+            {code: "ANNOUNCEMENT_MANAGE_DENIED"}
         );
     }
 };

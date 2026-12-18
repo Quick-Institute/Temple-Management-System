@@ -39,6 +39,20 @@ const run = async () => {
         } else {
             console.log("All Communications tables verified successfully!");
         }
+
+        const {rows: dispatchColumn} = await pool.query(
+            `SELECT 1
+             FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'communication_announcements'
+               AND column_name = 'dispatchCompletedAt'`
+        );
+        if (dispatchColumn.length === 0) {
+            console.error('Missing communication_announcements.dispatchCompletedAt; apply db/communications.sql.');
+            process.exitCode = 1;
+        } else {
+            console.log('Announcement dispatch recovery column verified.');
+        }
     } catch (error) {
         console.error("Verification failed:", error);
         process.exitCode = 1;

@@ -1,82 +1,82 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {type Notification, notifications as demoNotifications} from '../data/demo'
+import {useActiveTemple} from './useActiveTemple'
+import {useAuth} from '../context/AuthContext'
+import {communicationsApi, type CommunicationNotification} from '../services/communicationsApi'
+import {notificationDestination} from './notificationDestination.mjs'
 
-const STORAGE_KEY = 'tms.notifications.read'
-const CLEARED_KEY = 'tms.notifications.cleared'
-
-const loadList = (key: string): string[] => {
-    try {
-        const parsed = JSON.parse(window.localStorage.getItem(key) ?? '[]')
-        return Array.isArray(parsed) ? (parsed as string[]) : []
-    } catch {
-        return []
-    }
+export type NotificationItem = {
+  id: string
+  title: string
+  body: string
+  time: string
+  read: boolean
+  to: string
 }
 
-const loadRead = (): string[] => {
-    try {
-        const raw = window.localStorage.getItem(STORAGE_KEY)
-        const parsed = raw ? JSON.parse(raw) : []
-        return Array.isArray(parsed) ? (parsed as string[]) : []
-    } catch {
-        return []
-    }
-}
+export const mapNotification = (item: CommunicationNotification): NotificationItem => ({
+  id: item.id,
+  title: item.title,
+  body: item.message,
+  time: new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(item.createdAt)),
+  read: Boolean(item.readAt) || item.status === 'read',
+  to: notificationDestination(item.relatedEntityType, item.relatedEntityId),
+})
 
-/**
- * Notification state for the bell in the top bar. The demo list comes from src/data/demo.ts and the
- * "read" flags are remembered per browser, so marking something as read survives a reload.
- */
+/** Persistent, temple-scoped in-app notifications for the signed-in account. */
 export const useNotifications = () => {
-    const [readIds, setReadIds] = useState<string[]>(loadRead)
-    /* "Clear all" hides the notifications without losing the demo data underneath. */
-    const [clearedIds, setClearedIds] = useState<string[]>(() => loadList(CLEARED_KEY))
-    const [openId, setOpenId] = useState<string | null>(null)
+  const {token} = useAuth()
+  const {temple} = useActiveTemple()
+  const templeId = temple?.id
+  const [records, setRecords] = useState<CommunicationNotification[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-    useEffect(() => {
-        try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(readIds))
-        } catch {
-            /* private mode - the panel still works for this session */
-        }
-    }, [readIds])
+  const refresh = useCallback(async () => {
+    if (!token || !templeId) { setRecords([]); return }
+    setLoading(true)
+    try {
+      setRecords(await communicationsApi.notifications.mine(templeId))
+      setError('')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Notifications could not be loaded.')
+    } finally { setLoading(false) }
+  }, [token, templeId])
 
-    useEffect(() => {
-        try {
-            window.localStorage.setItem(CLEARED_KEY, JSON.stringify(clearedIds))
-        } catch {
-            /* private mode */
-        }
-    }, [clearedIds])
+  useEffect(() => {
+    const initial = window.setTimeout(() => void refresh(), 0)
+    const timer = window.setInterval(() => void refresh(), 60_000)
+    const onFocus = () => void refresh()
+    window.addEventListener('focus', onFocus)
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); window.removeEventListener('focus', onFocus) }
+  }, [refresh])
 
-    const items = useMemo<Notification[]>(
-        () =>
-            demoNotifications
-                .filter((item) => !clearedIds.includes(item.id))
-                .map((item) => ({...item, read: item.read || readIds.includes(item.id)})),
-        [readIds, clearedIds],
-    )
+  const items = useMemo(() => records.filter(item => item.channel === 'in_app').map(mapNotification), [records])
+  const unread = items.filter(item => !item.read).length
 
-    const unread = items.filter((item) => !item.read).length
+  const markRead = useCallback(async (id: string) => {
+    if (!templeId) return
+    try {
+      const updated = await communicationsApi.notifications.markRead(templeId, id)
+      setRecords(current => current.map(item => item.id === id ? updated : item))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not mark this notification as read.')
+    }
+  }, [templeId])
 
-    const markRead = useCallback((id: string) => {
-        setReadIds((current) => (current.includes(id) ? current : [...current, id]))
-    }, [])
+  const markAllRead = useCallback(async () => {
+    if (!templeId) return
+    const unreadRecords = records.filter(item => item.channel === 'in_app' && !item.readAt && item.status !== 'read')
+    try {
+      const results = await Promise.allSettled(unreadRecords.map(item => communicationsApi.notifications.markRead(templeId, item.id)))
+      const updated = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+      const byId = new Map(updated.map(item => [item.id, item]))
+      setRecords(current => current.map(item => byId.get(item.id) ?? item))
+      if (updated.length !== unreadRecords.length) setError('Some notifications could not be marked as read.')
+      else setError('')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Some notifications could not be marked as read.')
+    }
+  }, [records, templeId])
 
-    const markUnread = useCallback((id: string) => {
-        setReadIds((current) => current.filter((item) => item !== id))
-    }, [])
-
-    const markAllRead = useCallback(() => {
-        setReadIds(demoNotifications.map((item) => item.id))
-    }, [])
-
-    const reset = useCallback(() => setReadIds([]), [])
-
-    /** Empty the bell. The list comes back on the next full reload, so the demo keeps its data. */
-    const clearAll = useCallback(() => {
-        setClearedIds(demoNotifications.map((item) => item.id))
-    }, [])
-
-    return {items, unread, markRead, markUnread, markAllRead, reset, clearAll, openId, setOpenId}
+  return {items, unread, loading, error, refresh, markRead, markAllRead}
 }

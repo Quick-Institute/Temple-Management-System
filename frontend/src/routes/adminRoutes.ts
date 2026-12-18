@@ -16,12 +16,16 @@ export const adminRoutes = {
     templeInformation: '/temple',
     templeAdd: '/temple/add',
 
+    /* The Super Administrator's approval desk for Temple Admin registration requests. */
+    registrations: '/temple-registration',
+
     /* Modules - every rail row is a real route, even while the screen is still a placeholder. */
     dana: '/dana-management',
     danaBooking: '/dana-management/booking',
     myBookings: '/my-bookings',
     events: '/event-management',
     announcements: '/announcements',
+    notifications: '/notifications',
     families: '/family-members',
     donations: '/donations',
     suggestions: '/suggestions-management',

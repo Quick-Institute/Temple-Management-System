@@ -1,20 +1,7 @@
 import type {ReactNode} from 'react'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Link, useLocation, useNavigate} from 'react-router-dom'
-import {
-    Bell,
-    Building2,
-    Check,
-    ChevronDown,
-    Landmark,
-    LogOut,
-    Menu,
-    Search,
-    Settings as SettingsGlyph,
-    User,
-    Users,
-    X
-} from 'lucide-react'
+import {Bell, Building2, Check, ChevronDown, Landmark, LogOut, Menu, Search, User, Users, X} from 'lucide-react'
 import {searchContent, type SearchHit} from '../data/searchIndex'
 import {useMembers} from '../data/members'
 import {useNotifications} from '../hooks/useNotifications'
@@ -27,12 +14,14 @@ import {usePermissions} from '../hooks/usePermissions'
 import {type ShellFooter, ShellFooterContext} from './useShellFooter'
 import {useActiveTemple} from '../hooks/useActiveTemple'
 import {ProfileIncompleteBanner} from '../components/ProfileIncompleteBanner'
+import {PendingApprovalBanner} from '../components/PendingApprovalBanner'
 import {assignedTemplesFor} from '../data/templeAccess'
 import {LanguageToggle} from '../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {useAuth} from '../context/AuthContext'
 import {adminRoutes} from '../routes/adminRoutes'
 import {authRoutes} from '../routes/authRoutes'
+import {UserAvatar} from '../components/UserAvatar'
 import {templeApi} from '../services/templeApi'
 
 /** Icons for the search dropdown - the same filled set as the sidebar. */
@@ -52,6 +41,7 @@ const SEARCH_ICON: Record<string, string> = {
     roles: 'fa6-solid:user-shield',
     audit: 'fa6-solid:clock-rotate-left',
     platform: 'fa6-solid:sliders',
+    clipboardCheck: 'fa6-solid:clipboard-check',
 }
 
 export const AppShell = ({children, footer}: { children: ReactNode; footer?: ReactNode }) => {
@@ -114,7 +104,7 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
     const menuRef = useRef<HTMLDivElement>(null)
 
     /* Notifications: the bell owns the read state (saved per browser). */
-    const {items: notificationItems, unread, markRead, markUnread, markAllRead, clearAll} = useNotifications()
+    const {items: notificationItems, unread, markRead, markAllRead} = useNotifications()
 
     /* Search: the records the role may see - temples, members, Dana bookings, events, donations. */
     const {records} = useTemples()
@@ -487,11 +477,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                         Mark all read
                                                     </button>
                                                     <button
-                                                        className="rounded-lg px-2 py-1 text-[0.74rem] font-semibold text-status-rose hover:bg-lotus-50 disabled:opacity-40"
-                                                        onClick={clearAll} disabled={!notificationItems.length}>
-                                                        Clear all
-                                                    </button>
-                                                    <button
                                                         className="rounded-lg p-1.5 text-muted hover:bg-cream hover:text-sage-800"
                                                         onClick={() => setBell(false)}
                                                         aria-label={t('shell.notifications')}>
@@ -529,21 +514,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                                 className="mt-0.5 block text-[0.7rem] text-muted">{item.time}</span>
                                                         </span>
                                                         </button>
-                                                        <div className="flex justify-end gap-1 px-4 pb-2">
-                                                            {item.read ? (
-                                                                <button
-                                                                    className="text-[0.72rem] font-semibold text-muted hover:underline"
-                                                                    onClick={() => markUnread(item.id)}>
-                                                                    Mark as unread
-                                                                </button>
-                                                            ) : (
-                                                                <button
-                                                                    className="text-[0.72rem] font-semibold text-sage-800 hover:underline"
-                                                                    onClick={() => markRead(item.id)}>
-                                                                    Mark as read
-                                                                </button>
-                                                            )}
-                                                        </div>
                                                     </li>
                                                 ))}
                                             </ul>
@@ -552,9 +522,9 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                 className="w-full border-t border-line-soft bg-cream/60 px-4 py-2 text-left text-[0.78rem] font-semibold text-sage-800 hover:bg-cream"
                                                 onClick={() => {
                                                     setBell(false);
-                                                    navigate(adminRoutes.settings)
+                                                    navigate(adminRoutes.notifications)
                                                 }}>
-                                                Notification settings
+                                                View all notifications
                                             </button>
                                         </div>
                                     )}
@@ -569,10 +539,11 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                             setMenu((v) => !v)
                                             setBell(false)
                                         }} aria-haspopup="menu" aria-expanded={menu}>
-                                    <span
-                                        className="grid h-9 w-9 place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                        {user?.initials ?? 'TA'}
-                                    </span>
+                                        <UserAvatar
+                                            src={user?.avatarUrl}
+                                            initials={user?.initials ?? 'TA'}
+                                            name={user?.name}
+                                            size={36}/>
                                         <span className="hidden text-left md:block">
                                         <span
                                             className="block text-[0.82rem] leading-tight font-semibold text-ink">{user?.shortName ?? 'Temple Admin'}</span>
@@ -587,10 +558,11 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                              className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-paper shadow-xl xl:inset-x-auto xl:right-0 xl:w-[min(18rem,calc(100vw-1.5rem))]">
                                             <div className="border-b border-line-soft px-4 py-3">
                                                 <div className="flex items-center gap-2.5">
-                                                <span
-                                                    className="grid h-9 w-9 flex-none place-items-center rounded-full bg-gold-500 text-[0.78rem] font-bold text-sage-950 ring-2 ring-gold-200">
-                                                    {user?.initials ?? 'TA'}
-                                                </span>
+                                                    <UserAvatar
+                                                        src={user?.avatarUrl}
+                                                        initials={user?.initials ?? 'TA'}
+                                                        name={user?.name}
+                                                        size={36}/>
                                                     <span className="min-w-0">
                                                     <span
                                                         className="block truncate text-[0.86rem] font-semibold text-sage-900">{user?.name ?? 'Temple Admin'}</span>
@@ -622,13 +594,6 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                         label: 'User management',
                                                         to: adminRoutes.users,
                                                         icon: <Users size={16} strokeWidth={1.8}/>
-                                                    }]
-                                                    : []),
-                                                ...(can('manageOptionalModules')
-                                                    ? [{
-                                                        label: 'Settings',
-                                                        to: adminRoutes.settings,
-                                                        icon: <SettingsGlyph size={16} strokeWidth={1.8}/>
                                                     }]
                                                     : []),
                                             ].map((entry) => (
@@ -665,6 +630,7 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                     </div>
 
                     <main className="px-3 py-5 sm:px-5 sm:py-6 xl:px-7">
+                        <PendingApprovalBanner/>
                         <ProfileIncompleteBanner/>
                         {children}
                     </main>
