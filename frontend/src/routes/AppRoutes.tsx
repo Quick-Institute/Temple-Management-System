@@ -20,6 +20,7 @@ import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
 import {RequireCompleteProfile} from './RequireCompleteProfile'
 import {usePermissions} from '../hooks/usePermissions'
 import {useAuth} from '../context/AuthContext'
+import {homeFor} from '../data/demoUsers'
 import {useTemples} from '../data/templeStore'
 import {AppShell} from '../layouts/AppShell'
 import {PendingApprovalGate} from '../components/PendingApprovalGate'
@@ -52,6 +53,7 @@ import UsersRolesPage from '../pages/admin/users/UsersRolesPage.tsx';
 import AddUserPage from '../pages/admin/users/AddUserPage.tsx';
 import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
+import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
@@ -75,6 +77,17 @@ const FamilyAddRoute = () => {
 
 /* Roles that only ever see their own single temple, read-only. */
 const READ_ONLY_OWN_TEMPLE = ['family', 'committeeRepresentative', 'religiousRepresentative']
+
+/*
+ * The bare address - "localhost:5173", or the deployment's own URL - used to jump to the sign-in
+ * screen every time, even for somebody who had ticked "Remember me" and was still signed in. Opening
+ * a new tab and typing the URL therefore looked like the session had been forgotten. The root belongs
+ * to whoever is signed in: their own home screen. Everybody else gets the sign-in page.
+ */
+const RootRoute = () => {
+    const {user} = useAuth()
+    return <Navigate to={user ? homeFor(user.role) : authRoutes.login} replace/>
+}
 
 /**
  * /temple - the Temple Information home.
@@ -211,16 +224,16 @@ export const AppRoutes = () => (
                    element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
             <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
 
-        {/* ------------------------------- portal group ------------------------------- */}
-        <Route element={<PortalLayout/>}>
-            {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
-            <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
-            {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
-            <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
-            <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
-            <Route path={adminRoutes.myFamily}
-                   element={<RequirePermission
-                       permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
+            {/* ------------------------------- portal group ------------------------------- */}
+            <Route element={<PortalLayout/>}>
+                {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
+                <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
+                {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
+                <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
+                <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
+                <Route path={adminRoutes.myFamily}
+                       element={<RequirePermission
+                           permission="changeRegisteredTemple"><PlaceholderPage/></RequirePermission>}/>
 
                 {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
                 <Route path={adminRoutes.dana}
@@ -271,35 +284,40 @@ export const AppRoutes = () => (
                    element={<RequirePermissionShell
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-        <Route path={adminRoutes.events}
-               element={<RequirePermissionShell permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
-        <Route
-            path={adminRoutes.announcements}
-            element={
-                <RequirePermissionShell permission="manageAnnouncements">
-                    <AppShell>
-                        <AnnouncementsPage/>
-                    </AppShell>
-                </RequirePermissionShell>
-            }
-        />
-        <Route path={adminRoutes.notifications}
-               element={<RequirePermissionShell permission="manageAnnouncements"><AppShell><NotificationsPage/></AppShell></RequirePermissionShell>}/>
-        <Route path={adminRoutes.families}
-               element={<RequirePermissionShell
-                   permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.donations}
-               element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
-                   module="donations"/></RequirePermissionShell>}/>
-        <Route path={adminRoutes.reports}
-               element={<RequirePermissionShell
-                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path="/audit-logs"
-               element={<RequirePermissionShell
-                   permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
-        <Route path="/temple-registration"
-               element={<RequirePermissionShell permission="manageRegistrationStatus"><TempleModulePage
-                   module="families"/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.events}
+                   element={<RequirePermissionShell
+                       permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
+            <Route
+                path={adminRoutes.announcements}
+                element={
+                    <RequirePermissionShell permission="manageAnnouncements">
+                        <AppShell>
+                            <AnnouncementsPage/>
+                        </AppShell>
+                    </RequirePermissionShell>
+                }
+            />
+            <Route path={adminRoutes.notifications}
+                   element={
+                       <RequirePermissionShell permission="manageAnnouncements">
+                           <AppShell><NotificationsPage/></AppShell>
+                       </RequirePermissionShell>
+                   }/>
+            <Route path={adminRoutes.families}
+                   element={<RequirePermissionShell
+                       permission="registerFamilyQr"><FamiliesPage/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.donations}
+                   element={<RequirePermissionShell permission="viewDonations"><TempleModulePage
+                       module="donations"/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.reports}
+                   element={<RequirePermissionShell
+                       permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+            <Route path="/audit-logs"
+                   element={<RequirePermissionShell
+                       permission="viewTempleAudit"><AuditLogsPage/></RequirePermissionShell>}/>
+            <Route path={adminRoutes.registrations}
+                   element={<RequirePermissionShell
+                       permission="manageRegistrationStatus"><TempleRegistrationsPage/></RequirePermissionShell>}/>
 
 
             {/* Dayaka Families Management Routes */}
@@ -337,7 +355,7 @@ export const AppRoutes = () => (
             <Route path="/users" element={<RequirePermissionShell
                 permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
-            <Route path="/" element={<Navigate to={authRoutes.login} replace/>}/>
+            <Route path="/" element={<RootRoute/>}/>
             <Route path="*" element={<Navigate to={adminRoutes.dashboard} replace/>}/>
         </Routes>
     </PendingApprovalGate>

@@ -1,5 +1,4 @@
-
-import { randomUUID } from "node:crypto";
+import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 
 export interface AnnouncementReadRow {
@@ -10,7 +9,9 @@ export interface AnnouncementReadRow {
     readAt: Date;
 }
 
-export type AnnouncementReadView = Pick<AnnouncementReadRow, "id" | "announcementId" | "templeId" | "userId" | "readAt"> & {userName: string | null};
+export type AnnouncementReadView =
+    Pick<AnnouncementReadRow, "id" | "announcementId" | "templeId" | "userId" | "readAt">
+    & { userName: string | null };
 
 const COLUMNS = `
     "id",
@@ -35,10 +36,11 @@ export const findByAnnouncementAndUser = async (
     templeId: string,
     userId: string
 ): Promise<AnnouncementReadRow | null> => {
-    const { rows } = await pool.query<AnnouncementReadRow>(
+    const {rows} = await pool.query<AnnouncementReadRow>(
         `SELECT ${COLUMNS}
          FROM public.announcement_reads
-         WHERE "announcementId" = $1 AND "templeId" = $2
+         WHERE "announcementId" = $1
+           AND "templeId" = $2
            AND "userId" = $3
          LIMIT 1`,
         [announcementId, templeId, userId]
@@ -51,7 +53,7 @@ export const listByAnnouncement = async (
     announcementId: string,
     templeId: string
 ): Promise<AnnouncementReadRow[]> => {
-    const { rows } = await pool.query<AnnouncementReadRow>(
+    const {rows} = await pool.query<AnnouncementReadRow>(
         `SELECT ${COLUMNS}
          FROM public.announcement_reads
          WHERE "announcementId" = $1
@@ -70,12 +72,17 @@ export const listReadDetailsByAnnouncement = async (
 ): Promise<AnnouncementReadView[]> => {
     if (!eligibleRecipientIds.length) return [];
     const {rows} = await pool.query<AnnouncementReadView>(
-        `SELECT r."id", r."announcementId", r."templeId", r."userId", r."readAt",
+        `SELECT r."id",
+                r."announcementId",
+                r."templeId",
+                r."userId",
+                r."readAt",
                 NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "userName"
          FROM public.announcement_reads r
-         LEFT JOIN registration.users u ON u.id::text = r."userId"
-         WHERE r."announcementId" = $1 AND r."templeId" = $2
-           AND r."userId" = ANY($3::text[])
+                  LEFT JOIN public.users u ON u.id::text = r."userId"
+         WHERE r."announcementId" = $1
+           AND r."templeId" = $2
+           AND r."userId" = ANY ($3::text[])
          ORDER BY r."readAt" DESC`,
         [announcementId, templeId, eligibleRecipientIds]
     );
@@ -92,17 +99,18 @@ export const listEligibleRecipientIds = async (
         ? audienceDetails.userIds.filter((id): id is string => typeof id === "string")
         : [];
     const village = typeof audienceDetails?.village === "string" ? audienceDetails.village.trim() : "";
-    const {rows} = await pool.query<{id: string}>(
+    const {rows} = await pool.query<{ id: string }>(
         `SELECT u.id::text AS id
-         FROM registration.users u
-         JOIN registration.temples rt ON rt.id = u.temple_id
-         JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-         WHERE pt.id = $1 AND u.status = 'active'
+         FROM public.users u
+                  JOIN public.temples rt ON rt.id = u.temple_id
+                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+         WHERE pt.id = $1
+           AND u.status = 'active'
            AND (($2 = 'all_families' AND u.role IN ('family-user', 'committee-member'))
              OR ($2 = 'committee' AND u.role = 'committee-member')
              OR ($2 = 'village' AND $3 <> '' AND u.role IN ('family-user', 'committee-member')
                  AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
-             OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY($4::text[])))
+             OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY ($4::text[])))
          ORDER BY u.id`,
         [templeId, audienceType, village, ids]
     );
@@ -113,10 +121,11 @@ export const listReadAnnouncementIds = async (
     templeId: string,
     userId: string
 ): Promise<Set<string>> => {
-    const {rows} = await pool.query<{announcementId: string}>(
+    const {rows} = await pool.query<{ announcementId: string }>(
         `SELECT "announcementId"
          FROM public.announcement_reads
-         WHERE "templeId" = $1 AND "userId" = $2`,
+         WHERE "templeId" = $1
+           AND "userId" = $2`,
         [templeId, userId]
     );
     return new Set(rows.map((row) => row.announcementId));
@@ -127,18 +136,16 @@ export const markAsRead = async (
     templeId: string,
     userId: string
 ): Promise<AnnouncementReadRow> => {
-    const { rows } = await pool.query<AnnouncementReadRow>(
-        `INSERT INTO public.announcement_reads (
-            "id",
-            "announcementId",
-            "templeId",
-            "userId",
-            "readAt"
-        )
-        VALUES ($1, $2, $3, $4, NOW())
-        ON CONFLICT ("announcementId", "userId")
-        DO UPDATE SET "readAt" = NOW()
-        RETURNING ${COLUMNS}`,
+    const {rows} = await pool.query<AnnouncementReadRow>(
+        `INSERT INTO public.announcement_reads ("id",
+                                                "announcementId",
+                                                "templeId",
+                                                "userId",
+                                                "readAt")
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT ("announcementId", "userId")
+             DO UPDATE SET "readAt" = NOW()
+         RETURNING ${COLUMNS}`,
         [randomUUID(), announcementId, templeId, userId]
     );
 
@@ -158,7 +165,7 @@ export const markAsReadAndSyncNotifications = async (
             `INSERT INTO public.announcement_reads ("id", "announcementId", "templeId", "userId", "readAt")
              VALUES ($1, $2, $3, $4, NOW())
              ON CONFLICT ("announcementId", "userId")
-             DO UPDATE SET "readAt" = NOW()
+                 DO UPDATE SET "readAt" = NOW()
              RETURNING ${COLUMNS}`,
             [randomUUID(), announcementId, templeId, userId]
         );

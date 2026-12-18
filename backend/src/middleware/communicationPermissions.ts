@@ -53,15 +53,15 @@ export const resolveCommunicationPermissions = async (
 
     // Retrieve the authenticated user's registration details.
 // Retrieve the authenticated user's registration details.
-const { rows } = await pool.query<RegistrationUser>(
-    `SELECT id, role, designation, temple_id, village
-     FROM registration.users
-     WHERE id = $1
-       AND LOWER(email) = LOWER($2)
-       AND status = 'active'
-     LIMIT 1`,
-    [user.id, user.email]
-);
+    const {rows} = await pool.query<RegistrationUser>(
+        `SELECT id, role, designation, temple_id, village
+         FROM public.users
+         WHERE id = $1
+           AND LOWER(email) = LOWER($2)
+           AND status = 'active'
+         LIMIT 1`,
+        [user.id, user.email]
+    );
 
     const registrationUser = rows[0];
 
@@ -117,12 +117,12 @@ const { rows } = await pool.query<RegistrationUser>(
         }
     }
 
-    // Member accounts use registration.temples UUIDs; map through the shared temple code rather
+    // Member accounts use public.temples UUIDs; map through the shared temple code rather
     // than comparing the UUID to the separate public temple registrationId string.
     const templeResult = await pool.query(
         `SELECT 1
          FROM public."temples" pt
-         JOIN registration.temples rt ON LOWER(rt.code) = LOWER(pt.code)
+                  JOIN public.temples rt ON LOWER(rt.code) = LOWER(pt.code)
          WHERE pt."id" = $1
            AND rt.id = $2
          LIMIT 1`,

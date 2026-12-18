@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
+import {mail, mailConfigured} from "../utils/mailer.js";
 
 type Recipient = {
     id: string;
@@ -14,6 +15,38 @@ type DispatchInput = {
     content: string;
     audienceType: string;
     audienceDetails: Record<string, unknown> | null;
+};
+
+const escapeHtml = (value: string): string => value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+const deliverEmailNotice = async (notice: Notification.Notification): Promise<void> => {
+    if (!notice.recipientAddress) {
+        await Notification.updateStatus(notice.id, notice.templeId, "failed");
+        return;
+    }
+    const delivery = await Notification.createDelivery({
+        notificationId: notice.id,
+        channel: "email",
+        provider: "smtp",
+    });
+    const result = await mail(
+        notice.recipientAddress,
+        notice.title,
+        `<main><h1>${escapeHtml(notice.title)}</h1><p>${escapeHtml(notice.message).replaceAll("\n", "<br>")}</p></main>`,
+        `${notice.title}\n\n${notice.message}`
+    );
+    const status = result.sent ? "sent" : "failed";
+    await Notification.updateDeliveryStatus(delivery.id, {
+        status,
+        errorMessage: result.error ?? null,
+        providerReference: result.messageId ?? null,
+    });
+    await Notification.updateStatus(notice.id, notice.templeId, status, result.sent ? new Date() : null);
 };
 
 /** Persist idempotent in-app system notifications for eligible users in the temple audience. */
@@ -34,6 +67,10 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
     const village = typeof details.village === "string" ? details.village.trim() : "";
 
     const {rows} = await pool.query<Recipient>(
+        `SELECT u.id, u.email, u.first_name, u.email_verified
+         FROM public.users u
+                  JOIN public.temples rt ON rt.id = u.temple_id
+                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
         `SELECT u.id
          FROM registration.users u
          JOIN registration.temples rt ON rt.id = u.temple_id
@@ -42,10 +79,10 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
            AND u.status = 'active'
            AND (
              ($2 = 'all_families' AND u.role IN ('family-user', 'committee-member'))
-             OR ($2 = 'committee' AND u.role = 'committee-member')
-             OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
-             OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY($4::text[]))
-           )
+                 OR ($2 = 'committee' AND u.role = 'committee-member')
+                 OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
+                 OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY ($4::text[]))
+             )
          ORDER BY u.id`,
         [input.templeId, input.audienceType, village, specificIds]
     );
@@ -64,6 +101,19 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             });
             if (created) createdNotifications += 1;
             else duplicatesSkipped += 1;
+            if (input.entityType.startsWith("announcement")) continue;
+            if (!mailConfigured() || !recipient.email_verified) continue;
+
+            const emailNotice = await Notification.claimEmailNotification({
+                templeId: input.templeId,
+                recipientUserId: recipient.id,
+                recipientAddress: recipient.email,
+                title: input.title,
+                message: input.content,
+                relatedEntityType: input.entityType,
+                relatedEntityId: input.entityId,
+            });
+            if (emailNotice) await deliverEmailNotice(emailNotice);
         } catch (error) {
             failedRecipients.push(recipient.id);
             console.error(`Announcement notification dispatch failed for recipient ${recipient.id}:`, error);
@@ -77,6 +127,20 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             failureReason: error instanceof Error ? error.message : "Unknown dispatch error",
         });
         throw error;
+    }
+};
+
+/** Retry SMTP failures with a bounded number of recorded attempts. */
+export const retryFailedCommunicationEmails = async (): Promise<void> => {
+    if (!mailConfigured()) return;
+    const notices = await Notification.claimFailedEmailRetries(50);
+    for (const notice of notices) {
+        try {
+            await deliverEmailNotice(notice);
+        } catch (error) {
+            console.error(`Email retry failed for notification ${notice.id}:`, error);
+            await Notification.updateStatus(notice.id, notice.templeId, "failed");
+        }
     }
 };
 

@@ -5,7 +5,7 @@ import * as Token from "../models/EmailVerificationToken.js";
 import * as ResetToken from "../models/PasswordResetToken.js";
 import ApiError from "../utils/errors.js";
 import {comparePassword, hashPassword, validatePassword} from "../utils/password.js";
-import {hashToken, randomToken, sign} from "../utils/tokens.js";
+import {expiresAtFor, hashToken, randomToken, sign} from "../utils/tokens.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 import verificationEmail, {emailConfirmed} from "../EmailTemplates/VerificationEmail.js";
 import {awaitingApproval} from "../EmailTemplates/ApprovalEmail.js";
@@ -164,6 +164,9 @@ export const register = async (req: Request, res: Response) => {
             : "Registration successful, but the confirmation email could not be sent. Use /auth/resend-verification once SMTP is configured.",
         user: User.publicUser(user),
         token: sign({id: user.id, email: user.email, role: user.role}),
+        /* The register form has no checkbox: a fresh sign-up starts as a session-only session. */
+        rememberMe: false,
+        expiresAt: expiresAtFor(false),
         emailVerification: verification,
     });
 };
@@ -495,6 +498,11 @@ const DUMMY_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKcEe.5rZ5o6b2e1w9l1Q0Yh3nB0aBcDeFgHi
 export const login = async (req: Request, res: Response) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    /*
+     * "Remember me" from the sign-in form. Ticked: a long-lived token, kept in localStorage so the
+     * person is still signed in tomorrow. Clear: a short session-only token, kept in sessionStorage.
+     */
+    const rememberMe = req.body?.rememberMe === true || req.body?.remember === true;
 
     const errors: Record<string, string> = {};
     if (!email) errors.email = "Email is required.";
@@ -548,6 +556,9 @@ export const login = async (req: Request, res: Response) => {
             : "Signed in.",
         pendingApproval,
         user: User.publicUser(user),
-        token: sign({id: user.id, email: user.email, role: user.role}),
+        token: sign({id: user.id, email: user.email, role: user.role}, rememberMe),
+        rememberMe,
+        /* When that token stops working, so the client can drop a dead session instead of trusting it. */
+        expiresAt: expiresAtFor(rememberMe),
     });
 };
