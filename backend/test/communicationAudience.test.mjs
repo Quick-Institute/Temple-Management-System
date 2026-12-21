@@ -77,3 +77,29 @@ test('event audience supports explicit recipient IDs', () => {
   assert.equal(canViewEvent(restricted, 'family', 'u-1'), false)
   assert.equal(canViewEvent(restricted, 'family', 'u-2'), true)
 })
+
+test('platform administrators only pass the event visibility helper for published public events', () => {
+  assert.equal(isCommunicationManager('superAdmin'), false)
+  assert.equal(canViewAnnouncement(announcement(), 'superAdmin', 'platform-user'), false)
+  assert.equal(canViewAnnouncement(announcement({status: 'draft'}), 'superAdmin', 'platform-user'), false)
+  const privateEvent = event({audience: {type: 'all_families'}})
+  assert.equal(canViewEvent(privateEvent, 'superAdmin', 'platform-user'), false)
+  assert.equal(canViewEvent(event({audience: {type: 'public'}}), 'superAdmin', 'platform-user'), true)
+  assert.equal(canViewEvent(event({status: 'draft', audience: {type: 'public'}}), 'superAdmin', 'platform-user'), false)
+  assert.equal(canViewEvent(event({audience: {type: 'committee', public: true}}), 'superAdmin', 'platform-user'), false)
+})
+
+test('public events are visible to family users only after publication', () => {
+  assert.equal(canViewEvent(event({audience: {type: 'public'}}), 'family', 'u-1'), true)
+  assert.equal(canViewEvent(event({status: 'scheduled', audience: {type: 'public'}}), 'family', 'u-1'), false)
+})
+
+test('event administrators bypass audience filters; representatives remain audience-limited', () => {
+  const restricted = event({audience: {type: 'specific_families', userIds: ['member-1']}})
+  assert.equal(canViewEvent(restricted, 'templeAdmin', 'unlisted'), true)
+  assert.equal(canViewEvent(restricted, 'coAdmin', 'unlisted'), true)
+  assert.equal(canViewEvent(restricted, 'committeeRepresentative', 'unlisted'), false)
+  assert.equal(canViewEvent(restricted, 'religiousRepresentative', 'unlisted'), false)
+  assert.equal(canViewEvent(restricted, 'family', 'member-1'), true)
+  assert.equal(canViewEvent(restricted, 'family', 'member-2'), false)
+})

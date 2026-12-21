@@ -1,3 +1,4 @@
+import {lazy, Suspense} from 'react'
 import {Navigate, Route, Routes, useParams, useSearchParams} from 'react-router-dom'
 import {ForgotPasswordPage} from '../pages/auth/auth.forgot-password'
 import {AuthLoginPage} from '../pages/auth/auth.login'
@@ -40,9 +41,11 @@ import BookingConfirmationPage from '../pages/family/BookingConfirmationPage'
 import MyBookingsPage from '../pages/family/MyBookingsPage'
 import MyFamilyPage from '../pages/family/MyFamilyPage'
 import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage'
-import ActivitiesPage from '../pages/communications/activities/ActivitiesPage'
 import AnnouncementsPage from '../pages/communications/announcements/AnnouncementsPage'
 import NotificationsPage from '../pages/communications/notifications/NotificationsPage'
+
+const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
+const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
 
 
 //User and  families pages
@@ -207,6 +210,8 @@ export const AppRoutes = () => (
             {/* Public legal pages, linked from the sign-up consent line. */}
             <Route path={authRoutes.terms} element={<TermsPage/>}/>
             <Route path={authRoutes.privacy} element={<PrivacyPage/>}/>
+            <Route path="/public/temples/:templeId/events" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><PublicActivitiesPage/></Suspense>}/>
+            <Route path="/public/temples/:templeId/events/:eventId" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><PublicActivitiesPage/></Suspense>}/>
 
             {/*
          * Social sign-in is a placeholder: the providers are not connected yet, so both buttons
@@ -235,6 +240,7 @@ export const AppRoutes = () => (
                 <Route path={adminRoutes.myFamily}
                        element={<RequirePermission
                            permission="changeRegisteredTemple"><MyFamilyPage/></RequirePermission>}/>
+                <Route path="/my-events" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><ActivitiesPage/></Suspense>}/>
 
                 {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
                 <Route path={adminRoutes.dana}
@@ -286,8 +292,7 @@ export const AppRoutes = () => (
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
             <Route path={adminRoutes.events}
-                   element={<RequirePermissionShell
-                       permission="manageTempleRecords"><ActivitiesPage/></RequirePermissionShell>}/>
+                   element={<AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><ActivitiesPage/></Suspense></AppShell>}/>
             <Route
                 path={adminRoutes.announcements}
                 element={

@@ -41,11 +41,12 @@ export const resolveCommunicationPermissions = async (
 ): Promise<CommunicationPermissionResult> => {
     const user = getAuthenticatedUser(req);
 
-    // Super Administrator
+    // Super Administrator has platform-level capabilities only. Tenant Communications
+    // endpoints must not infer tenant access from the platform role.
     if (user.role === "super-admin") {
         return {
             role: "superAdmin",
-            manageAnnouncements: "full",
+            manageAnnouncements: "none",
             templeId,
             village: null,
         };

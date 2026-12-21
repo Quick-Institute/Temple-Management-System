@@ -212,7 +212,7 @@ function Notifications({basePath}) {
 
 export default function TempleAdminSections({basePath = '', user, role = 'templeAdmin'}: TempleDashboardProps) {
     return <div className="-mt-2 grid gap-2.5 font-lora text-[#17273C]"
-                style={role === 'coAdmin' ? {fontFamily: '"CoAdmin Lora", Georgia, serif'} : undefined}><Summary
+                style={role === 'coAdmin' ? {fontFamily: 'Lora, Georgia, serif'} : undefined}><Summary
         basePath={basePath}/>
         <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]"><TempleInformation
             basePath={basePath} user={user} role={role}/><Schedule basePath={basePath}

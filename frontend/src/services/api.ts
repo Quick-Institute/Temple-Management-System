@@ -439,7 +439,7 @@ export const templesApi = {
         }));
     },
 
-    /** Fetches a single temple record with chiefIncumbent and committee details. */
+    /** Fetches a full temple record by record ID from /temple-records/:id (the caller JWT is attached by request()). */
     getById: (id: string) => {
         return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`);
     },

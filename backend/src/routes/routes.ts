@@ -83,6 +83,8 @@ r.use("/profile", profileRoutes);
 
 /* ------------------------------ temples ------------------------------- */
 r.get("/temples", readLimit, templesController.list);
+/* Compatibility alias for older clients; uses the authenticated, tenant-scoped record handler. */
+r.get("/temples/mine", readLimit, auth, templeRecordsController.mine);
 r.get("/temples/:code", readLimit, templesController.one);
 
 /* --------------------- Temple Admin approvals --------------------------- */

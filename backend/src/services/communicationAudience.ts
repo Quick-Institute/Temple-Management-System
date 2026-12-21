@@ -9,7 +9,7 @@ const hasUserId = (details: AudienceDocument, userId: string): boolean => {
 };
 
 export const isCommunicationManager = (role: string): boolean =>
-    role === "superAdmin" || role === "templeAdmin" || role === "coAdmin";
+    role === "templeAdmin" || role === "coAdmin";
 
 export const canViewAnnouncement = (
     announcement: AnnouncementRow,
@@ -17,6 +17,7 @@ export const canViewAnnouncement = (
     userId: string,
     userVillage: string | null = null
 ): boolean => {
+    if (role === "superAdmin") return false;
     if (isCommunicationManager(role)) return true;
     const isActive = announcement.status === "published";
     const isHistory = (announcement.status === "cancelled" || announcement.status === "archived")
@@ -49,13 +50,16 @@ export const canViewEvent = (
     userId: string,
     userVillage: string | null = null
 ): boolean => {
-    if (isCommunicationManager(role)) return true;
+    if (role === "templeAdmin" || role === "coAdmin") return true;
+    if (role === "superAdmin") return isPublicEvent(event);
     if (event.status !== "published") return false;
 
     const audienceType = typeof event.audience.type === "string"
         ? event.audience.type
         : "all_families";
     switch (audienceType) {
+        case "public":
+            return true;
         case "all_families":
             return true;
         case "village": {
@@ -70,3 +74,7 @@ export const canViewEvent = (
             return false;
     }
 };
+
+/** Public visibility is an explicit audience choice and requires the event to be published. */
+export const isPublicEvent = (event: Pick<EventRow, "audience" | "status">): boolean =>
+    event.status === "published" && event.audience.type === "public";

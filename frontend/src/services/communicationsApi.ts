@@ -2,8 +2,9 @@ import {authService} from './authService'
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
-export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'published' | 'cancelled' | 'rejected'
-export type AudienceType = 'all_families' | 'committee' | 'village' | 'specific_families'
+export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'scheduled' | 'published' | 'cancelled' | 'completed' | 'rejected'
+export type AudienceType = 'public' | 'all_families' | 'committee' | 'village' | 'specific_families'
+export type EventAudience = {type: AudienceType; village?: string; userIds?: string[]}
 export type AnnouncementStatus = 'draft' | 'scheduled' | 'published' | 'archived' | 'cancelled'
 export type AnnouncementPriority = 'low' | 'normal' | 'high' | 'urgent'
 export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'whatsapp' | 'push'
@@ -20,13 +21,23 @@ export type CommunicationEvent = {
   endAt: string | null
   isRecurring: boolean
   recurrenceRule: Record<string, unknown>
-  audience: Record<string, unknown>
+  audience: EventAudience
   status: EventStatus
+  publishedAt?: string | null
+  cancellationReason?: string | null
+  publishAt?: string | null
+  registrationRequired: boolean
+  capacity: number | null
+  waitlistEnabled: boolean
+  registrationDeadline: string | null
   createdAt: string
   updatedAt: string
 }
 
-export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & {status?: EventStatus}
+export type PublicCommunicationEvent = Pick<CommunicationEvent, 'id' | 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'status' | 'publishedAt'>
+
+export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & Partial<Pick<CommunicationEvent, 'registrationRequired' | 'capacity' | 'waitlistEnabled' | 'registrationDeadline'>> & {status?: EventStatus; publishAt?: string | null}
+export type EventRegistration = {id: string; eventId: string; userId: string; status: 'registered' | 'waitlisted' | 'cancelled'; createdAt: string; participantName?: string | null; participantEmail?: string | null}
 
 export type AnnouncementRecipient = {id: string; name: string; village: string | null}
 
@@ -181,10 +192,23 @@ const json = (method: string, body?: unknown): RequestInit => ({method, ...(body
 
 export const communicationsApi = {
   events: {
+    publicList: async (templeId: string) => (await request<ApiEnvelope<PublicCommunicationEvent[]>>(`/public${templePath(templeId)}/events`)).data,
+    publicGet: async (templeId: string, id: string) => (await request<ApiEnvelope<PublicCommunicationEvent>>(`/public${templePath(templeId)}/events/${encodeURIComponent(id)}`)).data,
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationEvent[]>>(`${templePath(templeId)}/events`)).data,
     create: async (templeId: string, input: EventInput) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events`, json('POST', input))).data,
     update: async (templeId: string, id: string, input: Partial<EventInput> & {status?: EventStatus}) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('PATCH', input))).data,
     remove: (templeId: string, id: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('DELETE')),
+    registrations: async (templeId:string,id:string) => (await request<ApiEnvelope<EventRegistration[]>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`)).data,
+    register: async (templeId:string,id:string) => (await request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`,json('POST',{}))).data,
+    cancelRegistration: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations/me`,json('DELETE')),
+    reminder: async (templeId:string,id:string,minutesBefore:number) => request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('PUT',{minutesBefore})),
+    removeReminder: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('DELETE')),
+    history: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/history`)).data,
+    myActivity: async (templeId:string) => (await request<ApiEnvelope<{registrations:Array<Record<string,unknown>>;reminders:Array<Record<string,unknown>>}>>(`${templePath(templeId)}/events/my-activity`)).data,
+    reports: async (templeId:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/reports`)).data,
+    attendance: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<{id:string;participantUserId:string|null;participantName:string;status:string}>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`)).data,
+    createAttendance: async (templeId:string,id:string,input:{participantUserId?:string|null;participantName:string;participantEmail?:string|null}) => (await request<ApiEnvelope<{id:string;participantUserId:string|null;participantName:string;status:string}>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`,json('POST',input))).data,
+    updateAttendance: async (templeId:string,id:string,attendanceId:string,status:'attended'|'absent'|'registered') => request<ApiEnvelope<unknown>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance/${encodeURIComponent(attendanceId)}`,json('PATCH',{status})),
   },
   announcements: {
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationAnnouncement[]>>(`${templePath(templeId)}/announcements`)).data,
