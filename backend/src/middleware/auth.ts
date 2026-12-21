@@ -3,7 +3,7 @@ import {sessionTtlLabel, verify} from "../utils/tokens.js";
 import {findById} from "../models/User.js";
 
 export type AuthedRequest = Request & {
-    user?: { id: string; email: string; role: string };
+    user?: { id: string; email: string; role: string; temple_id?: string | null };
 };
 
 /*
@@ -51,6 +51,13 @@ export const auth = async (req: AuthedRequest, res: Response, next: NextFunction
     }
 
     req.user = {id: payload.sub, email: payload.email, role: payload.role};
+    //Proposal FR-09: backend must know which temple this user belongs to.
+    try {
+        const me = await findById(payload.sub);
+        req.user.temple_id = (me as any)?.temple_id ?? null;
+    } catch {
+        req.user.temple_id = null;
+    }
 
     /*
      * The role in the token can be stale: the office may have approved the account since it was
