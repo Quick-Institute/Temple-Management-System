@@ -163,6 +163,24 @@ export const list = async (req: AuthedRequest, res: Response) => {
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
 
+    // Co-Admin is an assignment, not a registration role. Return only the temple whose active
+    // assignment matches this authenticated email so the client selects the right tenant.
+    if (req.user.role === "committee-member") {
+        const assignment = await TempleRecord.coAdminAssignment(req.user.email);
+        if (assignment) {
+            await listResponse(req, res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
+            return;
+        }
+    }
+
+    if (req.user.role !== "temple-admin" && req.user.role !== "super-admin") {
+        const assignment = await TempleRecord.memberTempleAssignment(req.user.id, req.user.email);
+        if (assignment) {
+            await listResponse(req, res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
+            return;
+        }
+    }
+
     /*
      * A Super Administrator owns no temple, so filtering by their own email would answer with an
      * empty list - and the header switcher would then fall back to the demo records it ships. They

@@ -11,6 +11,7 @@ import verificationEmail, {emailConfirmed} from "../EmailTemplates/VerificationE
 import {awaitingApproval} from "../EmailTemplates/ApprovalEmail.js";
 import passwordResetEmail from "../EmailTemplates/PasswordResetEmail.js";
 import {isValidEmail, validateRegistration} from "../utils/validation.js";
+import {loginPolicy} from "../utils/loginPolicy.js";
 import type {AuthedRequest} from "../middleware/auth.js";
 
 /** Hours a confirmation link stays valid. */
@@ -517,37 +518,12 @@ export const login = async (req: Request, res: Response) => {
         throw ApiError.unauthorized("Email or password is incorrect.");
     }
 
-    if (user.status === "suspended") {
-        throw new ApiError(403, "This account is suspended. Contact Quick Solutions (PVT) Ltd.", {
-            code: "ACCOUNT_SUSPENDED",
-        });
-    }
-
-    if (user.status === "rejected") {
-        throw new ApiError(
-            403,
-            "This registration was rejected. Check the reason in the email from Quick Solutions (PVT) Ltd., or register again.",
-            {code: "ACCOUNT_REJECTED"}
-        );
-    }
-
-    /*
-     * Confirming the address comes first, because that is the step the person can take themselves;
-     * approval comes after it. Telling a Temple Admin "waiting for approval" while the confirmation
-     * link is still unopened would hide the one thing they have to do next.
-     */
-    if (!user.email_verified) {
-        throw new ApiError(403, "Confirm your email address before signing in.", {
-            code: "EMAIL_NOT_VERIFIED",
-        });
-    }
-
     /*
      * A Temple Admin account created by the public registration form signs in before the office
      * approves it: the person can see their own account and the approval state, and nothing else.
      * Every other operation is refused by the auth middleware while status is 'pending'.
      */
-    const pendingApproval = user.role === "temple-admin" && user.status === "pending";
+    const {pendingApproval} = loginPolicy(user);
 
     res.json({
         success: true,

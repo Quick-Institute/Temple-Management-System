@@ -1,5 +1,6 @@
-import pool from "../config/database.js";
+﻿import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
+import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 
 type Recipient = {
@@ -11,7 +12,7 @@ type Recipient = {
 
 type DispatchInput = {
     templeId: string;
-    entityType: "announcement" | "announcement_cancelled" | "event" | "event_cancelled";
+    entityType: string;
     entityId: string;
     title: string;
     content: string;
@@ -51,8 +52,15 @@ const deliverEmailNotice = async (notice: Notification.Notification): Promise<vo
     await Notification.updateStatus(notice.id, notice.templeId, status, result.sent ? new Date() : null);
 };
 
-/** Persist the in-app notice and optionally send opted-in email through the existing SMTP transport. */
+/** Persist idempotent in-app notices and record a complete dispatch attempt. */
 export const notifyCommunicationAudience = async (input: DispatchInput): Promise<void> => {
+    const sourceType = input.entityType.startsWith("announcement") ? "announcement" : "event";
+    const attempt = await DispatchAttempt.start(input.templeId, sourceType, input.entityId);
+    let eligibleRecipients = 0;
+    let createdNotifications = 0;
+    let duplicatesSkipped = 0;
+    const failedRecipients: string[] = [];
+    try {
     const details = input.audienceDetails ?? {};
     const specificIds = Array.isArray(details.userIds)
         ? details.userIds.filter((value): value is string => typeof value === "string")
@@ -63,8 +71,8 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
 
     const {rows} = await pool.query<Recipient>(
         `SELECT u.id, u.email, u.first_name, u.email_verified
-         FROM public.users u
-                  JOIN public.temples rt ON rt.id = u.temple_id
+         FROM registration.users u
+                  JOIN registration.temples rt ON rt.id = u.temple_id
                   JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
          WHERE pt.id = $1
            AND u.status = 'active'
@@ -77,11 +85,11 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
          ORDER BY u.id`,
         [input.templeId, input.audienceType, village, specificIds]
     );
+    eligibleRecipients = rows.length;
 
-    const failedRecipients: string[] = [];
     for (const recipient of rows) {
         try {
-            await Notification.createOnce({
+            const created = await Notification.createOnce({
                 templeId: input.templeId,
                 recipientUserId: recipient.id,
                 channel: "in_app",
@@ -91,6 +99,8 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
                 relatedEntityId: input.entityId,
                 status: "sent",
             });
+            if (created) createdNotifications += 1;
+            else duplicatesSkipped += 1;
             // The current user schema has no announcement email preference/consent field.
             // Keep the in-app notice and defer external email until consent can be represented.
             if (input.entityType.startsWith("announcement")) continue;
@@ -112,6 +122,14 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         }
     }
     if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
+    await DispatchAttempt.finish(attempt.id, {status: "completed", eligibleRecipients, createdNotifications, duplicatesSkipped});
+    } catch (error) {
+        await DispatchAttempt.finish(attempt.id, {
+            status: "failed", eligibleRecipients, createdNotifications, duplicatesSkipped,
+            failureReason: error instanceof Error ? error.message : "Unknown dispatch error",
+        });
+        throw error;
+    }
 };
 
 /** Retry SMTP failures with a bounded number of recorded attempts. */
@@ -144,7 +162,6 @@ export const notifyPublishedAnnouncement = async (input: {
     audienceType: input.audienceType,
     audienceDetails: input.audienceDetails,
 });
-
 export const notifyCancelledAnnouncement = async (input: {
     templeId: string;
     announcementId: string;
@@ -161,3 +178,4 @@ export const notifyCancelledAnnouncement = async (input: {
     audienceType: input.audienceType,
     audienceDetails: input.audienceDetails,
 });
+

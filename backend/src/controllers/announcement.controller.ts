@@ -14,7 +14,7 @@ import * as AnnouncementAttachment from "../models/AnnouncementAttachment.js";
 import {canViewAnnouncement} from "../services/communicationAudience.js";
 import {
     notifyCancelledAnnouncement,
-    notifyPublishedAnnouncement
+    notifyCommunicationAudience, notifyPublishedAnnouncement
 } from "../services/announcementNotification.service.js";
 import pool from "../config/database.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
@@ -50,8 +50,8 @@ const validateAnnouncementAudience = async (
         }
         const {rows} = await pool.query<{ id: string }>(
             `SELECT u.id::text AS id
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -71,8 +71,8 @@ const validateAnnouncementAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -220,8 +220,8 @@ export const listAnnouncementRecipients = async (
             village: string | null;
         }>(
             `SELECT u.id, u.first_name, u.last_name, u.village
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.role = 'family-user'
@@ -256,8 +256,8 @@ export const listAnnouncementVillages = async (
         requireAnnouncementManage(permissions);
         const {rows} = await pool.query<{ village: string }>(
             `SELECT DISTINCT BTRIM(u.village) AS village
-             FROM public.users u
-                      JOIN public.temples rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -601,13 +601,15 @@ export const updateAnnouncement = async (
         if (!announcement) {
             throw ApiError.conflict("The announcement changed while you were editing it. Reload and try again.");
         }
-        if (existing.status !== "published" && announcement.status === "published") {
+        if (announcement.status === "published" && announcement.dispatchCompletedAt === null && announcement.notificationDispatchType) {
             try {
-                await notifyPublishedAnnouncement({
+                const isUpdate = announcement.notificationDispatchType.startsWith("announcement_update:");
+                await notifyCommunicationAudience({
                     templeId,
-                    announcementId: announcement.id,
-                    title: announcement.title,
-                    content: announcement.content,
+                    entityType: announcement.notificationDispatchType,
+                    entityId: announcement.id,
+                    title: isUpdate ? `Announcement updated: ${announcement.title}` : announcement.title,
+                    content: isUpdate ? "This announcement has been updated. Open it to see the current details." : announcement.content,
                     audienceType: announcement.audienceType,
                     audienceDetails: announcement.audienceDetails,
                 });

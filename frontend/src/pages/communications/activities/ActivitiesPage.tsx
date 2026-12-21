@@ -1,157 +1,226 @@
-import {useCallback, useEffect, useMemo, useState, type FormEvent} from 'react'
-import {useTranslation} from 'react-i18next'
-import {CalendarDays, ChevronLeft, ChevronRight, Clock3, MapPin, Plus, Search, SlidersHorizontal, Users, X} from 'lucide-react'
-import {useActiveTemple} from '../../../hooks/useActiveTemple'
-import {usePermissions} from '../../../hooks/usePermissions'
-import {communicationsApi, type CommunicationEvent, type EventInput, type EventStatus} from '../../../services/communicationsApi'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useCallback } from 'react'
+import {
+  CalendarDays, CalendarRange, Clock3, MapPin, Users, Search, Plus,
+  ChevronLeft, ChevronRight, Eye, Pencil, X, List, Filter,
+  CheckCircle2, CircleDot, CalendarClock, MoreHorizontal, Bell, BarChart3, CalendarPlus
+} from 'lucide-react'
 import '../communications-ui.css'
+import './activities-polish.css'
+import { communicationsApi, type AnnouncementRecipient, type AudienceType, type CommunicationEvent, type CommunicationNotification, type EventAudience, type EventRegistration } from '../../../services/communicationsApi'
+import { useActiveTemple } from '../../../hooks/useActiveTemple'
+import { usePermissions } from '../../../hooks/usePermissions'
 
-const PAGE_SIZE = 8
-const EMPTY: EventInput = {title: '', description: '', category: 'Religious Programme', venue: '', startAt: '', endAt: null, isRecurring: false, recurrenceRule: {}, audience: {type: 'all_families'}}
-const STATUS_LABEL: Record<EventStatus, string> = {draft: 'Draft', pending_approval: 'Legacy: awaiting approval', approved: 'Legacy: approved', published: 'Published', cancelled: 'Cancelled', rejected: 'Legacy: rejected'}
-const toLocalInput = (value?: string | null) => {
-  if (!value) return ''
-  const date = new Date(value)
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+type EventStatus = 'Published' | 'Draft' | 'Scheduled' | 'Cancelled' | 'Completed'
+type TempleEvent = {
+  id: string; templeId: string; templeName?: string; title: string; description: string; category: string; venue: string
+  startAt: string; endAt: string; audience: string; organizer: string
+  responsible: string; status: EventStatus; image: string; publishAt?:string|null
+  audienceType: AudienceType; audienceVillage: string; audienceUserIds: string[]
+  registrationRequired?: boolean; capacity?: number | null; waitlistEnabled?: boolean; registrationDeadline?: string | null
 }
-const fmtDate = (value: string) => new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'}).format(new Date(value))
-const fmtTime = (value: string) => new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'}).format(new Date(value))
-const asInputDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
+const fmtDate = (s:string) => new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric'}).format(new Date(s))
+const fmtTime = (s:string) => new Intl.DateTimeFormat('en',{hour:'numeric',minute:'2-digit'}).format(new Date(s))
+const statusClass = (s:EventStatus) => s==='Published'?'is-published':s==='Scheduled'?'is-scheduled':s==='Draft'?'is-draft':s==='Completed'?'is-completed':'is-cancelled'
+const audienceName = (value:unknown) => value==='public'?'Public':value==='committee'?'Committee':value==='village'?'Village':value==='specific_families'?'Selected families':'All Temple Community'
+const blank = (): Omit<TempleEvent,'id'|'templeId'> => ({title:'',description:'',category:'Religious Ceremony',venue:'',startAt:'',endAt:'',audience:'All Temple Community',audienceType:'all_families',audienceVillage:'',audienceUserIds:[],organizer:'Temple Committee',responsible:'',status:'Draft',image:'',registrationRequired:true,capacity:null,waitlistEnabled:true,registrationDeadline:null})
+const audiencePayload = (type:AudienceType, village:string, userIds:string[]):EventAudience => type==='village'?{type,village}:type==='specific_families'?{type,userIds}:({type})
+const toTempleEvent = (event:CommunicationEvent, templeId:string, templeName?:string):TempleEvent => ({id:event.id,templeId,templeName,title:event.title,description:event.description||'',category:event.category||'Event',venue:event.venue||'',startAt:event.startAt,endAt:event.endAt||event.startAt,audience:audienceName(event.audience.type),audienceType:event.audience.type,audienceVillage:event.audience.village||'',audienceUserIds:event.audience.userIds||[],organizer:'Temple Committee',responsible:'',status:(event.status[0].toUpperCase()+event.status.slice(1)) as EventStatus,image:'',publishAt:event.publishAt,registrationRequired:event.registrationRequired,capacity:event.capacity,waitlistEnabled:event.waitlistEnabled,registrationDeadline:event.registrationDeadline})
+const localInput = (s:string) => { if(!s)return ''; const d=new Date(s); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16) }
 
-const ActivitiesPage = () => {
-  const {t} = useTranslation()
-  const statusLabels: Record<EventStatus,string> = {draft:t('communications.status.draft'),pending_approval:t('communications.status.legacyPending'),approved:t('communications.status.legacyApproved'),published:t('communications.status.published'),cancelled:t('communications.status.cancelled'),rejected:t('communications.status.legacyRejected')}
-  const {temple} = useActiveTemple()
-  const {can, canEdit} = usePermissions()
-  const canManage = canEdit('manageAnnouncements')
-  const canView = can('manageAnnouncements')
-  const templeId = temple?.id
-  const [items, setItems] = useState<CommunicationEvent[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [categoryFilter, setCategoryFilter] = useState('all')
-  const [page, setPage] = useState(1)
-  const [mode, setMode] = useState<'list'|'calendar'>('list')
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-  const [formOpen, setFormOpen] = useState(false)
-  const [selectedEvent, setSelectedEvent] = useState<CommunicationEvent|null>(null)
-  const [editing, setEditing] = useState<CommunicationEvent|null>(null)
-  const [form, setForm] = useState<EventInput>(EMPTY)
-  const [formError, setFormError] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  const load = useCallback(async () => {
-    if (!templeId || !canView) { setItems([]); setLoading(false); return }
-    setLoading(true); setLoadError('')
-    try { setItems(await communicationsApi.events.list(templeId)) }
-    catch (error) { setLoadError(error instanceof Error ? error.message : 'Activities could not be loaded.') }
-    finally { setLoading(false) }
-  }, [templeId, canView])
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
-
-  const categories = useMemo(() => [...new Set(items.map(item => item.category).filter((value): value is string => Boolean(value)))].sort(), [items])
-  const filtered = useMemo(() => items.filter(item => {
-    const matchesText = `${item.title} ${item.description ?? ''} ${item.venue ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())
-    return matchesText && (statusFilter === 'all' || item.status === statusFilter) && (categoryFilter === 'all' || item.category === categoryFilter)
-  }).sort((a,b) => a.startAt.localeCompare(b.startAt)), [items, search, statusFilter, categoryFilter])
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const pageItems = filtered.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE)
-
-  const openCreate = () => { setEditing(null); setForm({...EMPTY}); setFormError(''); setFormOpen(true) }
-  const openEdit = (item: CommunicationEvent) => {
-    setEditing(item); setForm({title:item.title, description:item.description ?? '', category:item.category ?? 'General', venue:item.venue ?? '', startAt:toLocalInput(item.startAt), endAt:item.endAt ? toLocalInput(item.endAt) : null, isRecurring:item.isRecurring, recurrenceRule:item.recurrenceRule ?? {}, audience:item.audience ?? {type:'all_families'}}); setFormError(''); setFormOpen(true)
-  }
-  const submit = async (event: FormEvent) => {
-    event.preventDefault(); setFormError('')
-    if (!templeId) return setFormError('Choose an active temple before saving.')
-    if (!form.title.trim()) return setFormError('Enter an activity title.')
-    if (!form.startAt || Number.isNaN(new Date(form.startAt).getTime())) return setFormError('Choose a valid start date and time.')
-    if (form.endAt && new Date(form.endAt) <= new Date(form.startAt)) return setFormError('The end must be later than the start.')
-    setSaving(true)
-    const payload: EventInput = {...form, title:form.title.trim(), description:form.description?.trim() || null, category:form.category?.trim() || null, venue:form.venue?.trim() || null, startAt:new Date(form.startAt).toISOString(), endAt:form.endAt ? new Date(form.endAt).toISOString() : null}
+export default function ActivitiesPage() {
+  const {t}=useTranslation()
+  const {temple,temples}=useActiveTemple()
+  const {canEdit,role}=usePermissions()
+  const canManageEvents=canEdit('manageEvents')
+  const isPlatformAdmin=role==='superAdmin'
+  const canParticipate=role==='family'
+  const [events,setEvents] = useState<TempleEvent[]>([])
+  const [loading,setLoading]=useState(true)
+  const [search,setSearch] = useState('')
+  const [templeFilter,setTempleFilter]=useState('all')
+  const [tab,setTab] = useState('All Events')
+  const [category,setCategory] = useState('All Categories')
+  const [status,setStatus] = useState('All Statuses')
+  const [audience,setAudience] = useState('All Audiences')
+  const [sort,setSort] = useState('Soonest First')
+  const [view,setView] = useState<'list'|'calendar'>('list')
+  const [month,setMonth] = useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1))
+  const [selected,setSelected] = useState<TempleEvent|null>(null)
+  const [formOpen,setFormOpen] = useState(false)
+  const [editing,setEditing] = useState<TempleEvent|null>(null)
+  const [form,setForm] = useState(blank())
+  const [audienceRecipients,setAudienceRecipients]=useState<AnnouncementRecipient[]>([])
+  const [audienceVillages,setAudienceVillages]=useState<string[]>([])
+  const [audienceOptionsLoading,setAudienceOptionsLoading]=useState(false)
+  const [audienceOptionsError,setAudienceOptionsError]=useState('')
+  const [publishAt,setPublishAt]=useState('')
+  const [saving,setSaving]=useState(false)
+  const [pendingAction,setPendingAction]=useState<string|null>(null)
+  const [adminRegistrations,setAdminRegistrations]=useState<EventRegistration[]>([])
+  const [adminAttendance,setAdminAttendance]=useState<Array<{id:string;participantUserId:string|null;participantName:string;status:string}>>([])
+  const [adminHistory,setAdminHistory]=useState<Array<Record<string,unknown>>>([])
+  const [adminManagementLoading,setAdminManagementLoading]=useState(false)
+  const [adminManagementError,setAdminManagementError]=useState('')
+  const [managementRetry,setManagementRetry]=useState(0)
+  const [adminReports,setAdminReports]=useState<Array<Record<string,unknown>>|null>(null)
+  const [reportLoading,setReportLoading]=useState(false)
+  const [menu,setMenu] = useState<string|null>(null)
+  const [toast,setToast] = useState('')
+  const [familyRegistrations,setFamilyRegistrations]=useState<Record<string,{status:string;createdAt:string}>>({})
+  const [familyReminders,setFamilyReminders]=useState<Record<string,number>>({})
+  const [familyNotifications,setFamilyNotifications]=useState<CommunicationNotification[]>([])
+  const [familyPanel,setFamilyPanel]=useState<'participation'|'notifications'|null>(null)
+  const [reminderMinutes,setReminderMinutes]=useState(1440)
+  const load=useCallback(async()=>{
+    if(!temple?.id){setEvents([]);setLoading(false);return}
+    setLoading(true)
     try {
-      if (editing) await communicationsApi.events.update(templeId, editing.id, payload)
-      else await communicationsApi.events.create(templeId, payload)
-      setFormOpen(false); setNotice(editing ? 'Activity updated.' : 'Activity saved as a draft.'); await load()
-    } catch(error) { setFormError(error instanceof Error ? error.message : 'Could not save this activity.') }
-    finally { setSaving(false) }
+      const scopes=isPlatformAdmin?temples.filter(item=>item.status==='Active'): [temple]
+      const answers=await Promise.all(scopes.map(async item=>({item,rows:await communicationsApi.events.list(item.id)})))
+      const mapped=answers.flatMap(({item,rows})=>rows.map(row=>toTempleEvent(row,item.id,item.name)))
+      setEvents(mapped)
+      setSelected(current=>current&&mapped.find(x=>x.id===current.id)||mapped[0]||null)
+      if(!canManageEvents){
+        const inbox=await communicationsApi.notifications.mine(temple.id,{page:1,pageSize:50,category:'events',sort:'newest'})
+        setFamilyNotifications(inbox.data.filter(n=>n.channel==='in_app'&&(n.relatedEntityType||'').startsWith('event')))
+        if(canParticipate){
+          const activity=await communicationsApi.events.myActivity(temple.id)
+          setFamilyRegistrations(Object.fromEntries(activity.registrations.map(row=>[String(row.eventId),{status:String(row.status),createdAt:String(row.createdAt)}])))
+          setFamilyReminders(Object.fromEntries(activity.reminders.map(row=>[String(row.eventId),Number(row.minutesBefore)])))
+        }else{
+          setFamilyRegistrations({});setFamilyReminders({})
+        }
+      }
+    } catch(error) {
+      setToast(error instanceof Error?error.message:t('activities.error.load'))
+    } finally { setLoading(false) }
+  },[temple,temples,isPlatformAdmin,canManageEvents,canParticipate,t])
+  useEffect(()=>{const timer=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(timer)},[load])
+  const selectedEventId=selected?.id
+  useEffect(()=>{if(!canManageEvents||!temple?.id||!selectedEventId)return;let active=true;const timer=window.setTimeout(()=>{setAdminManagementLoading(true);setAdminManagementError('');void Promise.all([communicationsApi.events.registrations(selected.templeId,selectedEventId),communicationsApi.events.attendance(selected.templeId,selectedEventId),communicationsApi.events.history(selected.templeId,selectedEventId)]).then(([registrations,attendance,history])=>{if(active){setAdminRegistrations(registrations);setAdminAttendance(attendance);setAdminHistory(history)}}).catch(error=>{if(active)setAdminManagementError(error instanceof Error?error.message:t('activities.participants.loadError'))}).finally(()=>{if(active)setAdminManagementLoading(false)})},0);return()=>{active=false;window.clearTimeout(timer)}},[canManageEvents,selected?.templeId,selectedEventId,managementRetry,t])
+  const now = useMemo(()=>new Date(),[])
+  const phase = useCallback((e:TempleEvent) => e.status==='Completed'||new Date(e.endAt)<now?'Completed':new Date(e.startAt)>now?'Upcoming':'Ongoing',[now])
+  const counts = {
+    total:events.length, upcoming:events.filter(e=>e.status!=='Cancelled'&&new Date(e.startAt)>now).length,
+    published:events.filter(e=>e.status==='Published').length, draft:events.filter(e=>e.status==='Draft').length,
+    cancelled:events.filter(e=>e.status==='Cancelled').length, completed:events.filter(e=>new Date(e.endAt)<now&&e.status!=='Cancelled').length
   }
-  const changeStatus = async (item: CommunicationEvent, status: EventStatus) => {
-    if (!templeId) return
-    if (status === 'cancelled' && !window.confirm(`Cancel “${item.title}”?`)) return
-    try { await communicationsApi.events.update(templeId, item.id, {status}); setNotice(`Activity ${statusLabels[status].toLowerCase()}.`); await load() }
-    catch(error) { setLoadError(error instanceof Error ? error.message : 'Could not change activity status.') }
+  const filtered = useMemo(()=>events.filter(e=>{
+    const q=search.toLowerCase()
+    return (!q||`${e.title} ${e.description} ${e.venue} ${e.responsible}`.toLowerCase().includes(q))
+      &&(tab==='All Events'||(tab==='Upcoming'&&e.status!=='Cancelled'&&phase(e)==='Upcoming')||(tab==='Ongoing'&&e.status!=='Cancelled'&&phase(e)==='Ongoing')||(tab==='Completed'&&phase(e)==='Completed'))
+      &&(category==='All Categories'||e.category===category)&&(status==='All Statuses'||e.status===status)
+      &&(audience==='All Audiences'||e.audience===audience)
+  }).sort((a,b)=>sort==='Newest First'?b.startAt.localeCompare(a.startAt):a.startAt.localeCompare(b.startAt)),[events,search,tab,category,status,audience,sort,phase])
+  const categories=[...new Set(events.map(e=>e.category))]
+  const loadAudienceOptions=()=>{if(!canManageEvents||!temple?.id)return;setAudienceOptionsLoading(true);setAudienceOptionsError('');void Promise.all([communicationsApi.announcements.recipients(temple.id),communicationsApi.announcements.villages(temple.id)]).then(([recipients,villages])=>{setAudienceRecipients(recipients);setAudienceVillages(villages)}).catch(error=>setAudienceOptionsError(error instanceof Error?error.message:t('activities.audienceOptionsError'))).finally(()=>setAudienceOptionsLoading(false))}
+  const openCreate=()=>{setEditing(null);setForm(blank());setPublishAt('');setFormOpen(true);loadAudienceOptions()}
+  const openEdit=(e:TempleEvent)=>{setEditing(e);setForm({...blank(),...e,startAt:localInput(e.startAt),endAt:localInput(e.endAt),registrationDeadline:localInput(e.registrationDeadline||'')});setPublishAt(localInput(e.publishAt||''));setFormOpen(true);setMenu(null);loadAudienceOptions()}
+  const save=(ev:FormEvent)=>{
+    ev.preventDefault()
+    if(!form.title.trim()||!form.startAt||!form.venue.trim()){setToast(t('activities.validation.required'));return}
+    if(form.endAt&&new Date(form.endAt)<=new Date(form.startAt)){setToast(t('activities.validation.end'));return}
+    if(form.status==='Scheduled'&&(!publishAt||new Date(publishAt)<=new Date())){setToast(t('activities.validation.publication'));return}
+    if(form.registrationDeadline&&new Date(form.registrationDeadline)>=new Date(form.startAt)){setToast(t('activities.validation.registrationDeadline'));return}
+    if(form.audienceType==='village'&&!form.audienceVillage){setToast(t('activities.validation.village'));return}
+    if(form.audienceType==='specific_families'&&!form.audienceUserIds.length){setToast(t('activities.validation.families'));return}
+    if(!temple?.id||saving)return
+    const payload={title:form.title.trim(),description:form.description,category:form.category,venue:form.venue.trim(),startAt:new Date(form.startAt).toISOString(),endAt:form.endAt?new Date(form.endAt).toISOString():null,isRecurring:false,recurrenceRule:{},audience:audiencePayload(form.audienceType,form.audienceVillage,form.audienceUserIds),status:form.status.toLowerCase() as 'draft'|'published'|'scheduled'|'cancelled'|'completed',publishAt:form.status==='Scheduled'?new Date(publishAt).toISOString():null,registrationRequired:form.registrationRequired??true,capacity:form.capacity??null,waitlistEnabled:form.waitlistEnabled??true,registrationDeadline:form.registrationDeadline?new Date(form.registrationDeadline).toISOString():null}
+    setSaving(true)
+    void (editing?communicationsApi.events.update(editing.templeId,editing.id,payload):communicationsApi.events.create(temple.id,payload)).then(()=>{setFormOpen(false);setToast(editing?t('activities.notice.updated'):t('activities.notice.created'));load()}).catch(error=>setToast(error instanceof Error?error.message:t('activities.error.save'))).finally(()=>setSaving(false))
   }
-  const remove = async (item: CommunicationEvent) => {
-    if (!templeId || !window.confirm(`Permanently delete “${item.title}”? This cannot be undone.`)) return
-    try { await communicationsApi.events.remove(templeId,item.id); setNotice('Activity deleted.'); await load() }
-    catch(error) { setLoadError(error instanceof Error ? error.message : 'Could not delete this activity.') }
-  }
-
-  const monthCells = useMemo(() => {
-    const first = new Date(month.getFullYear(), month.getMonth(), 1).getDay()
-    const count = new Date(month.getFullYear(), month.getMonth()+1, 0).getDate()
-    return [...Array.from({length:first},()=>0), ...Array.from({length:count},(_,i)=>i+1)]
-  }, [month])
-  const activitiesOn = (day: number) => {
-    if (!day) return []
-    const date = asInputDate(new Date(month.getFullYear(), month.getMonth(), day))
-    return items.filter(item => item.status === 'published' && item.startAt.slice(0,10) <= date && (item.endAt?.slice(0,10) ?? item.startAt.slice(0,10)) >= date)
-  }
-
-  return <main className="communications-page communications-activities mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-    <header className="comm-hero relative overflow-hidden rounded-3xl p-6 text-white sm:p-8">
-      <div className="relative z-10 max-w-2xl"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/15"><CalendarDays size={24}/></span><div><p className="text-xs font-semibold uppercase tracking-[.18em] text-white/80">Temple communications</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">Activities & Events</h1></div></div><p className="mt-4 max-w-xl text-sm leading-6 text-white/90">Plan religious programmes, meetings and community events, and share the right schedule with your temple community.</p>{temple && <p className="mt-4 text-xs font-semibold text-white/80">{temple.name}</p>}</div>
+  const updateStatus=(e:TempleEvent,s:EventStatus)=>{if(!e.templeId||pendingAction)return;const cancellationReason=s==='Cancelled'?window.prompt('Cancellation reason'):undefined;if(s==='Cancelled'&&!cancellationReason?.trim())return;if(s==='Cancelled'&&!window.confirm(`Cancel “${e.title}”?`))return;setPendingAction(`status:${e.id}`);void communicationsApi.events.update(e.templeId,e.id,{status:s.toLowerCase() as 'draft'|'published'|'scheduled'|'cancelled'|'completed',...(cancellationReason?{cancellationReason}: {})} as never).then(()=>{setMenu(null);setToast(`Event ${s.toLowerCase()}`);load()}).catch(error=>setToast(error instanceof Error?error.message:'Unable to update event.')).finally(()=>setPendingAction(null))}
+  const remove=(e:TempleEvent)=>{if(!e.templeId||pendingAction||!window.confirm(`Delete "${e.title}"?`))return;setPendingAction(`delete:${e.id}`);void communicationsApi.events.remove(e.templeId,e.id).then(()=>{setMenu(null);setToast('Event deleted');load()}).catch(error=>setToast(error instanceof Error?error.message:'Unable to delete event.')).finally(()=>setPendingAction(null))}
+  const refreshFamily=()=>{if(!temple?.id)return;void Promise.all([communicationsApi.events.myActivity(temple.id),communicationsApi.notifications.mine(temple.id,{page:1,pageSize:50,category:'events',sort:'newest'})]).then(([activity,inbox])=>{setFamilyRegistrations(Object.fromEntries(activity.registrations.map(row=>[String(row.eventId),{status:String(row.status),createdAt:String(row.createdAt)}])));setFamilyReminders(Object.fromEntries(activity.reminders.map(row=>[String(row.eventId),Number(row.minutesBefore)])));setFamilyNotifications(inbox.data.filter(n=>n.channel==='in_app'&&(n.relatedEntityType||'').startsWith('event')))}).catch(error=>setToast(error instanceof Error?error.message:'Unable to refresh participation.'))}
+  const registerFamily=(e:TempleEvent)=>{if(!e.templeId||pendingAction)return;setPendingAction(e.id);void communicationsApi.events.register(e.templeId,e.id).then(result=>{setToast(result.status==='waitlisted'?'Added to the waitlist.':'Registration confirmed.');refreshFamily()}).catch(error=>setToast(error instanceof Error?error.message:'Unable to register.')).finally(()=>setPendingAction(null))}
+  const withdrawFamily=(e:TempleEvent)=>{if(!temple?.id||pendingAction||!window.confirm(`Withdraw your registration for “${e.title}”?`))return;setPendingAction(e.id);void communicationsApi.events.cancelRegistration(temple.id,e.id).then(()=>{setToast('Registration withdrawn.');refreshFamily()}).catch(error=>setToast(error instanceof Error?error.message:'Unable to withdraw registration.')).finally(()=>setPendingAction(null))}
+  const reminderFamily=(e:TempleEvent)=>{if(!e.templeId||pendingAction)return;setPendingAction(e.id);const op=familyReminders[e.id]!==undefined?communicationsApi.events.removeReminder(e.templeId,e.id):communicationsApi.events.reminder(e.templeId,e.id,reminderMinutes);void op.then(()=>{setToast(familyReminders[e.id]!==undefined?'Reminder removed.':'Reminder saved.');refreshFamily()}).catch(error=>setToast(error instanceof Error?error.message:'Unable to update reminder.')).finally(()=>setPendingAction(null))}
+  const readNotification=(notification:CommunicationNotification)=>{if(!temple?.id||notification.readAt||notification.status==='read')return;void communicationsApi.notifications.markRead(temple.id,notification.id).then(updated=>setFamilyNotifications(old=>old.map(item=>item.id===updated.id?updated:item))).catch(error=>setToast(error instanceof Error?error.message:'Unable to update notification.'))}
+  const loadReport=()=>{if(!temple?.id||reportLoading)return;setReportLoading(true);void communicationsApi.events.reports(temple.id).then(rows=>setAdminReports(rows)).catch(error=>setToast(error instanceof Error?error.message:'Unable to load event report.')).finally(()=>setReportLoading(false))}
+  const markAttendance=(attendanceId:string,status:'attended'|'absent')=>{if(!temple?.id||!selected||pendingAction)return;setPendingAction(`attendance:${attendanceId}`);void communicationsApi.events.updateAttendance(selected.templeId,selected.id,attendanceId,status).then(()=>communicationsApi.events.attendance(selected.templeId,selected.id)).then(rows=>{setAdminAttendance(rows);setToast(t('activities.participants.attendanceUpdated'))}).catch(error=>setToast(error instanceof Error?error.message:t('activities.participants.attendanceError'))).finally(()=>setPendingAction(null))}
+  const addRegistrationToAttendance=(row:EventRegistration)=>{if(!temple?.id||!selected||pendingAction)return;setPendingAction(`registration:${row.id}`);void communicationsApi.events.createAttendance(selected.templeId,selected.id,{participantUserId:row.userId,participantName:row.participantName||t('activities.participants.unnamed'),participantEmail:row.participantEmail||null}).then(()=>communicationsApi.events.attendance(selected.templeId,selected.id)).then(rows=>{setAdminAttendance(rows);setToast(t('activities.participants.attendanceAdded'))}).catch(error=>setToast(error instanceof Error?error.message:t('activities.participants.attendanceAddError'))).finally(()=>setPendingAction(null))}
+  const exportCalendar=(e:TempleEvent)=>{const stamp=(v:string)=>new Date(v).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Temple Management System//Events//EN','BEGIN:VEVENT',`UID:${e.id}@tms`,`DTSTAMP:${stamp(new Date().toISOString())}`,`DTSTART:${stamp(e.startAt)}`,`DTEND:${stamp(e.endAt)}`,`SUMMARY:${e.title.replace(/[,;]/g,' ')}`,`LOCATION:${e.venue.replace(/[,;]/g,' ')}`,'END:VEVENT','END:VCALENDAR'].join('\r\n');const url=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));const anchor=document.createElement('a');anchor.href=url;anchor.download=`${e.title.replace(/[^a-z0-9]+/gi,'-')}.ics`;anchor.click();URL.revokeObjectURL(url)}
+  const days=Array.from({length:new Date(month.getFullYear(),month.getMonth(),1).getDay()},()=>0).concat(Array.from({length:new Date(month.getFullYear(),month.getMonth()+1,0).getDate()},(_,i)=>i+1))
+  const eventsOn=(day:number)=>events.filter(e=>{const d=new Date(e.startAt);return d.getFullYear()===month.getFullYear()&&d.getMonth()===month.getMonth()&&d.getDate()===day&&e.status!=='Cancelled'})
+  return <main className="communications-page communications-activities activities-admin activities-dashboard">
+    <header className="activities-top">
+      <div className="activities-heading-icon"><CalendarDays size={28}/></div>
+      <div className="activities-heading-copy"><span className="activities-eyebrow">COMMUNICATIONS</span><h1>Activities &amp; Events</h1><p>{canManageEvents?'Plan, organize and manage temple activities, religious events and community programmes.':'Explore upcoming temple activities, religious events and community programmes.'}</p></div>
+      <div className="activities-heading-actions">{canManageEvents?<><button className="activities-btn secondary" onClick={loadReport} disabled={reportLoading} aria-busy={reportLoading}><BarChart3 size={17}/> {reportLoading?'Loading…':'Reports'}</button><button className="activities-btn primary" onClick={openCreate}><Plus size={18}/> Create Event</button></>:<><button className="activities-btn secondary" onClick={()=>setFamilyPanel(familyPanel==='notifications'?null:'notifications')}><Bell size={16}/> Notifications</button>{canParticipate&&<button className="activities-btn secondary" onClick={()=>setFamilyPanel(familyPanel==='participation'?null:'participation')}><Users size={16}/> My Participation</button>}</>}</div>
     </header>
 
-    {notice && <div role="status" className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}<button aria-label="Dismiss message" onClick={()=>setNotice('')}><X size={16}/></button></div>}
-    {loadError && <div role="alert" className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{loadError}<button aria-label="Dismiss error" onClick={()=>setLoadError('')}><X size={16}/></button></div>}
-    {!templeId && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Select an active temple to load its event schedule.</div>}
-    {!canView && <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Your account does not have access to temple activities.</div>}
+    <section className="activities-stats" aria-label="Event summary">
+      {[
+        ...(canManageEvents?[{label:'Total Events',value:counts.total,Icon:CalendarDays,color:'purple'},{label:'Upcoming',value:counts.upcoming,Icon:CalendarClock,color:'green'},{label:'Published',value:counts.published,Icon:Bell,color:'blue'},{label:'Draft',value:counts.draft,Icon:CircleDot,color:'amber'},{label:'Cancelled',value:counts.cancelled,Icon:X,color:'rose'},{label:'Completed',value:counts.completed,Icon:CheckCircle2,color:'teal'}]:[{label:'Upcoming Events',value:counts.upcoming,Icon:CalendarDays,color:'blue'},{label:'Ongoing Now',value:events.filter(e=>phase(e)==='Ongoing').length,Icon:Bell,color:'purple'},{label:'Completed',value:events.filter(e=>phase(e)==='Completed').length,Icon:CheckCircle2,color:'green'},{label:'This Month',value:events.filter(e=>{const d=new Date(e.startAt);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()}).length,Icon:CalendarDays,color:'amber'}])
+      ].map(({label,value,Icon,color})=><article className="activities-stat" key={label}><span className={`activities-stat-icon ${color}`}><Icon size={21}/></span><div><small>{label}</small><strong>{value}</strong></div></article>)}
+    </section>
 
-    {canView && <>
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[['Upcoming',items.filter(i=>i.status==='published'&&new Date(i.startAt)>=new Date()).length],['Published',items.filter(i=>i.status==='published').length],['Drafts',items.filter(i=>i.status==='draft').length],['Cancelled',items.filter(i=>i.status==='cancelled').length]].map(([label,value])=><div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-800">{value}</p></div>)}
-      </section>
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-800">Temple schedule</h2><p className="mt-1 text-sm text-slate-500">Search and filter by status or programme type.</p></div>{canManage && <button onClick={openCreate} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 text-sm font-semibold text-white hover:bg-sky-800"><Plus size={17}/>Add activity</button>}</div>
-          <div className="flex flex-col gap-2 md:flex-row md:items-center">
-            <label className="relative min-w-0 flex-1"><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input aria-label="Search activities" value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Search activities…" className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm"/></label>
-            <div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3"><SlidersHorizontal size={15} className="text-slate-400"/><select aria-label="Filter by status" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1)}} className="min-h-10 bg-transparent text-sm"><option value="all">All statuses</option>{Object.entries(STATUS_LABEL).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><select aria-label="Filter by category" value={categoryFilter} onChange={e=>{setCategoryFilter(e.target.value);setPage(1)}} className="min-h-10 rounded-xl border border-slate-200 px-3 text-sm"><option value="all">All types</option>{categories.map(item=><option key={item} value={item}>{item}</option>)}</select><div role="group" aria-label="Schedule view" className="flex rounded-xl border border-slate-200 p-1"><button aria-pressed={mode==='list'} onClick={()=>setMode('list')} className={`rounded-lg px-3 text-xs font-semibold ${mode==='list'?'bg-sky-700 text-white':'text-slate-600'}`}>List</button><button aria-pressed={mode==='calendar'} onClick={()=>setMode('calendar')} className={`rounded-lg px-3 text-xs font-semibold ${mode==='calendar'?'bg-sky-700 text-white':'text-slate-600'}`}>Calendar</button></div></div>
-          </div>
+    <div className="activities-workspace">
+      <section className="activities-main-panel">
+        <div className="activities-panel-head"><div><h2>{canManageEvents?'Manage Events':'Temple Events'}</h2><p>{canManageEvents?'Browse and manage all temple programmes':'Browse events available to your account'}</p></div><div className="activities-view-toggle"><button className={view==='calendar'?'active':''} onClick={()=>setView('calendar')}><CalendarRange size={15}/> Calendar</button><button className={view==='list'?'active':''} onClick={()=>setView('list')}><List size={15}/> List</button></div></div>
+        {!canManageEvents&&familyPanel==='notifications'&&<section className="family-notification-panel"><header><strong>Event Notifications</strong></header>{familyNotifications.length?familyNotifications.map(n=><button className={`family-notification ${n.readAt||n.status==='read'?'read':''}`} key={n.id} onClick={()=>{readNotification(n);const item=events.find(e=>e.id===n.relatedEntityId);if(item)setSelected(item)}}><b>{n.title}</b><small>{n.message}</small><small>{new Date(n.createdAt).toLocaleString()}</small></button>):<p>No event notifications.</p>}</section>}
+        {!canManageEvents&&familyPanel==='participation'&&<section className="family-my-participation"><header><strong>My Participation</strong><span>{Object.keys(familyRegistrations).length} registrations</span></header>{Object.entries(familyRegistrations).length?Object.entries(familyRegistrations).map(([id,registration])=>{const event=events.find(item=>item.id===id);return <div key={id}><span><b>{event?.title||'Event'}</b><small>{event?fmtDate(event.startAt):'Event'} · {registration.status}</small></span>{event&&<button onClick={()=>setSelected(event)}>Details</button>}</div>}):<p>No registration history.</p>}</section>}
+        {canManageEvents&&adminReports&&<section className="activities-mini-card"><div className="activities-panel-head"><div><h2>Event Report</h2><p>Registration and attendance totals from the event service</p></div><button className="activities-icon-btn" onClick={()=>setAdminReports(null)} aria-label="Close event report"><X size={16}/></button></div>{adminReports.length?adminReports.map(row=><div className="activities-upcoming-row" key={String(row.id)}><span><strong>{String(row.title||'Event')}</strong><small>{String(row.status||'')} · {row.startAt?fmtDate(String(row.startAt)):''}</small></span><span><small>{String(row.registered??0)} registered · {String(row.waitlisted??0)} waitlisted</small><small>{String(row.attended??0)} attended · {String(row.absent??0)} absent</small></span></div>):<p className="family-history-note">No report records are available.</p>}</section>}
+        <div className="activities-tabs">{['All Events','Upcoming','Ongoing','Completed'].map(x=><button key={x} className={tab===x?'active':''} onClick={()=>setTab(x)}>{x}{x==='All Events'?` (${events.length})`:x==='Upcoming'?` (${counts.upcoming})`:''}</button>)}</div>
+        <div className="activities-filters">
+          <label className="activities-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search events..."/>{search&&<button onClick={()=>setSearch('')} aria-label="Clear search"><X size={15}/></button>}</label>
+          <select value={category} onChange={e=>setCategory(e.target.value)}><option>All Categories</option>{categories.map(x=><option key={x}>{x}</option>)}</select>
+          {canManageEvents&&<><select value={status} onChange={e=>setStatus(e.target.value)}><option>All Statuses</option>{['Published','Scheduled','Draft','Cancelled','Completed'].map(x=><option key={x}>{x}</option>)}</select>
+          <select value={audience} onChange={e=>setAudience(e.target.value)}><option>All Audiences</option>{(['all_families','committee','village','public','specific_families'] as AudienceType[]).map(type=><option key={type} value={audienceName(type)}>{t(`activities.audience.${type==='all_families'?'allFamilies':type==='specific_families'?'specificFamilies':type}`)}</option>)}</select></>}
+          <select value={sort} onChange={e=>setSort(e.target.value)}><option>Soonest First</option><option>Newest First</option></select>
+          <button className="activities-filter-icon" onClick={()=>{setCategory('All Categories');setStatus('All Statuses');setAudience('All Audiences');setSearch('')}} aria-label="Clear filters"><Filter size={17}/></button>
         </div>
-
-        {loading ? <div className="space-y-3 p-5" aria-label="Loading activities"><div className="h-16 animate-pulse rounded-xl bg-slate-100"/><div className="h-16 animate-pulse rounded-xl bg-slate-100"/><div className="h-16 animate-pulse rounded-xl bg-slate-100"/></div> : mode==='calendar' ? <div className="p-4 sm:p-5">
-          <div className="mb-4 flex items-center justify-between"><button aria-label="Previous month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))} className="rounded-lg border p-2"><ChevronLeft size={18}/></button><h3 className="font-bold text-slate-800">{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h3><div className="flex gap-2"><button onClick={()=>setMonth(new Date())} className="rounded-lg border px-3 text-xs font-semibold">Today</button><button aria-label="Next month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))} className="rounded-lg border p-2"><ChevronRight size={18}/></button></div></div>
-          <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day=><div key={day} className="p-2">{day}</div>)}</div><div className="grid grid-cols-7 gap-1">{monthCells.map((day,index)=><div key={`${day}-${index}`} className="min-h-24 rounded-lg border border-slate-100 bg-white p-1 sm:p-2">{day>0&&<><span className="text-xs font-semibold text-slate-500">{day}</span><div className="mt-1 space-y-1">{activitiesOn(day).slice(0,2).map(item=><button key={item.id} onClick={()=>setSelectedEvent(item)} className="block w-full truncate rounded bg-sky-50 px-1 py-1 text-left text-[10px] font-medium text-sky-800 sm:text-xs">{item.title}</button>)}</div></>}</div>)}</div>
-        </div> : filtered.length===0 ? <div className="p-10 text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-sky-50 text-sky-700"><CalendarDays size={23}/></div><h3 className="mt-3 font-semibold text-slate-800">No activities found</h3><p className="mt-1 text-sm text-slate-500">{search||statusFilter!=='all'||categoryFilter!=='all'?'Try changing your search or filters.':'Published activities for this temple will appear here.'}</p>{canManage&&<button onClick={openCreate} className="mt-4 text-sm font-semibold text-sky-700">Create the first activity</button>}</div> : <>
-          <ul className="divide-y divide-slate-100">{pageItems.map(item=><li key={item.id} className="p-4 sm:px-5"><article className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="flex min-w-0 gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700"><CalendarDays size={20}/></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold text-slate-800">{item.title}</h3><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.status==='published'?'bg-emerald-50 text-emerald-700':item.status==='cancelled'?'bg-rose-50 text-rose-700':'bg-slate-100 text-slate-600'}`}>{statusLabels[item.status]}</span></div><p className="mt-1 text-sm text-slate-600">{item.description || 'No description provided.'}</p><div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500"><span className="inline-flex items-center gap-1"><CalendarDays size={14}/>{fmtDate(item.startAt)}</span><span className="inline-flex items-center gap-1"><Clock3 size={14}/>{fmtTime(item.startAt)}{item.endAt&&` – ${fmtTime(item.endAt)}`}</span>{item.venue&&<span className="inline-flex items-center gap-1"><MapPin size={14}/>{item.venue}</span>}<span className="inline-flex items-center gap-1"><Users size={14}/>{String(item.audience.type ?? 'all_families').replaceAll('_',' ')}</span></div></div></div>{canManage&&<div className="flex shrink-0 flex-wrap gap-2 sm:justify-end"><button onClick={()=>openEdit(item)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</button>{item.status==='draft'&&<button onClick={()=>void changeStatus(item,'published')} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800">Publish</button>}{item.status==='published'&&<button onClick={()=>void changeStatus(item,'cancelled')} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Cancel</button>}<button onClick={()=>void remove(item)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700">Delete</button></div>}</article></li>)}</ul>
-          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm text-slate-500"><span>{filtered.length} result{filtered.length===1?'':'s'}</span><div className="flex items-center gap-2"><button disabled={page===1} onClick={()=>setPage(p=>Math.max(1,p-1))} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {page} of {pageCount}</span><button disabled={page===pageCount} onClick={()=>setPage(p=>Math.min(pageCount,p+1))} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Next</button></div></div>
-        </>}
+        {loading&&events.length===0?<div className="activities-empty" aria-busy="true"><CalendarDays size={30}/><strong>Loading activities…</strong></div>:<>{view==='list'?<div className="activities-event-list">
+          {filtered.map(e=><article className={`activities-event-row ${selected?.id===e.id?'selected':''}`} key={e.id}>
+            <button className="activities-event-main" onClick={()=>setSelected(e)}>
+              <span className="activities-event-thumb" style={{backgroundImage:`url(${e.image})`}} aria-hidden="true"/>
+              <span className="activities-event-copy"><strong>{e.title}</strong><span className="activities-event-meta"><span><CalendarDays size={13}/>{fmtDate(e.startAt)}</span><span><Clock3 size={13}/>{fmtTime(e.startAt)}{e.endAt?` – ${fmtTime(e.endAt)}`:''}</span><span><MapPin size={13}/>{e.venue}</span></span><span className="activities-event-audience"><Users size={13}/>{e.audience}</span></span>
+            </button>
+            <div className="activities-event-end"><span className={`activities-status ${statusClass(e.status)}`}>{e.status}</span><button className="activities-icon-btn" onClick={()=>setSelected(e)} title="View details" aria-label={`View ${e.title}`}><Eye size={17}/></button>{canManageEvents&&<><button className="activities-icon-btn" onClick={()=>openEdit(e)} title="Edit" aria-label={`Edit ${e.title}`}><Pencil size={17}/></button><div className="activities-menu-wrap"><button className="activities-icon-btn" onClick={()=>setMenu(menu===e.id?null:e.id)} aria-label={`More actions for ${e.title}`}><MoreHorizontal size={18}/></button>{menu===e.id&&<div className="activities-menu"><button disabled={Boolean(pendingAction)} onClick={()=>openEdit(e)}>Edit event</button>{e.status!=='Published'&&e.status!=='Completed'&&e.status!=='Cancelled'&&<button disabled={Boolean(pendingAction)} onClick={()=>updateStatus(e,'Published')}>{pendingAction===`status:${e.id}`?'Saving…':'Publish event'}</button>}{e.status==='Published'&&<button disabled={Boolean(pendingAction)} onClick={()=>updateStatus(e,'Cancelled')}>{pendingAction===`status:${e.id}`?'Saving…':'Cancel event'}</button>}{e.status==='Published'&&new Date(e.endAt)<now&&<button disabled={Boolean(pendingAction)} onClick={()=>updateStatus(e,'Completed')}>{pendingAction===`status:${e.id}`?'Saving…':'Mark completed'}</button>}<button className="danger" disabled={Boolean(pendingAction)} onClick={()=>remove(e)}>{pendingAction===`delete:${e.id}`?'Deleting…':'Delete event'}</button></div>}</div></>}</div>
+          </article>)}
+          {!filtered.length&&<div className="activities-empty"><CalendarDays size={30}/><strong>No events found</strong><span>Try changing your search or filters.</span></div>}
+        </div>:<div className="activities-calendar"><div className="activities-calendar-head"><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft/></button><strong>{month.toLocaleDateString('en',{month:'long',year:'numeric'})}</strong><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight/></button><button className="today" onClick={()=>setMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1))}>Today</button></div><div className="activities-calendar-grid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=><b key={x}>{x}</b>)}{days.map((day,i)=><div className={day?'':'empty'} key={`${day}-${i}`}>{day>0&&<><span>{day}</span>{eventsOn(day).slice(0,2).map(e=><button key={e.id} onClick={()=>setSelected(e)}>{e.title}</button>)}</>}</div>)}</div></div>}</>}
+        <footer className="activities-list-footer"><span>Showing {filtered.length} of {events.length} events</span><span>{loading?'Refreshing events…':temple?.name||'Select a temple'}</span></footer>
       </section>
-    </>}
 
-    {formOpen && <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-5" onMouseDown={e=>{if(e.target===e.currentTarget)setFormOpen(false)}}><section role="dialog" aria-modal="true" aria-labelledby="activity-form-title" className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-7"><div className="mb-5 flex items-start justify-between"><div><h2 id="activity-form-title" className="text-xl font-bold text-slate-800">{editing?'Edit activity':'Create activity'}</h2><p className="mt-1 text-sm text-slate-500">Save as a draft first, or publish when the details are ready.</p></div><button aria-label="Close" onClick={()=>setFormOpen(false)} className="rounded-lg p-2 hover:bg-slate-100"><X size={19}/></button></div>{formError&&<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{formError}</div>}<form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-      <label className="sm:col-span-2"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Activity title *</span><input required maxLength={200} value={form.title} onChange={e=>setForm({...form,title:e.target.value})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="e.g. Monthly Pirith chanting"/></label>
-      <label className="sm:col-span-2"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Description</span><textarea rows={4} maxLength={10000} value={form.description ?? ''} onChange={e=>setForm({...form,description:e.target.value})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Provide useful details for participants."/></label>
-      <label><span className="mb-1.5 block text-sm font-semibold text-slate-700">Programme type</span><select value={form.category ?? ''} onChange={e=>setForm({...form,category:e.target.value})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">{['Religious Programme','Dana & Almsgiving','Community','Meeting','General'].map(v=><option key={v}>{v}</option>)}</select></label>
-      <label><span className="mb-1.5 block text-sm font-semibold text-slate-700">Audience</span><select value={String(form.audience?.type ?? 'all_families')} onChange={e=>setForm({...form,audience:{...form.audience,type:e.target.value}})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"><option value="all_families">{t('communications.audience.temple')}</option><option value="committee">{t('communications.audience.committee')}</option><option value="village">{t('communications.audience.village')}</option></select></label>
-      {form.audience?.type==='village'&&<label><span className="mb-1.5 block text-sm font-semibold text-slate-700">{t('communications.village')} *</span><input required maxLength={150} value={typeof form.audience.village==='string'?form.audience.village:''} onChange={e=>setForm({...form,audience:{...form.audience,village:e.target.value}})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Enter the temple community village"/></label>}
-      <label><span className="mb-1.5 block text-sm font-semibold text-slate-700">Starts *</span><input required type="datetime-local" value={form.startAt} onChange={e=>setForm({...form,startAt:e.target.value})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"/></label>
-      <label><span className="mb-1.5 block text-sm font-semibold text-slate-700">Ends</span><input type="datetime-local" value={form.endAt ?? ''} onChange={e=>setForm({...form,endAt:e.target.value||null})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"/></label>
-      <label className="sm:col-span-2"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Location / venue</span><input maxLength={250} value={form.venue ?? ''} onChange={e=>setForm({...form,venue:e.target.value})} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Temple main hall"/></label>
-      <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2"><input type="checkbox" checked={form.isRecurring} onChange={e=>setForm({...form,isRecurring:e.target.checked,recurrenceRule:e.target.checked?{frequency:'monthly'}:{}})} className="rounded border-slate-300"/>Recurring event (monthly)</label>
-      <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4 sm:col-span-2"><button type="button" onClick={()=>setFormOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Cancel</button><button disabled={saving} type="submit" className="rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving?'Saving…':editing?'Save changes':'Save draft'}</button></div>
-    </form></section></div>}
-    {selectedEvent&&<div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-5" onMouseDown={e=>{if(e.target===e.currentTarget)setSelectedEvent(null)}}><section role="dialog" aria-modal="true" aria-labelledby="event-details-title" className="w-full max-w-xl rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl"><div className="flex items-start justify-between"><div><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{statusLabels[selectedEvent.status]}</span><h2 id="event-details-title" className="mt-3 text-xl font-bold text-slate-800">{selectedEvent.title}</h2></div><button aria-label="Close event details" onClick={()=>setSelectedEvent(null)} className="rounded-lg p-2 hover:bg-slate-100"><X size={18}/></button></div><p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-slate-600">{selectedEvent.description||'No additional description.'}</p><div className="mt-4 space-y-2 text-sm text-slate-600"><p><CalendarDays className="mr-2 inline" size={16}/>{fmtDate(selectedEvent.startAt)} · {fmtTime(selectedEvent.startAt)}{selectedEvent.endAt&&` – ${fmtTime(selectedEvent.endAt)}`}</p>{selectedEvent.venue&&<p><MapPin className="mr-2 inline" size={16}/>{selectedEvent.venue}</p>}<p><Users className="mr-2 inline" size={16}/>{String(selectedEvent.audience.type??'all_families').replaceAll('_',' ')}</p></div><div className="mt-6 flex justify-end gap-2">{canManage&&<button onClick={()=>{setSelectedEvent(null);openEdit(selectedEvent)}} className="rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white">Edit</button>}<button onClick={()=>setSelectedEvent(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Close</button></div></section></div>}
+      <aside className="activities-side">
+        <section className="activities-detail-card">
+          <div className="activities-detail-head"><div><h2>Event Details</h2><p>{selected?'Selected event information':'Choose an event to view details'}</p></div>{selected&&<button onClick={()=>setSelected(null)} aria-label="Close details"><X size={18}/></button>}</div>
+           {selected?<><div className="activities-detail-banner" style={{backgroundImage:selected.image?`url(${selected.image})`:undefined}}><span className={`activities-status ${statusClass(selected.status)}`}>{selected.status}</span><span className="activities-detail-banner-icon"><CalendarDays size={23}/></span></div><span className="activities-category-pill">{selected.category}</span><h3>{selected.title}</h3><div className="activities-detail-facts"><p><CalendarDays/><b>Date</b><span>{fmtDate(selected.startAt)}</span></p><p><Clock3/><b>Time</b><span>{fmtTime(selected.startAt)} – {fmtTime(selected.endAt)}</span></p><p><MapPin/><b>Venue</b><span>{selected.venue}</span></p><p><Users/><b>Audience</b><span>{selected.audience}</span></p>{selected.capacity&&<p><Users/><b>Capacity</b><span>{selected.capacity}</span></p>}{selected.registrationDeadline&&<p><Clock3/><b>Register by</b><span>{fmtDate(selected.registrationDeadline)} · {fmtTime(selected.registrationDeadline)}</span></p>}{canManageEvents&&<p><Users/><b>Responsible</b><span>{selected.responsible||'Not assigned'}</span></p>}<p><CalendarRange/><b>Organizer</b><span>{selected.organizer}</span></p></div><h4>Description</h4><p className="activities-detail-description">{selected.description||'No description provided.'}</p>{canManageEvents?<div className="activities-detail-actions"><button disabled={Boolean(pendingAction)} onClick={()=>openEdit(selected)}><Pencil size={15}/> Edit Event</button>{selected.status==='Published'?<button disabled={Boolean(pendingAction)} className="danger" onClick={()=>updateStatus(selected,'Cancelled')}><X size={15}/> {pendingAction===`status:${selected.id}`?'Saving…':'Cancel Event'}</button>:<button disabled={Boolean(pendingAction)} className="primary" onClick={()=>updateStatus(selected,'Published')}><CheckCircle2 size={15}/> {pendingAction===`status:${selected.id}`?'Saving…':'Publish Event'}</button>}</div>:<><section className="family-registration-box" hidden={!canParticipate}><b>My Participation</b>{familyRegistrations[selected.id]?<><span>Registration: {familyRegistrations[selected.id].status}</span>{['registered','waitlisted'].includes(familyRegistrations[selected.id].status)&&selected.status==='Published'&&<button disabled={pendingAction===selected.id} className="activities-btn secondary" onClick={()=>withdrawFamily(selected)}>{pendingAction===selected.id?'Please wait…':'Withdraw registration'}</button>}</>:selected.status==='Published'&&(!selected.registrationDeadline||new Date(selected.registrationDeadline)>now)?<button disabled={pendingAction===selected.id} className="activities-btn primary" onClick={()=>registerFamily(selected)}>{pendingAction===selected.id?'Please wait…':'Register for this event'}</button>:<span>{selected.status==='Published'?'Registration is closed.':'Registration is not available.'}</span>}</section>{canParticipate&&familyRegistrations[selected.id]?.status==='registered'&&<div className="family-reminder-setting"><label htmlFor="event-reminder-minutes">Personal reminder</label><select id="event-reminder-minutes" value={familyReminders[selected.id]??reminderMinutes} onChange={event=>setReminderMinutes(Number(event.target.value))}><option value={0}>At event time</option><option value={15}>15 minutes before</option><option value={60}>1 hour before</option><option value={1440}>1 day before</option><option value={2880}>2 days before</option></select><button disabled={pendingAction===selected.id} className="activities-btn primary" onClick={()=>reminderFamily(selected)}>{pendingAction===selected.id?'Please wait…':familyReminders[selected.id]===undefined?'Set reminder':'Update reminder'}</button>{familyReminders[selected.id]!==undefined&&<button disabled={pendingAction===selected.id} className="activities-btn secondary" onClick={()=>reminderFamily(selected)}>Remove reminder</button>}</div>}<div className="activities-detail-actions"><button className="primary" onClick={()=>exportCalendar(selected)}><CalendarPlus size={15}/> Add to My Calendar</button></div></>}</>:<div className="activities-detail-placeholder"><Eye size={34}/><strong>No event selected</strong><span>Select an event from the list to see its full details here.</span></div>}
+        </section>
+        {canManageEvents&&selected&&<>
+          {adminManagementLoading?<section className="activities-mini-card activities-management-state" aria-busy="true">{t('activities.participants.loading')}</section>:adminManagementError?<section className="activities-mini-card activities-management-state is-error" role="alert"><p>{adminManagementError}</p><button className="activities-btn secondary" onClick={()=>setManagementRetry(value=>value+1)}>{t('activities.participants.retry')}</button></section>:<>
+            <section className="activities-mini-card"><div className="activities-panel-head"><div><h2>{t('activities.participants.title')}</h2><p>{t('activities.participants.counts',{registered:adminRegistrations.filter(row=>row.status==='registered').length,waitlisted:adminRegistrations.filter(row=>row.status==='waitlisted').length,withdrawn:adminRegistrations.filter(row=>row.status==='cancelled').length,attended:adminAttendance.filter(row=>row.status==='attended').length})}</p></div></div><p className="activities-waitlist-note">{t('activities.participants.fifo')}</p>{adminRegistrations.length?adminRegistrations.map(row=>{const attendance=adminAttendance.find(record=>record.participantUserId===row.userId);const registrationLabel=row.status==='cancelled'?t('activities.participants.withdrawn'):row.status==='waitlisted'?t('activities.participants.waitlisted'):t('activities.participants.registered');const registrationClass=row.status==='cancelled'?'is-cancelled':row.status==='waitlisted'?'is-scheduled':'is-published';return <div className="activities-participant-row" key={row.id}><span className="activities-participant-person"><strong>{row.participantName||row.userId||t('activities.participants.unnamed')}</strong><small>{row.participantEmail||t('activities.participants.noEmail')}</small></span><span className={`activities-status ${registrationClass}`}>{registrationLabel}</span>{attendance&&<span className={`activities-status ${attendance.status==='attended'?'is-completed':'is-draft'}`}>{attendance.status==='attended'?t('activities.participants.attended'):attendance.status==='absent'?t('activities.participants.absent'):t('activities.participants.attendancePending')}</span>}{row.status==='registered'&&!attendance&&<button className="activities-btn secondary" disabled={Boolean(pendingAction)} onClick={()=>addRegistrationToAttendance(row)}>{pendingAction===`registration:${row.id}`?t('activities.participants.saving'):t('activities.participants.addAttendance')}</button>}</div>}):<p className="family-history-note">{t('activities.participants.noRegistrations')}</p>}</section>
+            <section className="activities-mini-card"><div className="activities-panel-head"><div><h2>{t('activities.participants.attendanceTitle')}</h2><p>{t('activities.participants.attendanceCounts',{attended:adminAttendance.filter(row=>row.status==='attended').length,absent:adminAttendance.filter(row=>row.status==='absent').length})}</p></div></div>{adminAttendance.length?adminAttendance.map(row=><div className="activities-participant-row" key={row.id}><span className="activities-participant-person"><strong>{row.participantName}</strong><small>{row.status==='attended'?t('activities.participants.attended'):row.status==='absent'?t('activities.participants.absent'):t('activities.participants.attendancePending')}</small></span><span className="activities-detail-actions"><button disabled={Boolean(pendingAction)} onClick={()=>markAttendance(row.id,'attended')}>{pendingAction===`attendance:${row.id}`?t('activities.participants.saving'):t('activities.participants.markAttended')}</button><button disabled={Boolean(pendingAction)} onClick={()=>markAttendance(row.id,'absent')}>{t('activities.participants.markAbsent')}</button></span></div>):<p className="family-history-note">{t('activities.participants.noAttendance')}</p>}</section>
+            <section className="activities-mini-card"><div className="activities-panel-head"><div><h2>{t('activities.participants.historyTitle')}</h2></div></div>{adminHistory.length?adminHistory.map(row=><div className="activities-upcoming-row" key={String(row.id)}><span><strong>{String(row.action)}</strong><small>{new Date(String(row.createdAt)).toLocaleString()} · {t('activities.participants.actor',{actor:String(row.userId||'system')})} · {JSON.stringify(row.changes||{})}</small></span></div>):<p className="family-history-note">{t('activities.participants.noHistory')}</p>}</section>
+          </>}
+        </>}
+        <section className="activities-mini-card"><div className="activities-panel-head"><div><h2>{canManageEvents||!canParticipate?'Upcoming Events':'My Upcoming Events'}</h2><p>{canManageEvents||!canParticipate?'Available temple programmes':'Events you are registered to attend'}</p></div></div>{events.filter(e=>e.status!=='Cancelled'&&new Date(e.startAt)>now&&(canManageEvents||!canParticipate||familyRegistrations[e.id]?.status==='registered')).sort((a,b)=>a.startAt.localeCompare(b.startAt)).slice(0,4).map(e=><button className="activities-upcoming-row" key={e.id} onClick={()=>setSelected(e)}><span className="activities-date-tile"><b>{new Date(e.startAt).getDate()}</b><small>{new Date(e.startAt).toLocaleDateString('en',{month:'short'})}</small></span><span><strong>{e.title}</strong><small>{fmtTime(e.startAt)} · {e.venue}</small></span></button>)}</section>
+      </aside>
+    </div>
+
+    {formOpen&&<div className="activities-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setFormOpen(false)}}><section className="activities-form-modal" role="dialog" aria-modal="true" aria-labelledby="activity-form-heading"><header><div><span className="activities-eyebrow">{t('activities.eyebrow')}</span><h2 id="activity-form-heading">{editing?t('activities.edit'):t('activities.create')}</h2><p>{t('activities.formHelp')}</p></div><button disabled={saving} onClick={()=>setFormOpen(false)} aria-label={t('activities.closeDetails')}><X/></button></header><form onSubmit={save}><div className="activities-form-grid">
+      <label className="wide">{t('activities.formTitle')} <span aria-hidden="true">*</span><input required aria-required="true" maxLength={200} value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder={t('activities.titlePlaceholder')}/></label>
+      <label className="wide">{t('activities.formDescription')}<textarea rows={3} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder={t('activities.descriptionPlaceholder')}/></label>
+      <label>Category<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['Religious Ceremony','Dana & Almsgiving','Meditation','Festival','Community','Meeting'].map(x=><option key={x}>{x}</option>)}</select></label>
+       <label>{t('activities.formAudience')} <span aria-hidden="true">*</span><select required aria-required="true" value={form.audienceType} onChange={e=>{const audienceType=e.target.value as AudienceType;setForm({...form,audienceType,audience:audienceName(audienceType)})}}><option value="all_families">{t('activities.audience.allFamilies')}</option><option value="committee">{t('activities.audience.committee')}</option><option value="village">{t('activities.audience.village')}</option><option value="public">{t('activities.audience.public')}</option><option value="specific_families">{t('activities.audience.specificFamilies')}</option></select></label>
+       {form.audienceType==='village'&&<label>{t('activities.village')} <span aria-hidden="true">*</span><select required aria-required="true" value={form.audienceVillage} onChange={e=>setForm({...form,audienceVillage:e.target.value})} disabled={audienceOptionsLoading||Boolean(audienceOptionsError)}><option value="">{t('activities.audience.selectVillage')}</option>{audienceVillages.map(village=><option key={village} value={village}>{village}</option>)}</select></label>}
+       {form.audienceType==='specific_families'&&<fieldset className="activities-audience-family-picker wide"><legend>{t('activities.audience.selectFamilies')} <span aria-hidden="true">*</span></legend>{audienceOptionsLoading?<p aria-busy="true">{t('activities.audience.loading')}</p>:audienceOptionsError?<div className="activities-audience-error" role="alert"><span>{audienceOptionsError}</span><button type="button" className="activities-btn secondary" onClick={loadAudienceOptions}>{t('activities.audience.retry')}</button></div>:audienceRecipients.length? <div className="activities-audience-family-list">{audienceRecipients.map(recipient=><label key={recipient.id}><input type="checkbox" checked={form.audienceUserIds.includes(recipient.id)} onChange={event=>setForm({...form,audienceUserIds:event.target.checked?[...form.audienceUserIds,recipient.id]:form.audienceUserIds.filter(id=>id!==recipient.id)})}/><span><strong>{recipient.name}</strong>{recipient.village&&<small>{recipient.village}</small>}</span></label>)}</div>:<p>{t('activities.audience.noFamilies')}</p>}{!audienceOptionsLoading&&!audienceOptionsError&&form.audienceUserIds.length>0&&<small>{t('activities.audience.selectedCount',{count:form.audienceUserIds.length})}</small>}</fieldset>}
+      <label>{t('activities.starts')} <span aria-hidden="true">*</span><input required aria-required="true" type="datetime-local" value={form.startAt} onChange={e=>setForm({...form,startAt:e.target.value})}/></label>
+      <label>{t('activities.ends')}<input type="datetime-local" value={form.endAt} onChange={e=>setForm({...form,endAt:e.target.value})}/></label>
+      <label>{t('activities.venue')} <span aria-hidden="true">*</span><input required aria-required="true" value={form.venue} onChange={e=>setForm({...form,venue:e.target.value})} placeholder={t('activities.venuePlaceholder')}/></label>
+       <label>Registration capacity<input type="number" min="1" step="1" value={form.capacity??''} onChange={e=>setForm({...form,capacity:e.target.value?Number(e.target.value):null})} placeholder="Unlimited"/></label>
+       <label>Registration deadline<input type="datetime-local" value={form.registrationDeadline||''} onChange={e=>setForm({...form,registrationDeadline:e.target.value||null})}/></label>
+       <label>Registration<select value={form.registrationRequired?'required':'optional'} onChange={e=>setForm({...form,registrationRequired:e.target.value==='required'})}><option value="required">Required</option><option value="optional">Optional</option></select></label>
+       <label>Waitlist<select value={form.waitlistEnabled?'enabled':'disabled'} onChange={e=>setForm({...form,waitlistEnabled:e.target.value==='enabled'})}><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
+      <label>Responsible person<input value={form.responsible} onChange={e=>setForm({...form,responsible:e.target.value})} placeholder="Coordinator name"/></label>
+      <label>Organizer<input value={form.organizer} onChange={e=>setForm({...form,organizer:e.target.value})}/></label>
+      <label className="wide">Event image URL<input value={form.image} onChange={e=>setForm({...form,image:e.target.value})} placeholder="Paste an image URL (optional)"/></label>
+       <label>Initial status<select value={form.status} onChange={e=>setForm({...form,status:e.target.value as EventStatus})}>{['Draft','Published','Scheduled'].map(x=><option key={x}>{x}</option>)}</select></label>
+       {form.status==='Scheduled'&&<label>Publication date &amp; time *<input required type="datetime-local" min={localInput(new Date().toISOString())} value={publishAt} onChange={e=>setPublishAt(e.target.value)}/></label>}
+      </div><footer><button type="button" disabled={saving} className="activities-btn secondary" onClick={()=>setFormOpen(false)}>{t('activities.cancel')}</button><button disabled={saving||audienceOptionsLoading&&form.audienceType!=='all_families'} className="activities-btn primary" type="submit">{saving?t('activities.saving'):editing?t('activities.saveChanges'):t('activities.create')}</button></footer></form></section></div>}
+    {toast&&<div className="activities-toast" role="status">{toast}<button onClick={()=>setToast('')}><X size={14}/></button></div>}
   </main>
 }
-
-export default ActivitiesPage

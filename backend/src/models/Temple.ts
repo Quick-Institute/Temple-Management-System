@@ -1,8 +1,8 @@
 import pool from "../config/database.js";
 
 /**
- * Everything that touches the `temples` table.
- * Seeded by `npm run seed` from the 15 temples the registration form offers.
+ * Registration options read from the same temple catalogue used by registration.users.
+ * Module temple records remain in public.temples; the two are linked by code where needed.
  */
 export type TempleRow = {
     id: string;
@@ -20,8 +20,10 @@ export type TempleRow = {
 };
 
 const COLUMNS = `
-    "id", "code", "name", "name_si", "village", "village_si",
-    "district", "district_si", "postalCode", "status", "availability", "createdAt", "updatedAt"
+    id::text AS "id", code, name_en AS "name", name_si,
+    village_en AS "village", village_si, district_en AS "district", district_si,
+    postal_code AS "postalCode", status AS "availability", 'Active'::text AS "status",
+    created_at AS "createdAt", updated_at AS "updatedAt"
 `;
 
 export const publicTemple = (row: TempleRow) => ({
@@ -40,8 +42,8 @@ export const publicTemple = (row: TempleRow) => ({
 export const list = async (): Promise<TempleRow[]> => {
     const {rows} = await pool.query<TempleRow>(
         `SELECT ${COLUMNS}
-         FROM temples
-         ORDER BY "name" ASC`
+         FROM registration.temples
+         ORDER BY name_en ASC`
     );
     return rows;
 };
@@ -50,7 +52,7 @@ export const list = async (): Promise<TempleRow[]> => {
 export const findByCode = async (code: string): Promise<TempleRow | undefined> => {
     const {rows} = await pool.query<TempleRow>(
         `SELECT ${COLUMNS}
-         FROM temples
+         FROM registration.temples
          WHERE UPPER(code) = UPPER($1)`,
         [code]
     );

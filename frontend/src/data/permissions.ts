@@ -23,6 +23,7 @@ export type PermissionKey =
     | 'appointCoAdmin'
     | 'manageTempleRecords'
     | 'manageAnnouncements'
+    | 'manageEvents'
     | 'viewPlatformAudit'
     | 'viewTempleAudit'
     | 'registerFamilyQr'
@@ -187,7 +188,20 @@ export const permissionMatrix: PermissionRow[] = [
         label: 'Manage announcements and activities',
         area: 'Announcements',
         levels: {
-            superAdmin: F,
+            superAdmin: N,
+            templeAdmin: O,
+            coAdmin: O,
+            religiousRepresentative: L,
+            committeeRepresentative: L,
+            family: L
+        },
+    },
+    {
+        key: 'manageEvents',
+        label: 'Manage activities and events',
+        area: 'Activities & Events',
+        levels: {
+            superAdmin: N,
             templeAdmin: O,
             coAdmin: O,
             religiousRepresentative: L,
