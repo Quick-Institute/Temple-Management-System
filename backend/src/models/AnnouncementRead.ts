@@ -79,7 +79,7 @@ export const listReadDetailsByAnnouncement = async (
                 r."readAt",
                 NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "userName"
          FROM public.announcement_reads r
-                  LEFT JOIN registration.users u ON u.id::text = r."userId"
+                  LEFT JOIN public.users u ON u.id::text = r."userId"
          WHERE r."announcementId" = $1
            AND r."templeId" = $2
            AND r."userId" = ANY ($3::text[])
@@ -101,8 +101,8 @@ export const listEligibleRecipientIds = async (
     const village = typeof audienceDetails?.village === "string" ? audienceDetails.village.trim() : "";
     const {rows} = await pool.query<{ id: string }>(
         `SELECT u.id::text AS id
-         FROM registration.users u
-                  JOIN registration.temples rt ON rt.id = u.temple_id
+         FROM public.users u
+                  JOIN public."temples" rt ON rt.id = u.temple_id
                   JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
          WHERE pt.id = $1
            AND u.status = 'active'
@@ -171,9 +171,13 @@ export const markAsReadAndSyncNotifications = async (
         );
         await client.query(
             `UPDATE public.communication_notifications
-             SET "status" = 'read', "readAt" = COALESCE("readAt", NOW())
-             WHERE "templeId" = $1 AND "relatedEntityType" LIKE 'announcement%'
-               AND "relatedEntityId" = $2 AND "recipientUserId" = $3 AND "channel" = 'in_app'`,
+             SET "status" = 'read',
+                 "readAt" = COALESCE("readAt", NOW())
+             WHERE "templeId" = $1
+               AND "relatedEntityType" LIKE 'announcement%'
+               AND "relatedEntityId" = $2
+               AND "recipientUserId" = $3
+               AND "channel" = 'in_app'`,
             [templeId, announcementId, userId]
         );
         await client.query("COMMIT");
@@ -195,11 +199,15 @@ export const markNotificationAsUnreadAndSync = async (
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
-        const notification = await client.query<{relatedEntityId: string | null}>(
-            `SELECT "relatedEntityId" FROM public.communication_notifications
-             WHERE "id" = $1 AND "templeId" = $2 AND "recipientUserId" = $3
-               AND "channel" = 'in_app' AND "relatedEntityType" LIKE 'announcement%'
-             FOR UPDATE`,
+        const notification = await client.query<{ relatedEntityId: string | null }>(
+            `SELECT "relatedEntityId"
+             FROM public.communication_notifications
+             WHERE "id" = $1
+               AND "templeId" = $2
+               AND "recipientUserId" = $3
+               AND "channel" = 'in_app'
+               AND "relatedEntityType" LIKE 'announcement%'
+                 FOR UPDATE`,
             [notificationId, templeId, userId]
         );
         if (!notification.rowCount) {
@@ -209,17 +217,24 @@ export const markNotificationAsUnreadAndSync = async (
         const relatedEntityId = notification.rows[0].relatedEntityId;
         if (relatedEntityId) {
             await client.query(
-                `DELETE FROM public.announcement_reads
-                 WHERE "announcementId" = $1 AND "templeId" = $2 AND "userId" = $3`,
+                `DELETE
+                 FROM public.announcement_reads
+                 WHERE "announcementId" = $1
+                   AND "templeId" = $2
+                   AND "userId" = $3`,
                 [relatedEntityId, templeId, userId]
             );
         }
         const {rows} = await client.query(
             `UPDATE public.communication_notifications
-             SET "status" = 'sent', "readAt" = NULL
-             WHERE "id" = $1 AND "templeId" = $2 AND "recipientUserId" = $3 AND "channel" = 'in_app'
+             SET "status" = 'sent',
+                 "readAt" = NULL
+             WHERE "id" = $1
+               AND "templeId" = $2
+               AND "recipientUserId" = $3
+               AND "channel" = 'in_app'
              RETURNING "id", "templeId", "recipientUserId", "recipientAddress", "channel", "title", "message",
-                       "relatedEntityType", "relatedEntityId", "status", "processingAt", "scheduledAt", "sentAt", "readAt", "createdAt"`,
+                 "relatedEntityType", "relatedEntityId", "status", "processingAt", "scheduledAt", "sentAt", "readAt", "createdAt"`,
             [notificationId, templeId, userId]
         );
         await client.query("COMMIT");
@@ -256,16 +271,18 @@ export const markAllAsReadAndSyncNotifications = async (
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
-        const unread = await client.query<{relatedEntityId: string}>(
+        const unread = await client.query<{ relatedEntityId: string }>(
             `SELECT n."relatedEntityId"
              FROM public.communication_notifications n
-             JOIN public.communication_announcements a
-               ON a."id" = n."relatedEntityId" AND a."templeId" = n."templeId"
-             WHERE n."templeId" = $1 AND n."recipientUserId" = $2
-               AND n."channel" = 'in_app' AND n."relatedEntityType" LIKE 'announcement%'
+                      JOIN public.communication_announcements a
+                           ON a."id" = n."relatedEntityId" AND a."templeId" = n."templeId"
+             WHERE n."templeId" = $1
+               AND n."recipientUserId" = $2
+               AND n."channel" = 'in_app'
+               AND n."relatedEntityType" LIKE 'announcement%'
                AND n."relatedEntityId" IS NOT NULL
                AND (n."status" <> 'read' OR n."readAt" IS NULL)
-             FOR UPDATE OF n`,
+                 FOR UPDATE OF n`,
             [templeId, userId]
         );
         const announcementIds = [...new Set(unread.rows.map((row) => row.relatedEntityId))];
@@ -278,19 +295,24 @@ export const markAllAsReadAndSyncNotifications = async (
             });
             await client.query(
                 `INSERT INTO public.announcement_reads ("id", "announcementId", "templeId", "userId", "readAt")
-                 VALUES ${placeholders.join(", ")}
-                 ON CONFLICT ("announcementId", "userId") DO UPDATE SET "readAt" = NOW()`,
+                VALUES
+                ${placeholders.join(", ")}
+                 ON CONFLICT ("announcementId", "userId")
+                DO UPDATE SET "readAt" = NOW()`,
                 values
             );
         }
 
         const {rows} = await client.query(
             `UPDATE public.communication_notifications
-             SET "status" = 'read', "readAt" = COALESCE("readAt", NOW())
-             WHERE "templeId" = $1 AND "recipientUserId" = $2 AND "channel" = 'in_app'
+             SET "status" = 'read',
+                 "readAt" = COALESCE("readAt", NOW())
+             WHERE "templeId" = $1
+               AND "recipientUserId" = $2
+               AND "channel" = 'in_app'
                AND ("status" <> 'read' OR "readAt" IS NULL)
              RETURNING "id", "templeId", "recipientUserId", "recipientAddress", "channel", "title", "message",
-                       "relatedEntityType", "relatedEntityId", "status", "processingAt", "scheduledAt", "sentAt", "readAt", "createdAt"`,
+                 "relatedEntityType", "relatedEntityId", "status", "processingAt", "scheduledAt", "sentAt", "readAt", "createdAt"`,
             [templeId, userId]
         );
         await client.query("COMMIT");

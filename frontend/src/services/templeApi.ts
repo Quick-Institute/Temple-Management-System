@@ -50,7 +50,7 @@ export type TempleSummary = {
     seats: number
     /**
      * The Temple Admin who sent the request - joined from the record's owner email. Null on a record
-     * with no owner on file, or on a deployment without the registration schema.
+     * with no owner on file, or on a deployment whose users table is not built yet.
      */
     applicantName: string | null
     applicantEmail: string | null

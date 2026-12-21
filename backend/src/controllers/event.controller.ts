@@ -1,5 +1,11 @@
 ﻿import type {NextFunction, Request, Response} from "express";
-import {resolveEventPermissions, requireEventManage, requireEventParticipation, requireEventView, recordPlatformEventAccess} from "../middleware/eventPermissions.js";
+import {
+    recordPlatformEventAccess,
+    requireEventManage,
+    requireEventParticipation,
+    requireEventView,
+    resolveEventPermissions
+} from "../middleware/eventPermissions.js";
 import ApiError from "../utils/errors.js";
 import type {CreateEventInput, EventStatus, UpdateEventInput,} from "../models/Event.js";
 import * as Event from "../models/Event.js";
@@ -32,8 +38,8 @@ const validateEventAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
+             FROM public.users u
+                      JOIN public."temples" rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -53,8 +59,8 @@ const validateEventAudience = async (
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
         const {rows} = await pool.query<{ id: string }>(
             `SELECT u.id::text AS id
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
+             FROM public.users u
+                      JOIN public."temples" rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -94,7 +100,10 @@ const permittedEventDetails = (event: Event.EventRow, role: string) => {
         endAt: event.endAt,
         isRecurring: event.isRecurring,
         recurrenceRule: event.recurrenceRule,
-        audience: event.audience.type === "village" ? {type: "village", village: event.audience.village} : {type: event.audience.type ?? "all_families"},
+        audience: event.audience.type === "village" ? {
+            type: "village",
+            village: event.audience.village
+        } : {type: event.audience.type ?? "all_families"},
         status: event.status,
         publishedAt: event.publishedAt,
         createdAt: event.createdAt,
@@ -401,8 +410,12 @@ export const createEvent = async (
             await client.query("BEGIN");
             event = await Event.create(input, client);
             await client.query(
-                `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,$5,$6::jsonb)`,
-                [randomUUID(), templeId, event.id, user.id, requestedStatus === "scheduled" ? "scheduled" : requestedStatus === "published" ? "published" : "created", JSON.stringify({status: requestedStatus, publishAt})]
+                `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                 VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+                [randomUUID(), templeId, event.id, user.id, requestedStatus === "scheduled" ? "scheduled" : requestedStatus === "published" ? "published" : "created", JSON.stringify({
+                    status: requestedStatus,
+                    publishAt
+                })]
             );
             await client.query("COMMIT");
         } catch (error) {
@@ -650,7 +663,7 @@ export const updateEvent = async (
         const client = await pool.connect();
         let updated: Event.EventRow | undefined;
         let eventBefore = existing;
-        const changes:Record<string,{from:unknown;to:unknown}>={};
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
         let action: string;
         try {
             await client.query("BEGIN");
@@ -676,7 +689,8 @@ export const updateEvent = async (
                 ? updated.status === "published" ? "published" : updated.status === "scheduled" ? "scheduled" : updated.status === "cancelled" ? "cancelled" : updated.status === "completed" ? "completed" : "updated"
                 : "updated";
             await client.query(
-                `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,$5,$6::jsonb)`,
+                `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                 VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
                 [randomUUID(), templeId, updated.id, getUser(req).id, action, JSON.stringify(changes)]
             );
             await client.query("COMMIT");
@@ -701,8 +715,8 @@ export const updateEvent = async (
                     content: isCancellation
                         ? `The temple has cancelled this activity. ${updated.title}`
                         : isUpdate
-                        ? "The temple has updated this activity. Open it to see the current details."
-                        : updated.description ?? `A new temple activity is scheduled for ${updated.startAt.toISOString()}.`,
+                            ? "The temple has updated this activity. Open it to see the current details."
+                            : updated.description ?? `A new temple activity is scheduled for ${updated.startAt.toISOString()}.`,
                     audienceType,
                     audienceDetails: updated.audience,
                 });
@@ -760,8 +774,12 @@ export const deleteEvent = async (
             existing = await Event.findById(templeId, eventId, client, true);
             if (!existing) throw ApiError.notFound("Event not found.");
             await client.query(
-                `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'deleted',$5::jsonb)`,
-                [randomUUID(), templeId, eventId, getUser(req).id, JSON.stringify({title: existing.title, status: existing.status})]
+                `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                 VALUES ($1, $2, $3, $4, 'deleted', $5::jsonb)`,
+                [randomUUID(), templeId, eventId, getUser(req).id, JSON.stringify({
+                    title: existing.title,
+                    status: existing.status
+                })]
             );
             const deleted = await Event.remove(templeId, eventId, client);
             if (!deleted) throw ApiError.notFound("Event not found.");
@@ -788,54 +806,95 @@ export const deleteEvent = async (
 
 export const eventRegistrations = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const user=getUser(req), templeId=getRouteParam(req,"templeId"), eventId=getRouteParam(req,"eventId");
-        const permissions=await resolveEventPermissions(req as AuthedRequest,templeId); requireEventView(permissions);
-        const event=await Event.findById(templeId,eventId); if(!event || !canViewEvent(event,permissions.role,user.id,permissions.village)) throw ApiError.notFound("Event not found.");
+        const user = getUser(req), templeId = getRouteParam(req, "templeId"), eventId = getRouteParam(req, "eventId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventView(permissions);
+        const event = await Event.findById(templeId, eventId);
+        if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
         await recordPlatformEventAccess(permissions, user.id, eventId, "platform_registrations_viewed");
-        const admin=permissions.canManageEvents;
-        const {rows}=await pool.query(
-            `SELECT r."id", r."eventId", r."userId", r."status", r."createdAt",
+        const admin = permissions.canManageEvents;
+        const {rows} = await pool.query(
+            `SELECT r."id",
+                    r."eventId",
+                    r."userId",
+                    r."status",
+                    r."createdAt",
                     NULLIF(TRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "participantName",
-                    u."email" AS "participantEmail"
+                    u."email"                                                       AS "participantEmail"
              FROM public.event_registrations r
-             LEFT JOIN registration.users u ON u."id"::text = r."userId"
-             WHERE r."templeId" = $1 AND r."eventId" = $2 ${admin ? "" : "AND r.\"userId\" = $3"}
+                      LEFT JOIN public.users u ON u."id"::text = r."userId"
+             WHERE r."templeId" = $1
+               AND r."eventId" = $2 ${admin ? "" : "AND r.\"userId\" = $3"}
              ORDER BY r."createdAt"`,
-            admin ? [templeId,eventId] : [templeId,eventId,user.id]
+            admin ? [templeId, eventId] : [templeId, eventId, user.id]
         );
-        const data=permissions.role==="superAdmin"?rows.map(({id,eventId,status,createdAt})=>({id,eventId,status,createdAt})):rows;
-        res.json({success:true,data});
-    } catch(error){next(error);}
+        const data = permissions.role === "superAdmin" ? rows.map(({id, eventId, status, createdAt}) => ({
+            id,
+            eventId,
+            status,
+            createdAt
+        })) : rows;
+        res.json({success: true, data});
+    } catch (error) {
+        next(error);
+    }
 };
 
-export const registerForEvent = async (req: Request,res: Response,next: NextFunction) => {
-    const client=await pool.connect();
+export const registerForEvent = async (req: Request, res: Response, next: NextFunction) => {
+    const client = await pool.connect();
     try {
-        const user=getUser(req), templeId=getRouteParam(req,"templeId"), eventId=getRouteParam(req,"eventId");
-        const permissions=await resolveEventPermissions(req as AuthedRequest,templeId); requireEventView(permissions); requireEventParticipation(permissions);
-        let event=await Event.findById(templeId,eventId); if(!event || !canViewEvent(event,permissions.role,user.id,permissions.village)) throw ApiError.notFound("Event not found.");
-        if(event.status!=="published") throw ApiError.badRequest("Registration is closed for this event.");
-        if(event.registrationDeadline && event.registrationDeadline <= new Date()) throw ApiError.badRequest("The registration deadline has passed.");
+        const user = getUser(req), templeId = getRouteParam(req, "templeId"), eventId = getRouteParam(req, "eventId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventView(permissions);
+        requireEventParticipation(permissions);
+        let event = await Event.findById(templeId, eventId);
+        if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
+        if (event.status !== "published") throw ApiError.badRequest("Registration is closed for this event.");
+        if (event.registrationDeadline && event.registrationDeadline <= new Date()) throw ApiError.badRequest("The registration deadline has passed.");
         await client.query("BEGIN");
         const lockedEvent = await Event.findById(templeId, eventId, client, true);
         if (!lockedEvent || !canViewEvent(lockedEvent, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
         if (lockedEvent.status !== "published") throw ApiError.badRequest("Registration is closed for this event.");
         if (lockedEvent.registrationDeadline && lockedEvent.registrationDeadline <= new Date()) throw ApiError.badRequest("The registration deadline has passed.");
         event = lockedEvent;
-        const existing=await client.query(`SELECT "id" FROM public.event_registrations WHERE "templeId"=$1 AND "eventId"=$2 AND "userId"=$3`,[templeId,eventId,user.id]);
-        if(existing.rowCount) throw ApiError.badRequest("You already have a registration for this event.");
-        const count=await client.query(`SELECT COUNT(*)::int AS count FROM public.event_registrations WHERE "templeId"=$1 AND "eventId"=$2 AND "status"='registered'`,[templeId,eventId]);
-        const full=Boolean(event.capacity && count.rows[0].count >= event.capacity);
-        const status=full?"waitlisted":"registered";
-        if(full && !event.waitlistEnabled) throw ApiError.badRequest("This event has reached capacity.");
-        const {rows}=await client.query(`INSERT INTO public.event_registrations("id","templeId","eventId","userId","status") VALUES($1,$2,$3,$4,$5) RETURNING *`,[randomUUID(),templeId,eventId,user.id,status]);
-        await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'registration_created',$5::jsonb)`,[randomUUID(),templeId,eventId,user.id,JSON.stringify({status})]);
-        await client.query(`INSERT INTO public.communication_notifications("id","templeId","recipientUserId","channel","title","message","relatedEntityType","relatedEntityId","status") VALUES($1,$2,$3,'in_app',$4,$5,'event_registration',$6,'sent')`,[randomUUID(),templeId,user.id,status==="registered"?"Registration confirmed":"Added to event waitlist",`${event.title}: ${status}.`,eventId]);
-        await client.query("COMMIT"); res.status(201).json({success:true,data:rows[0]});
-    } catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);} finally{client.release();}
+        const existing = await client.query(`SELECT "id"
+                                             FROM public.event_registrations
+                                             WHERE "templeId" = $1
+                                               AND "eventId" = $2
+                                               AND "userId" = $3`, [templeId, eventId, user.id]);
+        if (existing.rowCount) throw ApiError.badRequest("You already have a registration for this event.");
+        const count = await client.query(`SELECT COUNT(*)::int AS count
+                                          FROM public.event_registrations
+                                          WHERE "templeId" = $1
+                                            AND "eventId" = $2
+                                            AND "status" = 'registered'`, [templeId, eventId]);
+        const full = Boolean(event.capacity && count.rows[0].count >= event.capacity);
+        const status = full ? "waitlisted" : "registered";
+        if (full && !event.waitlistEnabled) throw ApiError.badRequest("This event has reached capacity.");
+        const {rows} = await client.query(`INSERT INTO public.event_registrations("id", "templeId", "eventId", "userId", "status")
+                                           VALUES ($1, $2, $3, $4, $5)
+                                           RETURNING *`, [randomUUID(), templeId, eventId, user.id, status]);
+        await client.query(`INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                            VALUES ($1, $2, $3, $4, 'registration_created',
+                                    $5::jsonb)`, [randomUUID(), templeId, eventId, user.id, JSON.stringify({status})]);
+        await client.query(`INSERT INTO public.communication_notifications("id", "templeId", "recipientUserId",
+                                                                           "channel", "title", "message",
+                                                                           "relatedEntityType", "relatedEntityId",
+                                                                           "status")
+                            VALUES ($1, $2, $3, 'in_app', $4, $5, 'event_registration', $6,
+                                    'sent')`, [randomUUID(), templeId, user.id, status === "registered" ? "Registration confirmed" : "Added to event waitlist", `${event.title}: ${status}.`, eventId]);
+        await client.query("COMMIT");
+        res.status(201).json({success: true, data: rows[0]});
+    } catch (error) {
+        await client.query("ROLLBACK").catch(() => {
+        });
+        next(error);
+    } finally {
+        client.release();
+    }
 };
 
-export const cancelRegistration = async (req: Request,res: Response,next: NextFunction) => {
+export const cancelRegistration = async (req: Request, res: Response, next: NextFunction) => {
     const client = await pool.connect();
     try {
         const user = getUser(req);
@@ -850,19 +909,25 @@ export const cancelRegistration = async (req: Request,res: Response,next: NextFu
         if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
 
         const activeRegistration = await client.query(
-            `SELECT "id" FROM public.event_registrations
-             WHERE "templeId" = $1 AND "eventId" = $2 AND "userId" = $3
+            `SELECT "id"
+             FROM public.event_registrations
+             WHERE "templeId" = $1
+               AND "eventId" = $2
+               AND "userId" = $3
                AND "status" IN ('registered', 'waitlisted')
-             FOR UPDATE`,
+                 FOR UPDATE`,
             [templeId, eventId, user.id]
         );
         if (!activeRegistration.rows[0]) throw ApiError.notFound("Active registration not found.");
 
         const {rows} = await client.query(
             `UPDATE public.event_registrations
-             SET "status"='cancelled', "updatedAt"=NOW()
-             WHERE "templeId"=$1 AND "eventId"=$2 AND "userId"=$3
-               AND "status" IN ('registered','waitlisted')
+             SET "status"='cancelled',
+                 "updatedAt"=NOW()
+             WHERE "templeId" = $1
+               AND "eventId" = $2
+               AND "userId" = $3
+               AND "status" IN ('registered', 'waitlisted')
              RETURNING *`,
             [templeId, eventId, user.id]
         );
@@ -870,47 +935,67 @@ export const cancelRegistration = async (req: Request,res: Response,next: NextFu
         if (!cancelledRegistration) throw ApiError.notFound("Active registration not found.");
 
         await client.query(
-            `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes")
-             VALUES($1,$2,$3,$4,'registration_cancelled',$5::jsonb)`,
+            `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+             VALUES ($1, $2, $3, $4, 'registration_cancelled', $5::jsonb)`,
             [randomUUID(), templeId, eventId, user.id, JSON.stringify({status: "cancelled"})]
         );
         await client.query(
-            `INSERT INTO public.communication_notifications("id","templeId","recipientUserId","channel","title","message","relatedEntityType","relatedEntityId","status")
-             VALUES($1,$2,$3,'in_app','Registration cancelled','Your event registration was cancelled.','event_registration',$4,'sent')`,
+            `INSERT INTO public.communication_notifications("id", "templeId", "recipientUserId", "channel", "title",
+                                                            "message", "relatedEntityType", "relatedEntityId", "status")
+             VALUES ($1, $2, $3, 'in_app', 'Registration cancelled', 'Your event registration was cancelled.',
+                     'event_registration', $4, 'sent')`,
             [randomUUID(), templeId, user.id, eventId]
         );
 
-        const registered = await client.query<{count: number}>(
-            `SELECT COUNT(*)::int AS count FROM public.event_registrations
-             WHERE "templeId"=$1 AND "eventId"=$2 AND "status"='registered'`,
+        const registered = await client.query<{ count: number }>(
+            `SELECT COUNT(*)::int AS count
+             FROM public.event_registrations
+             WHERE "templeId" = $1
+               AND "eventId" = $2
+               AND "status" = 'registered'`,
             [templeId, eventId]
         );
         const capacityAvailable = event.capacity === null || registered.rows[0].count < event.capacity;
         if (capacityAvailable) {
-            const next = await client.query<{id: string; userId: string}>(
-                `SELECT "id", "userId" FROM public.event_registrations
-                 WHERE "templeId"=$1 AND "eventId"=$2 AND "status"='waitlisted'
-                 ORDER BY "createdAt", "id" LIMIT 1 FOR UPDATE`,
+            const next = await client.query<{ id: string; userId: string }>(
+                `SELECT "id", "userId"
+                 FROM public.event_registrations
+                 WHERE "templeId" = $1
+                   AND "eventId" = $2
+                   AND "status" = 'waitlisted'
+                 ORDER BY "createdAt", "id"
+                 LIMIT 1 FOR UPDATE`,
                 [templeId, eventId]
             );
             const candidate = next.rows[0];
             if (candidate) {
                 const promoted = await client.query(
                     `UPDATE public.event_registrations
-                     SET "status"='registered', "updatedAt"=NOW()
-                     WHERE "templeId"=$1 AND "eventId"=$2 AND "id"=$3 AND "status"='waitlisted'
+                     SET "status"='registered',
+                         "updatedAt"=NOW()
+                     WHERE "templeId" = $1
+                       AND "eventId" = $2
+                       AND "id" = $3
+                       AND "status" = 'waitlisted'
                      RETURNING "id"`,
                     [templeId, eventId, candidate.id]
                 );
                 if (promoted.rowCount) {
                     await client.query(
-                        `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes")
-                         VALUES($1,$2,$3,$4,'registration_promoted',$5::jsonb)`,
-                        [randomUUID(), templeId, eventId, candidate.userId, JSON.stringify({from: "waitlisted", to: "registered"})]
+                        `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                         VALUES ($1, $2, $3, $4, 'registration_promoted', $5::jsonb)`,
+                        [randomUUID(), templeId, eventId, candidate.userId, JSON.stringify({
+                            from: "waitlisted",
+                            to: "registered"
+                        })]
                     );
                     await client.query(
-                        `INSERT INTO public.communication_notifications("id","templeId","recipientUserId","channel","title","message","relatedEntityType","relatedEntityId","status")
-                         VALUES($1,$2,$3,'in_app','Event registration confirmed','A place is now available and your event registration is confirmed.','event_registration',$4,'sent')`,
+                        `INSERT INTO public.communication_notifications("id", "templeId", "recipientUserId", "channel",
+                                                                        "title", "message", "relatedEntityType",
+                                                                        "relatedEntityId", "status")
+                         VALUES ($1, $2, $3, 'in_app', 'Event registration confirmed',
+                                 'A place is now available and your event registration is confirmed.',
+                                 'event_registration', $4, 'sent')`,
                         [randomUUID(), templeId, candidate.userId, eventId]
                     );
                 }
@@ -927,11 +1012,29 @@ export const cancelRegistration = async (req: Request,res: Response,next: NextFu
     }
 };
 
-export const saveReminder = async (req: Request,res: Response,next: NextFunction) => {
- try {const user=getUser(req),templeId=getRouteParam(req,"templeId"),eventId=getRouteParam(req,"eventId"); const permissions=await resolveEventPermissions(req as AuthedRequest,templeId);requireEventView(permissions);requireEventParticipation(permissions);const event=await Event.findById(templeId,eventId);if(!event||!canViewEvent(event,permissions.role,user.id,permissions.village))throw ApiError.notFound("Event not found.");const minutes=Number(req.body?.minutesBefore);if(![0,15,60,1440,2880].includes(minutes))throw ApiError.badRequest("Invalid reminder timing.");const {rows}=await pool.query(`INSERT INTO public.event_reminders("id","templeId","eventId","userId","minutesBefore") VALUES($1,$2,$3,$4,$5) ON CONFLICT("eventId","userId") DO UPDATE SET "minutesBefore"=EXCLUDED."minutesBefore","sentAt"=NULL,"createdAt"=NOW() RETURNING *`,[randomUUID(),templeId,eventId,user.id,minutes]);res.json({success:true,data:rows[0]});}catch(error){next(error);}
+export const saveReminder = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const user = getUser(req), templeId = getRouteParam(req, "templeId"), eventId = getRouteParam(req, "eventId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventView(permissions);
+        requireEventParticipation(permissions);
+        const event = await Event.findById(templeId, eventId);
+        if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
+        const minutes = Number(req.body?.minutesBefore);
+        if (![0, 15, 60, 1440, 2880].includes(minutes)) throw ApiError.badRequest("Invalid reminder timing.");
+        const {rows} = await pool.query(`INSERT INTO public.event_reminders("id", "templeId", "eventId", "userId", "minutesBefore")
+                                         VALUES ($1, $2, $3, $4, $5)
+                                         ON CONFLICT("eventId","userId") DO UPDATE SET "minutesBefore"=EXCLUDED."minutesBefore",
+                                                                                       "sentAt"=NULL,
+                                                                                       "createdAt"=NOW()
+                                         RETURNING *`, [randomUUID(), templeId, eventId, user.id, minutes]);
+        res.json({success: true, data: rows[0]});
+    } catch (error) {
+        next(error);
+    }
 };
 
-export const deleteReminder = async (req: Request,res: Response,next: NextFunction) => {
+export const deleteReminder = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
@@ -948,8 +1051,11 @@ export const deleteReminder = async (req: Request,res: Response,next: NextFuncti
 
         // Keep the delete scoped to the authenticated user's own reminder and tenant/event.
         await pool.query(
-            `DELETE FROM public.event_reminders
-             WHERE "templeId" = $1 AND "eventId" = $2 AND "userId" = $3`,
+            `DELETE
+             FROM public.event_reminders
+             WHERE "templeId" = $1
+               AND "eventId" = $2
+               AND "userId" = $3`,
             [templeId, eventId, user.id]
         );
         res.json({success: true});
@@ -958,9 +1064,26 @@ export const deleteReminder = async (req: Request,res: Response,next: NextFuncti
     }
 };
 
-export const eventHistory = async (req: Request,res: Response,next: NextFunction) => {try{const user=getUser(req),templeId=getRouteParam(req,"templeId"),eventId=getRouteParam(req,"eventId");const permissions=await resolveEventPermissions(req as AuthedRequest,templeId);requireEventManage(permissions);const event=await Event.findById(templeId,eventId);if(!event||!canViewEvent(event,permissions.role,user.id,permissions.village))throw ApiError.notFound("Event not found.");await recordPlatformEventAccess(permissions,user.id,eventId,"platform_history_viewed");const {rows}=await pool.query(`SELECT * FROM public.event_history WHERE "templeId"=$1 AND "eventId"=$2 ORDER BY "createdAt" DESC`,[templeId,eventId]);res.json({success:true,data:rows});}catch(error){next(error);}};
+export const eventHistory = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const user = getUser(req), templeId = getRouteParam(req, "templeId"), eventId = getRouteParam(req, "eventId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventManage(permissions);
+        const event = await Event.findById(templeId, eventId);
+        if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
+        await recordPlatformEventAccess(permissions, user.id, eventId, "platform_history_viewed");
+        const {rows} = await pool.query(`SELECT *
+                                         FROM public.event_history
+                                         WHERE "templeId" = $1
+                                           AND "eventId" = $2
+                                         ORDER BY "createdAt" DESC`, [templeId, eventId]);
+        res.json({success: true, data: rows});
+    } catch (error) {
+        next(error);
+    }
+};
 
-export const myEventActivity = async (req: Request,res: Response,next: NextFunction) => {
+export const myEventActivity = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const user = getUser(req);
         const templeId = getRouteParam(req, "templeId");
@@ -975,7 +1098,8 @@ export const myEventActivity = async (req: Request,res: Response,next: NextFunct
         const registrations = await pool.query(
             `SELECT r."id", r."templeId", r."eventId", r."status", r."createdAt", r."updatedAt"
              FROM public.event_registrations r
-             WHERE r."templeId" = $1 AND r."userId" = $2
+             WHERE r."templeId" = $1
+               AND r."userId" = $2
              ORDER BY r."createdAt" DESC`,
             [templeId, user.id]
         );
@@ -1010,7 +1134,8 @@ export const myEventActivity = async (req: Request,res: Response,next: NextFunct
         const reminders = await pool.query(
             `SELECT r."eventId", r."minutesBefore", r."sentAt"
              FROM public.event_reminders r
-             WHERE r."templeId" = $1 AND r."userId" = $2`,
+             WHERE r."templeId" = $1
+               AND r."userId" = $2`,
             [templeId, user.id]
         );
         const safeReminders = reminders.rows.filter((reminder) => visibleEvents.has(String(reminder.eventId)));
@@ -1020,4 +1145,28 @@ export const myEventActivity = async (req: Request,res: Response,next: NextFunct
     }
 };
 
-export const eventReport = async (req: Request,res: Response,next: NextFunction) => {try{const user=getUser(req),templeId=getRouteParam(req,"templeId");const permissions=await resolveEventPermissions(req as AuthedRequest,templeId);requireEventManage(permissions);const {rows}=await pool.query(`SELECT e."id",e."title",e."status",e."startAt",COUNT(DISTINCT r."id") FILTER(WHERE r."status"='registered')::int AS registered,COUNT(DISTINCT r."id") FILTER(WHERE r."status"='waitlisted')::int AS waitlisted,COUNT(DISTINCT a."id") FILTER(WHERE a."status"='attended')::int AS attended,COUNT(DISTINCT a."id") FILTER(WHERE a."status"='absent')::int AS absent FROM public.communication_events e LEFT JOIN public.event_registrations r ON r."eventId"=e."id" LEFT JOIN public.event_attendance a ON a."eventId"=e."id" WHERE e."templeId"=$1 GROUP BY e."id" ORDER BY e."startAt" DESC`,[templeId]);if(permissions.role==="superAdmin")await Promise.all(rows.map((row)=>recordPlatformEventAccess(permissions,user.id,String(row.id),"platform_report_viewed")));res.json({success:true,data:rows});}catch(error){next(error);}};
+export const eventReport = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const user = getUser(req), templeId = getRouteParam(req, "templeId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventManage(permissions);
+        const {rows} = await pool.query(`SELECT e."id",
+                                                e."title",
+                                                e."status",
+                                                e."startAt",
+                                                COUNT(DISTINCT r."id") FILTER (WHERE r."status" = 'registered')::int AS registered,
+                                                COUNT(DISTINCT r."id") FILTER (WHERE r."status" = 'waitlisted')::int AS waitlisted,
+                                                COUNT(DISTINCT a."id") FILTER (WHERE a."status" = 'attended')::int   AS attended,
+                                                COUNT(DISTINCT a."id") FILTER (WHERE a."status" = 'absent')::int     AS absent
+                                         FROM public.communication_events e
+                                                  LEFT JOIN public.event_registrations r ON r."eventId" = e."id"
+                                                  LEFT JOIN public.event_attendance a ON a."eventId" = e."id"
+                                         WHERE e."templeId" = $1
+                                         GROUP BY e."id"
+                                         ORDER BY e."startAt" DESC`, [templeId]);
+        if (permissions.role === "superAdmin") await Promise.all(rows.map((row) => recordPlatformEventAccess(permissions, user.id, String(row.id), "platform_report_viewed")));
+        res.json({success: true, data: rows});
+    } catch (error) {
+        next(error);
+    }
+};
