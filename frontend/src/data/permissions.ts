@@ -31,6 +31,7 @@ export type PermissionKey =
     | 'validateFamilyTempleChanges'
     | 'viewDonations'
     | 'submitSuggestions'
+    | 'manageSuggestions'
     | 'manageOptionalModules'
     | 'viewDanaSlots'
     | 'bookDanaSlot'

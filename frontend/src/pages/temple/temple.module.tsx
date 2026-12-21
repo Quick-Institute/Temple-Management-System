@@ -138,6 +138,19 @@ const MODULES: Record<AdminModuleKey, ModuleConfig> = {
         ],
         related: [{label: 'Edit temple details', to: `${adminRoutes.templeAdd}?mode=edit`}],
     },
+    suggestions: {
+        title: 'Suggestions',
+        lead: 'Review ideas sent by families, reply and track what was actioned.',
+        icon: <Megaphone size={22}/>,
+        tone: 'bg-accent-blue-50 text-accent-blue',
+        capabilities: [
+            'Inbox of suggestions from families',
+            'Approve, reply or mark as actioned',
+            'Filter by status and temple',
+            'History of responses',
+        ],
+        related: [{label: 'Open suggestions inbox', to: '/admin/suggestions'}],
+    },
 }
 
 export const TempleModulePage = ({module}: { module: AdminModuleKey }) => {

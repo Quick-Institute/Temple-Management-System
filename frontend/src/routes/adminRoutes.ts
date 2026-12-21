@@ -28,6 +28,7 @@ export const adminRoutes = {
     notifications: '/notifications',
     families: '/family-members',
     donations: '/donations',
+    suggestions: '/suggestions-management',
     users: '/user-management',
     reports: '/reports',
     settings: '/settings',
@@ -40,6 +41,7 @@ export type AdminModuleKey =
     | 'announcements'
     | 'families'
     | 'donations'
+    | 'suggestions'
     | 'users'
     | 'reports'
     | 'settings'

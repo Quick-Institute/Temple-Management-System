@@ -12,6 +12,7 @@ import eventAttendanceRoutes from "./routes/eventAttendance.routes.js";
 import announcementRoutes from "./routes/announcement.routes.js";
 import notificationRoutes from "./routes/notification.routes.js";
 import cronRoutes from "./routes/cron.routes.js";
+import donationRoutes from "./routes/donations.routes.js";
 import {localUploadRoot} from "./config/paths.js";
 
 /**
@@ -90,6 +91,7 @@ app.use("/api", eventAttendanceRoutes);
 app.use("/api", announcementRoutes);
 app.use("/api", notificationRoutes);
 app.use("/api/cron", cronRoutes);
+app.use("/api/donations", donationRoutes);
 
 /* Registration + email verification routes, mounted last so the specific prefixes above win. */
 app.use("/api", registrationRoutes);
