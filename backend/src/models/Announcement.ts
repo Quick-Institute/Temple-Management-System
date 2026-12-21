@@ -143,7 +143,7 @@ export const listByTemple = async (
     const {rows} = await pool.query<AnnouncementRow>(
         `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "createdByName"
          FROM public.communication_announcements a
-                  LEFT JOIN registration.users u ON u.id::text = a."createdByUserId"
+                  LEFT JOIN public.users u ON u.id::text = a."createdByUserId"
          WHERE a."templeId" = $1
          ORDER BY a."createdAt" DESC`,
         [templeId]
@@ -217,43 +217,46 @@ export const update = async (
 ): Promise<AnnouncementRow | null> => {
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET
-            "title" = COALESCE($3, "title"),
-            "content" = COALESCE($4, "content"),
-            "priority" = COALESCE($5, "priority"),
-            "audienceType" = COALESCE($6, "audienceType"),
-            "audienceDetails" = COALESCE($7, "audienceDetails"),
-            "status" = COALESCE($8, "status"),
-            "scheduledAt" = CASE WHEN $13 THEN $9 ELSE "scheduledAt" END,
-            "publishedAt" = COALESCE($10, "publishedAt"),
-            "expiresAt" = CASE WHEN $14 THEN $11 ELSE "expiresAt" END,
-            "notificationDispatchType" = CASE
-                WHEN COALESCE($8, "status") = 'published' AND "status" IS DISTINCT FROM 'published' THEN 'announcement'
-                WHEN "status" = 'published' AND COALESCE($8, "status") = 'published' AND (
-                    ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
-                    ($4 IS NOT NULL AND $4 IS DISTINCT FROM "content") OR
-                    ($5 IS NOT NULL AND $5 IS DISTINCT FROM "priority") OR
-                    ($6 IS NOT NULL AND $6 IS DISTINCT FROM "audienceType") OR
-                    ($7 IS NOT NULL AND $7 IS DISTINCT FROM "audienceDetails") OR
-                    ($13 AND $9 IS DISTINCT FROM "scheduledAt") OR
-                    ($14 AND $11 IS DISTINCT FROM "expiresAt")
-                ) THEN 'announcement_update:' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS') || substr(md5(random()::text), 1, 8)
-                ELSE "notificationDispatchType"
-            END,
-            "dispatchCompletedAt" = CASE
-                WHEN COALESCE($8, "status") = 'published' AND (
-                    "status" IS DISTINCT FROM 'published' OR
-                    ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
-                    ($4 IS NOT NULL AND $4 IS DISTINCT FROM "content") OR
-                    ($5 IS NOT NULL AND $5 IS DISTINCT FROM "priority") OR
-                    ($6 IS NOT NULL AND $6 IS DISTINCT FROM "audienceType") OR
-                    ($7 IS NOT NULL AND $7 IS DISTINCT FROM "audienceDetails") OR
-                    ($13 AND $9 IS DISTINCT FROM "scheduledAt") OR
-                    ($14 AND $11 IS DISTINCT FROM "expiresAt")
-                ) THEN NULL ELSE "dispatchCompletedAt"
-            END,
-            "updatedByUserId" = $12,
-            "updatedAt" = NOW()
+         SET "title"                    = COALESCE($3, "title"),
+             "content"                  = COALESCE($4, "content"),
+             "priority"                 = COALESCE($5, "priority"),
+             "audienceType"             = COALESCE($6, "audienceType"),
+             "audienceDetails"          = COALESCE($7, "audienceDetails"),
+             "status"                   = COALESCE($8, "status"),
+             "scheduledAt"              = CASE WHEN $13 THEN $9 ELSE "scheduledAt" END,
+             "publishedAt"              = COALESCE($10, "publishedAt"),
+             "expiresAt"                = CASE WHEN $14 THEN $11 ELSE "expiresAt" END,
+             "notificationDispatchType" = CASE
+                                              WHEN COALESCE($8, "status") = 'published' AND
+                                                   "status" IS DISTINCT FROM 'published' THEN 'announcement'
+                                              WHEN "status" = 'published' AND COALESCE($8, "status") = 'published' AND (
+                                                  ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
+                                                  ($4 IS NOT NULL AND $4 IS DISTINCT FROM "content") OR
+                                                  ($5 IS NOT NULL AND $5 IS DISTINCT FROM "priority") OR
+                                                  ($6 IS NOT NULL AND $6 IS DISTINCT FROM "audienceType") OR
+                                                  ($7 IS NOT NULL AND $7 IS DISTINCT FROM "audienceDetails") OR
+                                                  ($13 AND $9 IS DISTINCT FROM "scheduledAt") OR
+                                                  ($14 AND $11 IS DISTINCT FROM "expiresAt")
+                                                  ) THEN 'announcement_update:' ||
+                                                         to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS') ||
+                                                         substr(md5(random()::text), 1, 8)
+                                              ELSE "notificationDispatchType"
+                 END,
+             "dispatchCompletedAt"      = CASE
+                                              WHEN COALESCE($8, "status") = 'published' AND (
+                                                  "status" IS DISTINCT FROM 'published' OR
+                                                  ($3 IS NOT NULL AND $3 IS DISTINCT FROM "title") OR
+                                                  ($4 IS NOT NULL AND $4 IS DISTINCT FROM "content") OR
+                                                  ($5 IS NOT NULL AND $5 IS DISTINCT FROM "priority") OR
+                                                  ($6 IS NOT NULL AND $6 IS DISTINCT FROM "audienceType") OR
+                                                  ($7 IS NOT NULL AND $7 IS DISTINCT FROM "audienceDetails") OR
+                                                  ($13 AND $9 IS DISTINCT FROM "scheduledAt") OR
+                                                  ($14 AND $11 IS DISTINCT FROM "expiresAt")
+                                                  ) THEN NULL
+                                              ELSE "dispatchCompletedAt"
+                 END,
+             "updatedByUserId"          = $12,
+             "updatedAt"                = NOW()
          WHERE "templeId" = $1
            AND "id" = $2
            AND ($15::text IS NULL OR "status" = $15)
@@ -311,11 +314,11 @@ export const publishDue = async (announcementIds?: readonly string[]): Promise<A
     const values = announcementIds === undefined ? [] : [announcementIds];
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET "status"      = 'published',
-             "publishedAt" = NOW(),
+         SET "status"                   = 'published',
+             "publishedAt"              = NOW(),
              "notificationDispatchType" = 'announcement',
-             "dispatchCompletedAt" = NULL,
-             "updatedAt"   = NOW()
+             "dispatchCompletedAt"      = NULL,
+             "updatedAt"                = NOW()
          WHERE "status" = 'scheduled'
            AND "scheduledAt" <= NOW()
            AND ("expiresAt" IS NULL OR "expiresAt" > NOW()) ${scope}
@@ -331,7 +334,7 @@ export const archiveExpired = async (announcementIds?: readonly string[]): Promi
     const values = announcementIds === undefined ? [] : [announcementIds];
     const {rows} = await pool.query<AnnouncementRow>(
         `UPDATE public.communication_announcements
-         SET "status" = 'archived',
+         SET "status"    = 'archived',
              "updatedAt" = NOW()
          WHERE "status" IN ('scheduled', 'published')
            AND "expiresAt" IS NOT NULL
@@ -371,7 +374,7 @@ export const markCancellationDispatchCompleted = async (templeId: string, id: st
     await pool.query(
         `UPDATE public.communication_announcements
          SET "cancellationDispatchCompletedAt" = NOW(),
-             "updatedAt" = NOW()
+             "updatedAt"                       = NOW()
          WHERE "templeId" = $1
            AND "id" = $2
            AND "status" = 'cancelled'`,
@@ -383,7 +386,7 @@ export const markDispatchCompleted = async (templeId: string, id: string): Promi
     await pool.query(
         `UPDATE public.communication_announcements
          SET "dispatchCompletedAt" = NOW(),
-             "updatedAt" = NOW()
+             "updatedAt"           = NOW()
          WHERE "templeId" = $1
            AND "id" = $2
            AND "status" = 'published'`,

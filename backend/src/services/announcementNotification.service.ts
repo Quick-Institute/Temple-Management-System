@@ -61,68 +61,73 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
     let duplicatesSkipped = 0;
     const failedRecipients: string[] = [];
     try {
-    const details = input.audienceDetails ?? {};
-    const specificIds = Array.isArray(details.userIds)
-        ? details.userIds.filter((value): value is string => typeof value === "string")
-        : Array.isArray(details.familyIds)
-            ? details.familyIds.filter((value): value is string => typeof value === "string")
-            : [];
-    const village = typeof details.village === "string" ? details.village.trim() : "";
+        const details = input.audienceDetails ?? {};
+        const specificIds = Array.isArray(details.userIds)
+            ? details.userIds.filter((value): value is string => typeof value === "string")
+            : Array.isArray(details.familyIds)
+                ? details.familyIds.filter((value): value is string => typeof value === "string")
+                : [];
+        const village = typeof details.village === "string" ? details.village.trim() : "";
 
-    const {rows} = await pool.query<Recipient>(
-        `SELECT u.id, u.email, u.first_name, u.email_verified
-         FROM registration.users u
-                  JOIN registration.temples rt ON rt.id = u.temple_id
-                  JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-         WHERE pt.id = $1
-           AND u.status = 'active'
-           AND (
-             ($2 = 'all_families' AND u.role IN ('family-user', 'committee-member'))
-                 OR ($2 = 'committee' AND u.role = 'committee-member')
-                 OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
-                 OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY ($4::text[]))
-             )
-         ORDER BY u.id`,
-        [input.templeId, input.audienceType, village, specificIds]
-    );
-    eligibleRecipients = rows.length;
+        const {rows} = await pool.query<Recipient>(
+            `SELECT u.id, u.email, u.first_name, u.email_verified
+             FROM public.users u
+                      JOIN public."temples" rt ON rt.id = u.temple_id
+                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             WHERE pt.id = $1
+               AND u.status = 'active'
+               AND (
+                 ($2 = 'all_families' AND u.role IN ('family-user', 'committee-member'))
+                     OR ($2 = 'committee' AND u.role = 'committee-member')
+                     OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($3))
+                     OR ($2 = 'specific_families' AND u.role = 'family-user' AND u.id::text = ANY ($4::text[]))
+                 )
+             ORDER BY u.id`,
+            [input.templeId, input.audienceType, village, specificIds]
+        );
+        eligibleRecipients = rows.length;
 
-    for (const recipient of rows) {
-        try {
-            const created = await Notification.createOnce({
-                templeId: input.templeId,
-                recipientUserId: recipient.id,
-                channel: "in_app",
-                title: input.title,
-                message: input.content,
-                relatedEntityType: input.entityType,
-                relatedEntityId: input.entityId,
-                status: "sent",
-            });
-            if (created) createdNotifications += 1;
-            else duplicatesSkipped += 1;
-            // The current user schema has no announcement email preference/consent field.
-            // Keep the in-app notice and defer external email until consent can be represented.
-            if (input.entityType.startsWith("announcement")) continue;
-            if (!mailConfigured() || !recipient.email_verified) continue;
+        for (const recipient of rows) {
+            try {
+                const created = await Notification.createOnce({
+                    templeId: input.templeId,
+                    recipientUserId: recipient.id,
+                    channel: "in_app",
+                    title: input.title,
+                    message: input.content,
+                    relatedEntityType: input.entityType,
+                    relatedEntityId: input.entityId,
+                    status: "sent",
+                });
+                if (created) createdNotifications += 1;
+                else duplicatesSkipped += 1;
+                // The current user schema has no announcement email preference/consent field.
+                // Keep the in-app notice and defer external email until consent can be represented.
+                if (input.entityType.startsWith("announcement")) continue;
+                if (!mailConfigured() || !recipient.email_verified) continue;
 
-            const emailNotice = await Notification.claimEmailNotification({
-                templeId: input.templeId,
-                recipientUserId: recipient.id,
-                recipientAddress: recipient.email,
-                title: input.title,
-                message: input.content,
-                relatedEntityType: input.entityType,
-                relatedEntityId: input.entityId,
-            });
-            if (emailNotice) await deliverEmailNotice(emailNotice);
-        } catch (error) {
-            failedRecipients.push(recipient.id);
-            console.error(`Announcement notification dispatch failed for recipient ${recipient.id}:`, error);
+                const emailNotice = await Notification.claimEmailNotification({
+                    templeId: input.templeId,
+                    recipientUserId: recipient.id,
+                    recipientAddress: recipient.email,
+                    title: input.title,
+                    message: input.content,
+                    relatedEntityType: input.entityType,
+                    relatedEntityId: input.entityId,
+                });
+                if (emailNotice) await deliverEmailNotice(emailNotice);
+            } catch (error) {
+                failedRecipients.push(recipient.id);
+                console.error(`Announcement notification dispatch failed for recipient ${recipient.id}:`, error);
+            }
         }
-    }
-    if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
-    await DispatchAttempt.finish(attempt.id, {status: "completed", eligibleRecipients, createdNotifications, duplicatesSkipped});
+        if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
+        await DispatchAttempt.finish(attempt.id, {
+            status: "completed",
+            eligibleRecipients,
+            createdNotifications,
+            duplicatesSkipped
+        });
     } catch (error) {
         await DispatchAttempt.finish(attempt.id, {
             status: "failed", eligibleRecipients, createdNotifications, duplicatesSkipped,
@@ -178,4 +183,3 @@ export const notifyCancelledAnnouncement = async (input: {
     audienceType: input.audienceType,
     audienceDetails: input.audienceDetails,
 });
-

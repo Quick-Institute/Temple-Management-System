@@ -36,11 +36,14 @@ export type UserRow = {
 };
 
 /*
- * The deployed database still has the seven live accounts in registration.users. public.users is a
- * separate legacy module table (integer id, camelCase columns), so account/auth queries must keep
- * using registration.users until an explicitly approved data migration moves those rows.
+ * One schema, one user table.
+ *
+ * Accounts, families, committees and the modules all live in `public.users`; there is no second
+ * `registration` schema. A database that still has one is folded into this table once by
+ * `npm run migrate:unified` (script/migrate-unified-schema.ts), which copies the rows and drops the
+ * schema - the code never reads it.
  */
-const USERS_TABLE = "registration.users";
+const USERS_TABLE = "public.users";
 
 /** What the API returns - never the password hash. */
 export type PublicUser = ReturnType<typeof publicUser>;
@@ -49,7 +52,7 @@ const COLUMNS = `
     id, role, first_name, last_name, email, phone, password_hash,
     temple_id, temple_name, temple_code,
     designation, designation_other,
-    committee AS committee_name, committee_other AS custom_committee_name,
+    committee_name, custom_committee_name,
     nic, address, village, district, postal_code,
     avatar_url, avatar_public_id,
     email_verified, email_verified_at, status, created_at, updated_at
@@ -154,11 +157,12 @@ export type NewUser = {
 
 export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, email, phone, password_hash,
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
                                      temple_id, temple_name, temple_code,
-                                     designation, designation_other, committee, committee_other,
+                                     designation, designation_other, committee_name,
+                                     custom_committee_name,
                                      nic, address, village, district, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         VALUES ($1, $2, $3, $19, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING ${COLUMNS}`,
         [
             user.role,
@@ -179,6 +183,8 @@ export const create = async (user: NewUser): Promise<UserRow> => {
             user.village,
             user.district,
             user.postalCode,
+            /* public.users keeps a display name next to the parts; it is NOT NULL there. */
+            `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email,
         ]
     );
     return rows[0];
@@ -221,10 +227,11 @@ export const upsertSuperAdmin = async (input: {
 }): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
         `INSERT INTO ${USERS_TABLE}
-         (role, first_name, last_name, email, phone, password_hash,
+         (role, first_name, last_name, name, email, phone, password_hash,
           email_verified, email_verified_at, status)
-         VALUES ('super-admin', $1, $2, $3, $4, $5, TRUE, now(), 'active')
+         VALUES ('super-admin', $1, $2, $6, $3, $4, $5, TRUE, now(), 'active')
          ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
+                                           name              = EXCLUDED.name,
                                            password_hash     = EXCLUDED.password_hash,
                                            email_verified    = TRUE,
                                            email_verified_at = now(),
@@ -237,6 +244,7 @@ export const upsertSuperAdmin = async (input: {
             input.email,
             input.phone,
             input.passwordHash,
+            `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() || input.email,
         ]
     );
     return rows[0];

@@ -30,11 +30,11 @@ The backend hosts two feature sets on one Express app and one port:
 - **admin module** - `src/app.ts` → `controllers/{user,family,audit}.controller.ts` → SQL over the
   `public` schema (`backend/db/schema.sql`).
 - **registration + email verification** - `routes/routes.ts` mounted at `/api` from `src/app.ts` →
-  `controllers/{auth,registration,temples}.ts` → SQL over the dedicated `registration` schema
-  (`backend/script/schema.sql`).
+  `controllers/{auth,registration,temples}.ts` → SQL over `public.users` and the two token tables
+  (`backend/db/schema.sql`).
 
-The two schemas keep `public.users` (admin records) and `registration.users` (self-registrations)
-apart, so neither module can overwrite the other's rows.
+Both feature sets read the one schema, `public`: accounts people register with and the records the
+admin screens edit are the same rows, so a temple admin who signs up shows up in the user list.
 
 ```text
 Temple-Management-System/
@@ -46,11 +46,13 @@ Temple-Management-System/
 │
 ├── backend/
 │   ├── db/
-│   │   └── schema.sql        admin module tables (public schema)
+│   │   ├── schema.sql        users, families, temples - the whole schema (public)
+│   │   ├── temple-records.sql temple record columns + child tables
+│   │   ├── communications.sql announcements, events, notifications
+│   │   └── seed-temples.sql  the 15 temples
 │   ├── script/
-│   │   ├── schema.sql        registration tables (registration schema) + 15 temples
-│   │   ├── seed.ts           npm run seed  - applies script/schema.sql
-│   │   └── reset.ts          npm run reset - drops the registration tables, then seeds
+│   │   ├── seed.ts           npm run seed  - applies every file in db/, in order
+│   │   └── reset.ts          npm run reset - drops the public tables, then seeds
 │   ├── src/
 │   │   ├── app.ts            express app, every route (admin + registration), error handler
 │   │   ├── server.ts         connectDB() + mail check, then listen
@@ -185,7 +187,7 @@ The backend should start at:
 
 ### 6. Create the database tables
 
-Apply the schema (creates `users` + `temples` and seeds the 15 temples used by the registration form):
+Apply the schema - every table in `public`, plus the 15 temples the sign-up form offers:
 
 ```bash
 cd backend
@@ -213,7 +215,7 @@ npm run seed:demo
 ```
 
 Six verified, active accounts - one per role the screens are built around - are written to
-`registration.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
+`public.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
 [login-credentials.md](login-credentials.md); the script prints the emails and roles only.
 Idempotent: run it again after changing a name or password and the rows are updated in place.
 
@@ -373,7 +375,7 @@ query string. The page posts the new password to `/api/auth/reset-password` and 
 - Limit: 10 reset emails per 15 minutes per IP (`RESET_RATE_LIMIT_MAX`). Testing without a mailbox:
   `EXPOSE_VERIFICATION_LINK=true` adds `reset.token` and `reset.resetUrl` to the response.
 - Code: `models/PasswordResetToken.ts`, `EmailTemplates/PasswordResetEmail.ts`,
-  `controllers/auth.ts` (`forgotPassword`, `resetPassword`), table `registration.password_reset_tokens`.
+  `controllers/auth.ts` (`forgotPassword`, `resetPassword`), table `public.password_reset_tokens`.
 
 ```env
 PASSWORD_RESET_TTL_MINUTES=30
@@ -445,14 +447,14 @@ Still on the local demo store (next to integrate): the family-transfer card.
 
 ### Database scripts
 
-| Script                  | What it does                                                                               |
-|-------------------------|--------------------------------------------------------------------------------------------|
-| `npm run seed`          | Apply `script/schema.sql` (the `registration` schema) and seed the 15 temples - idempotent |
-| `npm run seed:demo`     | Create the six demo sign-in accounts (verified + active) - idempotent                      |
-| `npm run seed:admin`    | Create or refresh the Super Administrator only - idempotent                                |
-| `npm run reset`         | Drop the four registration tables, then re-run `seed`                                      |
-| `backend/db/schema.sql` | Admin module tables in the `public` schema - apply once in pgAdmin (not idempotent)        |
-| `npm run dev`           | Start API with auto-reload (port 5000)                                                     |
+| Script                    | What it does                                                                       |
+|---------------------------|------------------------------------------------------------------------------------|
+| `npm run seed`            | Apply every file in `db/` - all tables in `public` and the 15 temples - idempotent |
+| `npm run seed:demo`       | Create the six demo sign-in accounts (verified + active) - idempotent              |
+| `npm run seed:admin`      | Create or refresh the Super Administrator only - idempotent                        |
+| `npm run reset`           | Drop the `public` tables, then re-run `seed`                                       |
+| `npm run migrate:unified` | One-off: copy an old `registration` schema into `public`, then drop it             |
+| `npm run dev`             | Start API with auto-reload (port 5000)                                             |
 
 The frontend is connected to the API: `frontend/src/services/authApi.ts` holds the calls,
 `authService.tsx` keeps the session and its JWT, and `src/context/AuthContext.tsx` exposes both to

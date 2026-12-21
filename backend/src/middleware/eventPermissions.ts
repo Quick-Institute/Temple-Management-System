@@ -2,7 +2,7 @@ import type {AuthedRequest} from "./auth.js";
 import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
-import {resolveCommunicationPermissions, type CommunicationRole} from "./communicationPermissions.js";
+import {type CommunicationRole, resolveCommunicationPermissions} from "./communicationPermissions.js";
 
 /** Event capabilities are derived from the authoritative role/tenant resolver without
  * changing announcement permissions or relying on client supplied role information. */
@@ -27,16 +27,28 @@ export const resolveEventPermissions = async (
     if (req.user.role === "super-admin") {
         const account = await pool.query(
             `SELECT 1
-             FROM registration.users
-             WHERE id = $1 AND LOWER(email) = LOWER($2)
-               AND role = 'super-admin' AND status = 'active'
+             FROM public.users
+             WHERE id = $1
+               AND LOWER(email) = LOWER($2)
+               AND role = 'super-admin'
+               AND status = 'active'
              LIMIT 1`,
             [req.user.id, req.user.email]
         );
         if (!account.rowCount) throw new ApiError(403, "An active Super Admin account is required.", {code: "EVENT_PLATFORM_ACCESS_DENIED"});
-        const {rowCount} = await pool.query(`SELECT 1 FROM public."temples" WHERE "id"=$1 LIMIT 1`, [templeId]);
+        const {rowCount} = await pool.query(`SELECT 1
+                                             FROM public."temples"
+                                             WHERE "id" = $1
+                                             LIMIT 1`, [templeId]);
         if (!rowCount) throw ApiError.notFound("Temple not found.");
-        return {role: "superAdmin", templeId, village: null, canViewEvents: true, canManageEvents: true, canParticipate: false};
+        return {
+            role: "superAdmin",
+            templeId,
+            village: null,
+            canViewEvents: true,
+            canManageEvents: true,
+            canParticipate: false
+        };
     }
 
     const shared = await resolveCommunicationPermissions(req, templeId);
@@ -76,8 +88,8 @@ export const recordPlatformEventAccess = async (
 ): Promise<void> => {
     if (permissions.role !== "superAdmin") return;
     await pool.query(
-        `INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes")
-         VALUES($1,$2,$3,$4,$5,$6::jsonb)`,
+        `INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
         [randomUUID(), permissions.templeId, eventId, actorUserId, action, JSON.stringify(details)]
     );
 };

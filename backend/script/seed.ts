@@ -16,9 +16,21 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 const run = async () => {
     /*
-     * ONE schema file builds the whole database: db/schema.sql holds the module tables and the
-     * account/temple tables, then the temple-record columns and the communications tables are added
-     * on top. There is no second schema and no separate registration schema any more.
+     * The database is built from these files, in this order. Each is idempotent (`IF NOT EXISTS`,
+     * `ON CONFLICT`), so `npm run seed` is safe to repeat on a database that already has data.
+     *
+     * The order matters:
+     *   1. schema.sql            module tables, including public.users and public."temples"
+     *   2. temple-records.sql    temple record columns and the temple register
+     *   3. communications.sql    announcements, events, notifications
+     *   4-7. the dated repairs   columns and the dispatch-attempts table the notification and event
+     *                            screens select. They were sitting in db/ unapplied, which is why a
+     *                            freshly seeded database could 500 on a page that reads them.
+     *   8. seed-temples.sql      the 15 temples
+     *
+     * One schema only: accounts, token tables and temples all live in `public`. A database that still
+     * carries the old second `registration` schema is upgraded once by `npm run migrate:unified`,
+     * which copies its rows into `public` and drops it.
      */
     /*
      * Each file carries its own display name. Stripping the leading "../" with a string replace was
@@ -29,6 +41,13 @@ const run = async () => {
         {name: "db/schema.sql", file: "../db/schema.sql"},
         {name: "db/temple-records.sql", file: "../db/temple-records.sql"},
         {name: "db/communications.sql", file: "../db/communications.sql"},
+        {name: "db/announcement.cancellation.history.sql", file: "../db/announcement.cancellation.history.sql"},
+        {name: "db/20261216_notification_recovery.sql", file: "../db/notification.recovery.sql"},
+        {
+            name: "db/20261217_notification_dispatch_attempts.sql",
+            file: "../db/notification.dispatch.attempts.sql"
+        },
+        {name: "db/20261220_activities_schema_repair.sql", file: "../db/activities.schema.repair.sql"},
         {name: "db/seed-temples.sql", file: "../db/seed-temples.sql"},
     ]) {
         const sql = readFileSync(join(here, file), "utf-8");
