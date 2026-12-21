@@ -168,7 +168,7 @@ export const mine = async (req: AuthedRequest, res: Response) => {
     if (req.user.role === "committee-member") {
         const assignment = await TempleRecord.coAdminAssignment(req.user.email);
         if (assignment) {
-            await listResponse(res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
+            await listResponse(req, res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
             return;
         }
     }
@@ -176,7 +176,7 @@ export const mine = async (req: AuthedRequest, res: Response) => {
     if (req.user.role !== "temple-admin" && req.user.role !== "super-admin") {
         const assignment = await TempleRecord.memberTempleAssignment(req.user.id, req.user.email);
         if (assignment) {
-            await listResponse(res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
+            await listResponse(req, res, {id: assignment.templeId, limit: intParam(req.query.limit, 10)});
             return;
         }
     }
