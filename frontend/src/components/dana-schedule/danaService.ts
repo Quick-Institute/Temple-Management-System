@@ -1,3 +1,4 @@
+import { danaApi } from "../../services/api";
 export interface DanaSlot {
     id: string;
     name: string;
@@ -43,9 +44,9 @@ export interface BookDanaSlotInput {
 }
 
 export const TEMPLES = [
-    {id: 'nelligala', name: 'Nelligala Temple'},
-    {id: 'kataragama', name: 'Kataragama Temple'},
-    {id: 'kelaniya', name: 'Kelaniya Raja Maha Vihara'},
+    { id: 'nelligala', name: 'Nelligala Temple' },
+    { id: 'kataragama', name: 'Kataragama Temple' },
+    { id: 'kelaniya', name: 'Kelaniya Raja Maha Vihara' },
 ];
 
 export const DANA_SLOTS: DanaSlot[] = [
@@ -68,82 +69,100 @@ export const DANA_SLOTS: DanaSlot[] = [
 ];
 
 export const DEFAULT_TEMPLE_ID = 'nelligala';
-export const DEFAULT_DATE = '2026-10-30';
+export const DEFAULT_DATE = (() => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
 
-const DELAY_MS = 250;
-const wait = () => new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+    return `${year}-${month}-${day}`;
+})();
 
-/* Bookings made this session, keyed by temple|date|slot. */
-const bookedCounts = new Map();
-const bookings: DanaBookingRecord[] = [];
 
-/* Existing bookings before this session, so the first new reference reads DANA-2026-00148. */
-const BASE_REFERENCE_NUMBER = 147;
 
-const keyFor = (templeId, date, slotId) => `${templeId}|${date}|${slotId}`;
-
-/* Sample baseline so every temple/date shows data (matches the reference for
-   Nelligala on 30 Oct 2026: 6/10 morning, 11/15 midday). */
-function baselineBooked(templeId: string, date: string, slot: DanaSlot): number {
-    if (templeId === DEFAULT_TEMPLE_ID && date === DEFAULT_DATE) {
-        return slot.id === 'morning' ? 6 : 11;
+export async function getDanaAvailability({
+    date
+}: {
+    templeId: string;
+    date: string;
+}): Promise<DanaSlot[]> {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        throw new Error("Please select a valid date.");
     }
-    let hash = 0;
-    for (const char of `${templeId}${date}${slot.id}`) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-    return hash % (slot.capacity + 1);
-}
 
-function readSlots(templeId: string, date: string): DanaSlot[] {
-    return DANA_SLOTS.map((slot) => {
-        const booked = baselineBooked(templeId, date, slot) + (bookedCounts.get(keyFor(templeId, date, slot.id)) ?? 0);
-        const capped = Math.min(booked, slot.capacity);
-        return {...slot, booked: capped, available: slot.capacity - capped};
+    // Load Morning and Midday independently.
+    const [morningResult, middayResult] = await Promise.all([
+        danaApi.getAvailability(date, "morning"),
+        danaApi.getAvailability(date, "midday")
+    ]);
+
+    const availabilityByType = {
+        morning: morningResult.availability,
+        midday: middayResult.availability
+    };
+
+    // Return only sessions that currently have availability.
+    return DANA_SLOTS.flatMap((slot) => {
+        const availability =
+            availabilityByType[slot.id as "morning" | "midday"];
+
+        if (!availability) {
+            return [];
+        }
+
+        return [{
+            ...slot,
+            time: `${availability.startTime} - ${availability.endTime}`,
+            capacity: availability.capacity,
+            booked: availability.booked,
+            available: availability.available
+        }];
     });
 }
 
-export async function getDanaAvailability({templeId, date}: { templeId: string; date: string }): Promise<DanaSlot[]> {
-    await wait();
-    if (!TEMPLES.some((temple) => temple.id === templeId)) throw new Error('Please select a valid temple.');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) throw new Error('Please select a valid date.');
-    return readSlots(templeId, date);
-}
 
 export async function bookDanaSlot({
-                                       templeId,
-                                       date,
-                                       slotId,
-                                       familyId,
-                                       familyName,
-                                       contactNumber,
-                                       participants,
-                                       notes
-                                   }: BookDanaSlotInput): Promise<DanaBookingRecord> {
-    await wait();
-    const slot = readSlots(templeId, date).find((item) => item.id === slotId);
-    if (!slot) throw new Error('This Dana slot does not exist.');
-    if (slot.available <= 0) throw new Error('Sorry, this Dana slot has just reached its maximum capacity.');
+    date,
+    slotId,
+    familyName,
+    contactNumber,
+    participants,
+    notes
+}: BookDanaSlotInput): Promise<DanaBookingRecord> {
+    const slot = DANA_SLOTS.find((item) => item.id === slotId);
 
-    const key = keyFor(templeId, date, slotId);
-    bookedCounts.set(key, (bookedCounts.get(key) ?? 0) + 1);
-    const sequence = BASE_REFERENCE_NUMBER + bookings.length + 1;
-    const reference = `DANA-${date.slice(0, 4)}-${String(sequence).padStart(5, '0')}`;
-    const booking: DanaBookingRecord = {
-        id: `dana-${Date.now()}-${bookings.length + 1}`,
-        reference,
-        templeId,
-        date,
-        slotId,
-        familyId: familyId ?? null,
-        familyName,
-        contactNumber,
+    if (!slot) {
+        throw new Error("This Dana slot does not exist.");
+    }
+
+    if (slotId !== "morning" && slotId !== "midday") {
+        throw new Error("Please select a valid Dana session.");
+    }
+
+    const response = await danaApi.createBooking({
+        bookingDate: date,
+        danaType: slotId,
         participants,
         notes,
-        status: 'Pending'
-    };
-    bookings.push(booking);
-    return booking;
-}
+        contactNumber
+    });
 
+    const booking = response.booking;
+
+    return {
+        id: booking.id,
+        reference: booking.reference,
+        templeId: booking.templeId,
+        date: booking.bookingDate,
+        slotId: booking.danaType,
+        familyId: booking.familyId,
+        familyName,
+        contactNumber,
+        participants: booking.participants,
+        notes: booking.notes ?? undefined,
+        status: booking.status
+    };
+}
 /* ------------------------------------------------------------------ *
  * My Bookings API
  * Replace the bodies of `getMyBookings` and `cancelDanaBooking` with fetch
@@ -152,82 +171,70 @@ export async function bookDanaSlot({
 
 export const BOOKING_STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled', 'Completed'];
 
-/* TEMPORARY MOCK: booking history that already existed before this session.
-   Remove once the backend returns the family's real history. */
-const SAMPLE_BOOKING_HISTORY: DanaBookingRecord[] = [
-    {
-        id: 'dana-history-136',
-        reference: 'DANA-2026-00136',
-        templeId: 'nelligala',
-        date: '2026-10-25',
-        slotId: 'morning',
-        familyId: null,
-        participants: 4,
-        status: 'Approved'
-    },
-    {
-        id: 'dana-history-121',
-        reference: 'DANA-2026-00121',
-        templeId: 'nelligala',
-        date: '2026-10-17',
-        slotId: 'midday',
-        familyId: null,
-        participants: 5,
-        status: 'Completed'
-    },
-    {
-        id: 'dana-history-109',
-        reference: 'DANA-2026-00109',
-        templeId: 'nelligala',
-        date: '2026-10-12',
-        slotId: 'midday',
-        familyId: null,
-        participants: 8,
-        status: 'Cancelled'
-    },
-    {
-        id: 'dana-history-102',
-        reference: 'DANA-2026-00102',
-        templeId: 'nelligala',
-        date: '2026-10-03',
-        slotId: 'morning',
-        familyId: null,
-        participants: 6,
-        status: 'Approved'
-    },
-];
 
 /* Only requests that are still waiting for temple approval can be cancelled. */
 export const canCancelBooking = (booking?: Pick<DanaBookingRecord, 'status'> | null): boolean => booking?.status === 'Pending';
 
-const withDetails = (booking: DanaBookingRecord): DanaBooking => {
-    const slot = DANA_SLOTS.find((item) => item.id === booking.slotId);
-    const temple = TEMPLES.find((item) => item.id === booking.templeId);
-    return {...booking, danaType: slot?.name ?? 'Dana', time: slot?.time ?? '', templeName: temple?.name ?? ''};
-};
 
 /* Newest Dana date first; the newest reference wins when dates tie. */
-const newestFirst = (a: DanaBooking, b: DanaBooking) => b.date.localeCompare(a.date) || b.reference.localeCompare(a.reference);
 
-export async function getMyBookings({familyId}: { familyId?: string } = {}): Promise<DanaBooking[]> {
-    await wait();
-    return [...bookings, ...SAMPLE_BOOKING_HISTORY]
-        .filter((booking) => familyId == null || booking.familyId == null || booking.familyId === familyId)
-        .map(withDetails)
-        .sort(newestFirst);
+export async function getMyBookings(): Promise<DanaBooking[]> {
+    const response = await danaApi.getMyBookings();
+
+    return response.bookings.map((booking) => {
+        const slot = DANA_SLOTS.find(
+            (item) => item.id === booking.danaType
+        );
+
+        const familyBooking = booking as typeof booking & {
+            templeName?: string;
+            startTime?: string;
+            endTime?: string;
+        };
+
+        return {
+            id: booking.id,
+            reference: booking.reference,
+            templeId: booking.templeId,
+            date: booking.bookingDate,
+            slotId: booking.danaType,
+            familyId: booking.familyId,
+            participants: booking.participants,
+            notes: booking.notes ?? undefined,
+            status: booking.status,
+            danaType: slot?.name ?? "Dana",
+            time: familyBooking.startTime && familyBooking.endTime
+                ? `${familyBooking.startTime} - ${familyBooking.endTime}`
+                : slot?.time ?? "",
+            templeName: familyBooking.templeName ?? ""
+        };
+    });
 }
 
-export async function cancelDanaBooking(bookingId: string): Promise<DanaBooking> {
-    await wait();
-    const record = [...bookings, ...SAMPLE_BOOKING_HISTORY].find((booking) => booking.id === bookingId);
-    if (!record) throw new Error('This booking could not be found.');
-    if (!canCancelBooking(record)) throw new Error('Only pending bookings can be cancelled.');
+export async function cancelDanaBooking(
+    bookingId: string
+): Promise<DanaBooking> {
+    const response = await danaApi.cancelBooking(bookingId);
+    const booking = response.booking;
 
-    record.status = 'Cancelled';
-    // Give the slot back so availability on the Dana Schedule page stays correct.
-    const key = keyFor(record.templeId, record.date, record.slotId);
-    bookedCounts.set(key, Math.max(0, (bookedCounts.get(key) ?? 0) - 1));
-    return withDetails(record);
+    const slot = DANA_SLOTS.find(
+        (item) => item.id === booking.danaType
+    );
+
+    return {
+        id: booking.id,
+        reference: booking.reference,
+        templeId: booking.templeId,
+        date: booking.bookingDate,
+        slotId: booking.danaType,
+        familyId: booking.familyId,
+        participants: booking.participants,
+        notes: booking.notes ?? undefined,
+        status: booking.status,
+        danaType: slot?.name ?? "Dana",
+        time: slot?.time ?? "",
+        templeName: ""
+    };
 }
 
 /* "2026-10-30" -> "Fri, 30 Oct 2026" (deterministic, no locale quirks). */
