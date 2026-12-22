@@ -119,7 +119,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     const token = authToken();
     const headers = {
         'Content-Type': 'application/json',
-        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {}),
     };
 
@@ -439,7 +439,7 @@ export const templesApi = {
         }));
     },
 
-    /** Fetches a full temple record by record ID from /temple-records/:id (the caller JWT is attached by request()). */
+    /** Fetches a single temple record with chiefIncumbent and committee details. */
     getById: (id: string) => {
         return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`);
     },
@@ -586,3 +586,268 @@ export async function resolveScopedTempleForUser(
 
     return hookTemple ?? null;
 }
+
+
+
+// ==========================================
+// DANA FAMILY BOOKING API
+// ==========================================
+
+export type ApiDanaType = 'morning' | 'midday';
+
+export type ApiDanaStatus =
+    | 'Pending'
+    | 'Approved'
+    | 'Rejected'
+    | 'Cancelled'
+    | 'Completed';
+
+export interface ApiDanaAvailability {
+    templeId: string;
+    bookingDate: string;
+    danaType: ApiDanaType;
+    capacity: number;
+    booked: number;
+    available: number;
+    startTime: string;
+    endTime: string;
+}
+
+export interface ApiDanaBooking {
+    id: string;
+    reference: string;
+    templeId: string;
+    familyId: string;
+    bookingDate: string;
+    danaType: ApiDanaType;
+    participants: number;
+    notes: string | null;
+    status: ApiDanaStatus;
+}
+
+export const danaApi = {
+    getAvailability: (bookingDate: string, danaType: ApiDanaType) => {
+        const params = new URLSearchParams({ bookingDate, danaType });
+
+        return request<{
+            success: boolean;
+            availability: ApiDanaAvailability | null;
+        }>(`/dana/availability?${params.toString()}`);
+    },
+
+
+    createBooking: (data: {
+        bookingDate: string;
+        danaType: ApiDanaType;
+        participants: number;
+        notes?: string;
+        contactNumber: string;
+    }) => {
+        return request<{
+            success: boolean;
+            message: string;
+            booking: ApiDanaBooking;
+        }>('/dana/bookings', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+
+    getMyBookings: () => {
+        return request<{
+            success: boolean;
+            count: number;
+            bookings: ApiDanaBooking[];
+        }>('/dana/bookings/mine');
+    },
+
+    cancelBooking: (bookingId: string) => {
+        return request<{
+            success: boolean;
+            message: string;
+            booking: ApiDanaBooking;
+        }>(`/dana/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+            method: 'PATCH',
+        });
+    },
+};
+
+/* -------------------------------------------------------------------------- */
+/* DANA ADMIN MANAGEMENT API                                                  */
+/* -------------------------------------------------------------------------- */
+
+export interface ApiDanaAdminSlot {
+    id: string;
+    templeId: string;
+    slotDate: string;
+    danaType: ApiDanaType;
+    capacity: number;
+    startTime: string;
+    endTime: string;
+    status: 'Open' | 'Closed';
+    note: string | null;
+    updatedAt: string;
+}
+
+export interface ApiDanaAdminBooking {
+    id: string;
+    reference: string;
+    templeId: string;
+    familyId: string | null;
+    familyName: string;
+    contactNumber: string;
+    registeredContact: string;
+    bookingContact: string;
+    bookingSource: 'family' | 'admin';
+    village: string | null;
+    temporary: boolean;
+    email: string | null;
+    bookingDate: string;
+    danaType: ApiDanaType;
+    participants: number;
+    notes: string | null;
+    status: ApiDanaStatus;
+    createdAt: string;
+}
+
+export const danaAdminApi = {
+    getSlots: (params: {
+        templeId: string;
+        fromDate: string;
+        toDate: string;
+    }) => {
+        const searchParams = new URLSearchParams(params);
+
+        return request<{
+            success: boolean;
+            slots: ApiDanaAdminSlot[];
+        }>(`/dana-admin/slots?${searchParams.toString()}`);
+    },
+
+    saveSlot: (data: {
+        templeId: string;
+        slotDate: string;
+        danaType: ApiDanaType;
+        capacity: number;
+        startTime: string;
+        endTime: string;
+        note?: string | null;
+    }) => {
+        return request<{
+            success: boolean;
+            message: string;
+            slot: ApiDanaAdminSlot;
+        }>('/dana-admin/slots', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+    updateSlotStatus: (
+        slotId: string,
+        data: { templeId: string; status: 'Open' | 'Closed' }
+    ) => {
+        return request<{
+            success: boolean;
+            message: string;
+        }>(`/dana-admin/slots/${encodeURIComponent(slotId)}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+
+    updateSlotCapacity: (
+        slotId: string,
+        data: { templeId: string; capacity: number }
+    ) => {
+        return request<{
+            success: boolean;
+            message: string;
+        }>(`/dana-admin/slots/${encodeURIComponent(slotId)}/capacity`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+
+    deleteSlot: (slotId: string, templeId: string) => {
+        const searchParams = new URLSearchParams({ templeId });
+
+        return request<{
+            success: boolean;
+            message: string;
+        }>(`/dana-admin/slots/${encodeURIComponent(slotId)}?${searchParams.toString()}`, {
+            method: 'DELETE',
+        });
+    },
+
+    getBookings: (params: {
+        templeId: string;
+        fromDate: string;
+        toDate: string;
+    }) => {
+        const searchParams = new URLSearchParams(params);
+
+        return request<{
+            success: boolean;
+            bookings: ApiDanaAdminBooking[];
+        }>(`/dana-admin/bookings?${searchParams.toString()}`);
+    },
+
+    updateBookingStatus: (
+        bookingId: string,
+        data: { templeId: string; status: ApiDanaStatus }
+    ) => {
+        return request<{
+            success: boolean;
+            message: string;
+            booking: ApiDanaAdminBooking;
+        }>(`/dana-admin/bookings/${encodeURIComponent(bookingId)}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+
+    createBooking: (data: {
+        templeId: string;
+        familyId?: string | null;
+        familyName: string;
+        contactNumber: string;
+        village?: string | null;
+        bookingDate: string;
+        danaType: ApiDanaType;
+        participants: number;
+        notes?: string | null;
+    }) => {
+        return request<{
+            success: boolean;
+            message: string;
+            booking: ApiDanaAdminBooking;
+        }>('/dana-admin/bookings', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+    updateBookingParticipants: (
+        bookingId: string,
+        data: {
+            templeId: string;
+            participants: number;
+        }
+    ) => {
+        return request<{
+            success: boolean;
+            message: string;
+            booking: ApiDanaAdminBooking;
+        }>(`/dana-admin/bookings/${encodeURIComponent(bookingId)}/participants`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+        });
+    },
+
+};
+
