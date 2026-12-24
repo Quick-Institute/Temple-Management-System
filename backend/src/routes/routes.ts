@@ -1,5 +1,5 @@
-import {Router} from "express";
-import {rateLimit} from "express-rate-limit";
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import * as authController from "../controllers/auth.js";
 import * as templesController from "../controllers/temples.js";
 import * as registrationController from "../controllers/registration.js";
@@ -7,6 +7,9 @@ import * as templeRecordsController from "../controllers/templeRecords.js";
 import * as approvalsController from "../controllers/templeAdminApprovals.js";
 import profileRoutes from "./profile.routes.js";
 import {auth} from "../middleware/auth.js";
+import * as dashboardController from "../controllers/dashboard.controller.js";
+import * as danaController from "../controllers/dana.controller.js";
+import * as danaAdminController from "../controllers/danaAdmin.controller.js";
 
 /**
  * Every route of the API, in one file, mounted at /api by src/server.ts.
@@ -20,7 +23,7 @@ const limiter = (limit: number, windowMinutes: number, message: string) =>
         limit,
         standardHeaders: true,
         legacyHeaders: false,
-        message: {success: false, message},
+        message: { success: false, message },
     });
 
 /* Registration is the endpoint worth abusing, so it is the tightest. */
@@ -138,6 +141,121 @@ r.put(
     auth,
     templeRecordsController.updateCoAdminPermissions
 );
+
+/* --------------------------- Dana bookings ---------------------------- */
+
+// Check Dana session availability.
+r.get(
+    "/dana/availability",
+    readLimit,
+    auth,
+    danaController.availability
+);
+
+// Create a Dana booking.
+r.post(
+    "/dana/bookings",
+    writeLimit,
+    auth,
+    danaController.createBooking
+);
+
+// View the authenticated family's bookings.
+r.get(
+    "/dana/bookings/mine",
+    readLimit,
+    auth,
+    danaController.myBookings
+);
+
+// Cancel a pending Dana booking.
+r.patch(
+    "/dana/bookings/:id/cancel",
+    writeLimit,
+    auth,
+    danaController.cancelBooking
+);
+
+/* ------------------------ Dana Admin management ------------------------ */
+
+// Get Dana slots for a selected date range.
+r.get(
+    "/dana-admin/slots",
+    readLimit,
+    auth,
+    danaAdminController.getSlots
+);
+
+// Create or update a Dana slot.
+r.post(
+    "/dana-admin/slots",
+    writeLimit,
+    auth,
+    danaAdminController.saveSlot
+);
+
+// Open or close a Dana slot.
+r.patch(
+    "/dana-admin/slots/:id/status",
+    writeLimit,
+    auth,
+    danaAdminController.updateSlotStatus
+);
+
+
+// Update Dana slot capacity.
+r.patch(
+    "/dana-admin/slots/:id/capacity",
+    writeLimit,
+    auth,
+    danaAdminController.updateDanaSlotCapacity
+);
+
+
+// Delete a Dana slot.
+r.delete(
+    "/dana-admin/slots/:id",
+    writeLimit,
+    auth,
+    danaAdminController.deleteSlot
+);
+
+// Get Dana bookings for a selected date range.
+r.get(
+    "/dana-admin/bookings",
+    readLimit,
+    auth,
+    danaAdminController.getBookings
+);
+
+// Create an Admin-assigned Dana booking.
+r.post(
+    "/dana-admin/bookings",
+    writeLimit,
+    auth,
+    danaAdminController.createBooking
+);
+
+// Update participants of an Admin Dana booking.
+r.patch(
+    "/dana-admin/bookings/:id/participants",
+    writeLimit,
+    auth,
+    danaAdminController.updateBookingParticipants
+);
+
+// Update a Dana booking status.
+r.patch(
+    "/dana-admin/bookings/:id/status",
+    writeLimit,
+    auth,
+    danaAdminController.updateBookingStatus
+);
+
+/* ----------------------------- dashboards ----------------------------- */
+r.get("/dashboard/family", readLimit, auth, dashboardController.family);
+r.get("/dashboard/temple", readLimit, auth, dashboardController.temple);
+r.get("/dashboard/super-admin", readLimit, auth, dashboardController.superAdmin);
 
 /* --------------------------- registration ----------------------------- */
 r.get("/registration/options", readLimit, registrationController.options);

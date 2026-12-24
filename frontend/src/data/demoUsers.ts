@@ -9,7 +9,7 @@
    once somebody is signed in.
    ------------------------------------------------------------------ */
 
-import type {RoleKey} from './permissions'
+import type { RoleKey } from './permissions'
 
 export type DemoRole = RoleKey
 
@@ -29,6 +29,8 @@ export type DemoUser = {
     /** The uploaded profile picture; null when the person has not set one. */
     avatarUrl?: string | null
     templeName: string
+    templeId?: string
+    templeCode?: string
     familyName?: string
     contactNumber: string
 }

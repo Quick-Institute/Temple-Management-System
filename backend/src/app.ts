@@ -19,7 +19,7 @@ import {localUploadRoot} from "./config/paths.js";
  * Express app for the whole backend.
  *
  * admin module:      /api/health, /api/users, /api/families, /api/audit-logs   (public schema)
- * registration:      /api/auth/*, /api/registration/*, /api/temples           (registration schema)
+ * registration:      /api/auth/*, /api/registration/*, /api/temples           (public.users)
  */
 const app = express();
 

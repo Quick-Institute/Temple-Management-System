@@ -20,7 +20,7 @@ It takes about 20 minutes.
 - PostgreSQL running on your computer.
 - One program (pgAdmin 4 or DataGrip) that can open it.
 - A database called **`temple_management`**.
-- Two groups of tables inside it: `public` and `registration`.
+- One schema inside it, `public`: accounts, temples, families, and the logs.
 - A file `backend/.env` that tells the backend where the database is.
 - The backend answering on `http://localhost:5000`.
 
@@ -28,19 +28,21 @@ It takes about 20 minutes.
 
 ## 2. Words on this page
 
-| Word                             | What it means                                                                                   |
-|----------------------------------|-------------------------------------------------------------------------------------------------|
-| **Server**                       | The database program running on your computer. It holds the data.                               |
-| **Client** (pgAdmin or DataGrip) | A window that lets you look at and change the data. It is not the database.                     |
-| **Database**                     | One named box of data. Ours is called `temple_management`.                                      |
-| **Schema**                       | A folder inside a database that keeps tables together. We use two: `public` and `registration`. |
-| **Table**                        | Rows and columns, like a sheet of paper with headings.                                          |
-| **Query**                        | A short instruction you type to ask for data, for example "show me every row of this table".    |
-| **`.env`**                       | A small text file with settings. The backend reads it when it starts.                           |
+| Word                             | What it means                                                                                |
+|----------------------------------|----------------------------------------------------------------------------------------------|
+| **Server**                       | The database program running on your computer. It holds the data.                            |
+| **Client** (pgAdmin or DataGrip) | A window that lets you look at and change the data. It is not the database.                  |
+| **Database**                     | One named box of data. Ours is called `temple_management`.                                   |
+| **Schema**                       | A folder inside a database that keeps tables together. This project uses one: `public`.      |
+| **Table**                        | Rows and columns, like a sheet of paper with headings.                                       |
+| **Query**                        | A short instruction you type to ask for data, for example "show me every row of this table". |
+| **`.env`**                       | A small text file with settings. The backend reads it when it starts.                        |
 
-Two schemas are used on purpose. `registration` belongs to the sign-up and email-confirmation part.
-`public` belongs to the admin part (families, users, logs). Both of them have a table called `users`,
-so when you write a query you say which one you mean: `registration.users` or `public.users`.
+There is one schema: `public`. Accounts people register with, the temples they belong to, the
+families, and the audit log all sit in it, so a table is simply `public.users` or `public.temples`.
+
+Earlier versions of this project had a second schema called `registration`. It is gone: `npm run
+migrate:unified` copies anything still in it into `public` and drops it, once.
 
 ---
 
@@ -181,47 +183,48 @@ If you choose another name, use the same name later in Step 5. Everything below 
 
 ## 7. Step 4 - Create the tables
 
-There are two groups of tables. You need the first group. The second group is only for the admin
-screens.
-
-| Group                              | Where the tables go   | What you need it for              |
-|------------------------------------|-----------------------|-----------------------------------|
-| Sign-up + email confirmation       | schema `registration` | always run this                   |
-| Admin part (families, users, logs) | schema `public`       | only if you use the admin screens |
-
-### A. The `registration` tables (do this one)
-
-Two ways. Both do the same thing; pick one.
-
-**Way 1 - with your program**
-
-- **pgAdmin 4:** click `temple_management`, open **Tools → Query Tool**, click the folder icon, open
-  `backend/script/schema.sql`, press **F5**.
-- **DataGrip:** in the project list, right-click `backend/script/schema.sql` → **Run 'schema.sql'**,
-  choose the `temple_management` data source, click **Run**.
-
-**Way 2 - with one command**
+Everything goes into the one schema, `public`. One command creates all of it:
 
 ```bash
 cd backend
 npm run seed
 ```
 
-You will see:
+You will see one `Applying db/...` line per file and then the counts:
 
 ```
-Applying script/schema.sql ...
+Applying db/schema.sql ...
+Applying db/temple-records.sql ...
+Applying db/communications.sql ...
+...
 Done. temples: 15, users: 0
 ```
 
-That also puts 15 temples into the table, so the app has something to show.
+`npm run seed` applies every file in `backend/db/`, in the right order. The last file puts 15 temples
+into the table, so the app has something to show.
 
-You can run this as many times as you like. It never deletes your data - it only adds what is missing.
+You can run this as many times as you like. It never deletes your data - every statement is
+`IF NOT EXISTS` or `ON CONFLICT`, so it only adds what is missing.
 
-### B. The `public` tables (only if you use the admin screens)
+### A. The tables it makes
 
-Open `backend/db/schema.sql` the same way as above and run it once. It makes 6 tables: `users`,
-`families`, `family_members`, `family_transfers`, `temples`, `audit_logs`.
+| File                           | What it creates                                                                                                                  |
+|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `db/schema.sql`                | `users`, `families`, `family_members`, `family_transfers`, `temples` - the accounts, the families, and the temple catalogue      |
+| `db/temple-records.sql`        | 24 extra columns on `public.temples` (`status`, `registrationId`, `chiefIncumbent`, `bankName` …) and the five child tables in C |
+| `db/communications.sql`        | announcements, events, notifications                                                                                             |
+| the three dated files in `db/` | columns and tables the notification and event screens read                                                                       |
+| `db/seed-temples.sql`          | the 15 temples                                                                                                                   |
+
+### B. Running a file by hand (only if you would rather click than type)
+
+**pgAdmin 4:** click `temple_management`, open **Tools → Query Tool**, click the folder icon, open the
+file, press **F5**.
+
+**DataGrip:** in the project list, right-click the file → **Run 'schema.sql'**, choose the
+`temple_management` data source, click **Run**.
+
+Run them in the order of the table above. `npm run seed` is easier and does exactly the same thing.
 
 ### C. The temple information tables (the temple pages)
 
@@ -253,22 +256,22 @@ npm run seed:temples
 You will see `Applying db/temple-records.sql ...` and the record counts. Safe to run twice - every
 statement is `IF NOT EXISTS` and every record is an upsert.
 
-**Why the file says `public."temples"` and not just `"temples"`.** There are two tables called
-`temples`: `registration.temples` (the sign-up list of 15 temple codes) and `public.temples` (the full
-temple record). Writing the schema name in full means the statements always hit the right one, even
-when your default schema is `registration` - and your editor can resolve the columns without asking.
+**Why the files say `public."temples"` and not just `"temples"`.** There is only one `temples`
+table now, so the short name would work. The files spell the schema out anyway so they behave the
+same no matter what your default schema is, and so your editor can resolve the columns without
+asking. The quotes are there because the table name is lower case: PostgreSQL folds unquoted names.
 
 ### See the tables in your program
 
 **pgAdmin 4:** right-click `temple_management` → **Refresh**, then open
-`Schemas → registration → Tables`. You should see `temples`, `users` and
-`email_verification_tokens`. Under `Schemas → public → Tables` you should see `temples`,
-`temple_owners`, `temple_capacity`, `temple_co_admins`, `temple_committee` and `temple_documents`
-(after Step 4 B and C - `temples` then has 35 columns).
+`Schemas → public → Tables`. You should see `users`, `temples`, `families`, `family_members`,
+`family_transfers`, `audit_logs`, `temple_owners`, `temple_capacity`, `temple_co_admins`,
+`temple_committee`, `temple_documents`, and the communications tables. There is no `registration`
+schema (after Step 4 A and C - `temples` then has 35 columns).
 
-**DataGrip:** DataGrip hides everything except the `public` schema. Click `temple_management`, open the **Schemas** tab
-on the right, and tick `public` and `registration`. Right-click `registration` → **Set as Default Schema**, so your
-queries use it without extra typing. Then click **Reload**.
+**DataGrip:** click `temple_management`, open the **Schemas** tab on the right and tick `public` (it
+is the only one). Right-click `public` → **Set as Default Schema**, so your queries use it without
+extra typing. Then click **Reload**.
 
 ---
 
@@ -335,11 +338,11 @@ curl http://localhost:5000/api/health
 
 **DataGrip:** double-click the table. Its rows open in a grid at the bottom.
 
-| Table                                    | What you should see                                    |
-|------------------------------------------|--------------------------------------------------------|
-| `registration.temples`                   | 15 rows after Step 4                                   |
-| `registration.users`                     | one row for each person who registered                 |
-| `registration.email_verification_tokens` | one row for each email that is waiting to be confirmed |
+| Table                              | What you should see                                    |
+|------------------------------------|--------------------------------------------------------|
+| `public.temples`                   | 15 rows after Step 4                                   |
+| `public.users`                     | one row for each person who registered                 |
+| `public.email_verification_tokens` | one row for each email that is waiting to be confirmed |
 
 Both programs show what was true when you opened the table. After you register someone, click the
 refresh button (or press `F5` in pgAdmin, `Ctrl+F5` / `⌘F5` in DataGrip) to see the new row.
@@ -355,13 +358,11 @@ back, and the API never sends it out.
 - **DataGrip:** right-click the data source → **New → Query Console**. Write SQL, press `Ctrl+Enter`
   (`⌘⏎`). Results appear below.
 
-Remember to say which schema you mean when the table name exists in both:
+Everything is in `public`, so the plain table name is enough:
 
 ```sql
 SELECT *
-FROM registration.users; -- people who signed up
-SELECT *
-FROM public.users; -- the admin part's own list
+FROM users; -- everyone who can sign in
 ```
 
 ---
@@ -371,24 +372,23 @@ FROM public.users; -- the admin part's own list
 ```sql
 -- how many temples are loaded
 SELECT COUNT(*)
-FROM registration.temples;
+FROM public.temples;
 
 -- the last few people who signed up
 SELECT id, email, role, email_verified, created_at
-FROM registration.users
+FROM public.users
 ORDER BY created_at DESC
 LIMIT 20;
 
 -- emails that are still waiting to be confirmed
 SELECT user_id, expires_at
-FROM registration.email_verification_tokens
+FROM public.email_verification_tokens
 ORDER BY expires_at DESC;
 
--- mark a test account as confirmed, so you can sign in with it
-UPDATE registration.users
-SET email_verified    = TRUE,
-    email_verified_at = NOW()
-WHERE email = 'someone@example.com';
+-- the 15 temples
+SELECT id, name, village, district
+FROM public.temples
+ORDER BY name;
 ```
 
 ---
@@ -397,8 +397,8 @@ WHERE email = 'someone@example.com';
 
 | What you want                              | How                                                                                                                                                                 |
 |--------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Run the table script again                 | `cd backend && npm run reset` (or run `script/schema.sql` again)                                                                                                    |
-| Remove people you registered while testing | `DELETE FROM registration.users;` then `DELETE FROM registration.email_verification_tokens;`                                                                        |
+| Run the table script again                 | `cd backend && npm run reset` - drops every table in `public`, then seeds                                                                                           |
+| Remove people you registered while testing | `DELETE FROM public.users;` then `DELETE FROM public.email_verification_tokens;`                                                                                    |
 | Remove everything in a table               | right-click the table → **Truncate** (both programs)                                                                                                                |
 | Delete the whole database                  | pgAdmin: right-click `temple_management` → **Drop**. DataGrip: right-click it → **Drop**. Stop the backend first, tick "force" if it is offered, then repeat Step 3 |
 
@@ -415,10 +415,10 @@ Stop `npm run dev`, close extra query tabs, and try again.
 | `could not connect to server: Connection refused`                                                                                                                      | PostgreSQL is not running. Windows: start the `postgresql-x64-18` service. macOS: `brew services start postgresql@18`. Linux: `sudo systemctl start postgresql`                                                                                                                                                                                                                                                                                         |
 | `database "temple_management" does not exist`                                                                                                                          | You skipped Step 3, or the name is spelled differently                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `database "temple_db" does not exist`                                                                                                                                  | `.env` still has the example name. Write the database you really made                                                                                                                                                                                                                                                                                                                                                                                   |
-| `schema "registration" does not exist`                                                                                                                                 | Run Step 4 A (`npm run seed`) - it creates the schema itself                                                                                                                                                                                                                                                                                                                                                                                            |
-| `relation "temples" does not exist`                                                                                                                                    | You are on the `public` schema. Write `registration.temples`, or set `registration` as the default schema                                                                                                                                                                                                                                                                                                                                               |
+| `schema "registration" does not exist`                                                                                                                                 | An older build of the backend is running against a database that was already folded into `public`. Pull the latest code and run `npm run seed`. The other way round - an old database, new code - is fixed by `npm run migrate:unified`                                                                                                                                                                                                                 |
+| `relation "temples" does not exist`                                                                                                                                    | The tables were never created in this database. Run Step 4 (`npm run seed`) and check `.env` points at `temple_management`                                                                                                                                                                                                                                                                                                                              |
 | The table list looks empty                                                                                                                                             | The list is old. Refresh: `F5` in pgAdmin, `Ctrl+F5` / `⌘F5` in DataGrip                                                                                                                                                                                                                                                                                                                                                                                |
-| DataGrip shows only `public`                                                                                                                                           | Tick `registration` in the **Schemas** tab (Step 4)                                                                                                                                                                                                                                                                                                                                                                                                     |
+| DataGrip shows only `public`                                                                                                                                           | Correct - the project has only that one schema. If the table list looks empty, click **Reload** on the data source                                                                                                                                                                                                                                                                                                                                      |
 | DataGrip says driver files are missing                                                                                                                                 | Click **Download missing driver files** (needs internet once)                                                                                                                                                                                                                                                                                                                                                                                           |
 | `EADDRINUSE :5000`                                                                                                                                                     | The backend is already running somewhere. Close it, or change `PORT` in `.env`                                                                                                                                                                                                                                                                                                                                                                          |
 | Backend stops with `Could not start the API`                                                                                                                           | PostgreSQL is off, or `DATABASE_URL` is wrong. The line above the error says which                                                                                                                                                                                                                                                                                                                                                                      |
@@ -426,7 +426,7 @@ Stop `npm run dev`, close extra query tabs, and try again.
 | Nothing happens when you press run                                                                                                                                     | Click inside the query text first, then press the run key again                                                                                                                                                                                                                                                                                                                                                                                         |
 | The editor underlines every column: `Unable to resolve column 'status'`, `Unable to resolve table 'temple_co_admins'` (in `TempleRecord.ts`, `seed-temple-records.ts`) | Nothing is broken - that is the editor checking SQL against a database. It means the data source it is looking at has no such columns/tables yet. Run Step 4 C (`npm run seed:temples`), then refresh the data source: **pgAdmin 4** `F5` on the database, **DataGrip** right-click the schema → **Refresh** (`Ctrl+F5`). Then check the data source really points at `temple_management` and not another database                                      |
 | `Column 't."status"' is invalid in the select list because it is not contained in either an aggregate function or the GROUP BY clause`                                 | That sentence is **SQL Server** wording, so your editor is reading the code as the wrong database language. The query is valid PostgreSQL (`GROUP BY t."status"` is right there, and the API returns it). Set the dialect: **Settings → Languages & Frameworks → SQL Dialects** → *Project SQL Dialect* = **PostgreSQL** (add an entry for the folder `backend` as well). Also make sure the data source itself is a **PostgreSQL** one, not SQL Server |
-| Same underline, but the tables do exist                                                                                                                                | The editor is reading `registration.temples` instead of `public.temples` because `registration` is the default schema. Make `public` the default too, or untick the inspection: **Settings → Editor → Inspections → SQL → Unresolved reference**                                                                                                                                                                                                        |                                                                                                               |
+| Same underline, but the tables do exist                                                                                                                                | The editor is resolving names against another database or another default schema. Check the data source points at `temple_management`, then untick the inspection: **Settings → Editor → Inspections → SQL → Unresolved reference**                                                                                                                                                                                                                     |
 
 ---
 
@@ -439,11 +439,11 @@ Tick these off as you go:
 - [x] `SELECT version();` shows `PostgreSQL 18`
 - [x] The database `temple_management` exists
 - [x] `npm run seed` printed `Done. temples: 15, users: 0`
-- [x] The `registration` tables are visible: `temples`, `users`, `email_verification_tokens`
-- [x] The `public` tables are there too, if I need the admin screens
+- [x] The `public` tables are visible: `users`, `temples`, `email_verification_tokens`, `families`
+- [x] `Schemas` shows `public` only - no `registration`
 - [x] `backend/.env` has `DATABASE_URL` pointing at `localhost:5432/temple_management`
 - [x] `npm run dev` printed `PostgreSQL connected: temple_management`
 - [x] `curl http://localhost:5000/api/health` answers `{"success":true,...}`
-- [x] After a sign-up, the `registration.users` table shows the new row
+- [x] After a sign-up, the `public.users` table shows the new row
 
 Next: [POSTMAN.md](POSTMAN.md) - register a user and confirm the email address.

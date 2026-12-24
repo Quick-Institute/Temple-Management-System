@@ -9,6 +9,7 @@ import {portalRoutes} from './portalRoutes'
 const STAFF_AS_CO_ADMIN: RoleKey[] = ['coAdmin', 'committeeRepresentative', 'religiousRepresentative']
 
 /** Demo user -> the role names the upstream portal screens use. */
+
 export const toAppUser = (user: DemoUser | null): AppUser | undefined =>
     user
         ? {
@@ -17,11 +18,14 @@ export const toAppUser = (user: DemoUser | null): AppUser | undefined =>
             role: STAFF_AS_CO_ADMIN.includes(user.role) ? 'coAdmin' : (user.role as UserRole),
             familyName: user.familyName,
             firstName: user.name.split(' ')[0],
+            templeId: user.templeId,
             templeName: user.templeName,
+            templeCode: user.templeCode,
             contactNumber: user.contactNumber,
             avatarSrc: STAFF_AS_CO_ADMIN.includes(user.role) ? '/co-admin-avatar.svg' : undefined,
         }
         : undefined
+
 
 const isUnder = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 

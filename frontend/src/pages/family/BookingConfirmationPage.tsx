@@ -1,8 +1,8 @@
 import '../../components/dashboard/dashboard-fonts.css';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {Link, Navigate, useLocation} from 'react-router-dom';
-import {Icon} from '@iconify/react';
-import {formatDanaDate} from '../../components/dana-schedule/danaService';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Icon } from '@iconify/react';
+import { formatDanaDate } from '../../components/dana-schedule/danaService';
 
 const STORAGE_KEY = 'danaBookingConfirmation';
 
@@ -22,24 +22,30 @@ const ICON = {
 
 /* The booking arrives through router state; sessionStorage keeps it across a page refresh. */
 function readConfirmation(state) {
-    if (state?.confirmation) {
+    if (state?.confirmation?.reference) {
         try {
             sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state.confirmation));
-        } catch { /* storage unavailable */
+        } catch {
+            // Storage unavailable
         }
         return state.confirmation;
     }
+
     try {
-        return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
+        const savedConfirmation = JSON.parse(
+            sessionStorage.getItem(STORAGE_KEY) ?? 'null',
+        );
+
+        return savedConfirmation?.reference ? savedConfirmation : null;
     } catch {
         return null;
     }
 }
 
-function DetailItem({icon, label, children}) {
+function DetailItem({ icon, label, children }) {
     return (
         <div className="flex items-start gap-2.5">
-            <Icon icon={icon} aria-hidden="true" className="mt-0.5 size-6.5 shrink-0 text-[#4b6c7d]"/>
+            <Icon icon={icon} aria-hidden="true" className="mt-0.5 size-6.5 shrink-0 text-[#4b6c7d]" />
             <div className="min-w-0">
                 <p className="text-[14px] font-bold leading-4.5 text-[#17323f]">{label}</p>
                 <div className="text-[16px] font-semibold leading-5.5 text-[#17323f]">{children}</div>
@@ -59,7 +65,16 @@ export default function BookingConfirmationPage() {
 
     useEffect(() => () => clearTimeout(timer.current), []);
 
-    if (!booking?.reference) return <Navigate to="/dana-schedule" replace/>;
+    if (
+        !booking?.reference ||
+        !booking?.templeName ||
+        !booking?.date ||
+        !booking?.danaType ||
+        !booking?.time ||
+        !booking?.participants
+    ) {
+        return <Navigate to="/dana-schedule" replace />;
+    }
 
     const handleCopy = async () => {
         try {
@@ -89,17 +104,17 @@ export default function BookingConfirmationPage() {
             {/* Breadcrumb */}
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[14px] font-bold text-[#17323f]">
                 <Link to="/dana-schedule" className="hover:underline">Dana Schedule</Link>
-                <Icon icon={ICON.chevron} aria-hidden="true" className="size-4"/>
+                <Icon icon={ICON.chevron} aria-hidden="true" className="size-4" />
                 <span aria-current="page">Booking Confirmation</span>
             </nav>
 
             <div className="mx-auto flex w-full max-w-230 flex-1 flex-col justify-center gap-3">
                 {/* Success heading */}
                 <header className="flex flex-col items-center text-center">
-          <span
-              className="flex size-14 items-center justify-center rounded-full bg-[#d8eaf3] shadow-[0_0_0_6px_rgba(216, 234, 243,0.55)]">
-            <Icon icon={ICON.success} aria-hidden="true" className="size-12 text-[#1b709a]"/>
-          </span>
+                    <span
+                        className="flex size-14 items-center justify-center rounded-full bg-[#d8eaf3] shadow-[0_0_0_6px_rgba(216, 234, 243,0.55)]">
+                        <Icon icon={ICON.success} aria-hidden="true" className="size-12 text-[#1b709a]" />
+                    </span>
                     <h1 className="mt-2 text-[28px] font-bold leading-9 text-[#0f3c52] xl:text-[30px] xl:leading-9">
                         Booking Request Submitted!
                     </h1>
@@ -114,9 +129,9 @@ export default function BookingConfirmationPage() {
                     className="mx-auto grid w-full max-w-215 rounded-2xl border border-[#c0dee9] bg-[#f2fcff] px-4 py-2.5 shadow-[0_2px_10px_rgba(35, 60, 73,0.08)] sm:grid-cols-[1.2fr_1px_1fr] sm:items-center sm:gap-5 sm:px-5"
                 >
                     <div className="flex items-center gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#cbeefb]">
-              <Icon icon={ICON.ticket} aria-hidden="true" className="size-7 text-[#0b8ab8]"/>
-            </span>
+                        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#cbeefb]">
+                            <Icon icon={ICON.ticket} aria-hidden="true" className="size-7 text-[#0b8ab8]" />
+                        </span>
                         <div className="min-w-0 flex-1">
                             <p className="text-[14px] font-bold leading-4.5 text-[#17323f]">Booking Reference</p>
                             <p className="whitespace-nowrap text-[21px] font-bold leading-6 tracking-wide text-[#17323f]">{booking.reference}</p>
@@ -128,18 +143,18 @@ export default function BookingConfirmationPage() {
                             title={copied ? 'Copied!' : 'Copy booking reference'}
                             className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#E8EEF6] text-[#1E3A5F] transition-colors hover:bg-[#D6E1F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3997b9]"
                         >
-                            <Icon icon={copied ? ICON.copied : ICON.copy} aria-hidden="true" className="size-5"/>
+                            <Icon icon={copied ? ICON.copied : ICON.copy} aria-hidden="true" className="size-5" />
                         </button>
                         <span role="status" aria-live="polite"
-                              className="sr-only">{copied ? 'Booking reference copied' : ''}</span>
+                            className="sr-only">{copied ? 'Booking reference copied' : ''}</span>
                     </div>
 
-                    <div aria-hidden="true" className="my-2.5 h-px bg-[#70c4e3] sm:my-0 sm:h-12 sm:w-px"/>
+                    <div aria-hidden="true" className="my-2.5 h-px bg-[#70c4e3] sm:my-0 sm:h-12 sm:w-px" />
 
                     <div className="flex items-center gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#cbeefb]">
-              <Icon icon={ICON.clock} aria-hidden="true" className="size-7 text-[#0b8ab8]"/>
-            </span>
+                        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#cbeefb]">
+                            <Icon icon={ICON.clock} aria-hidden="true" className="size-7 text-[#0b8ab8]" />
+                        </span>
                         <div className="min-w-0">
                             <p className="text-[14px] font-bold leading-4.5 text-[#17323f]">Status</p>
                             <p className="mt-0.5 inline-block rounded-md bg-[#a8e5fb] px-3 py-0.5 text-[16px] font-bold leading-5 text-[#00658a]">
@@ -151,9 +166,9 @@ export default function BookingConfirmationPage() {
 
                 {/* Booking details */}
                 <section aria-labelledby="booking-details-heading"
-                         className="mx-auto w-full max-w-215 overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(35, 60, 73,0.10)]">
+                    className="mx-auto w-full max-w-215 overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(35, 60, 73,0.10)]">
                     <header className="flex h-11 items-center gap-2.5 bg-linear-to-r from-[#0f3c52] to-[#144963] px-5">
-                        <Icon icon={ICON.calendar} aria-hidden="true" className="size-6 shrink-0 text-white"/>
+                        <Icon icon={ICON.calendar} aria-hidden="true" className="size-6 shrink-0 text-white" />
                         <h2 id="booking-details-heading" className="text-[18px] font-bold text-white">Booking
                             Details</h2>
                     </header>
@@ -164,7 +179,7 @@ export default function BookingConfirmationPage() {
                             <DetailItem icon={ICON.calendar} label="Date">{formatDanaDate(booking.date)}</DetailItem>
                         </div>
 
-                        <div aria-hidden="true" className="hidden bg-[#70c4e3]/70 sm:block"/>
+                        <div aria-hidden="true" className="hidden bg-[#70c4e3]/70 sm:block" />
 
                         <div className="flex flex-col gap-2.5">
                             <DetailItem icon={ICON.dana} label="Dana Type">
@@ -173,7 +188,7 @@ export default function BookingConfirmationPage() {
                             </DetailItem>
                             <DetailItem icon={ICON.clock} label="Time">{booking.time}</DetailItem>
                             <DetailItem icon={ICON.participants}
-                                        label="Participants">{booking.participants}</DetailItem>
+                                label="Participants">{booking.participants}</DetailItem>
                         </div>
                     </div>
                 </section>
@@ -181,12 +196,12 @@ export default function BookingConfirmationPage() {
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
                     <Link to="/my-bookings" className={`${actionBase} bg-white text-[#0f384d] hover:bg-[#eef3f5]`}>
-                        <Icon icon={ICON.calendar} aria-hidden="true" className="size-5"/>
+                        <Icon icon={ICON.calendar} aria-hidden="true" className="size-5" />
                         View My Bookings
                     </Link>
                     <Link to="/dashboard"
-                          className={`${actionBase} bg-[#0f384d] text-white shadow-[0_2px_6px_rgba(15, 56, 77,0.3)] hover:bg-[#0a2a3a]`}>
-                        <Icon icon={ICON.home} aria-hidden="true" className="size-5"/>
+                        className={`${actionBase} bg-[#0f384d] text-white shadow-[0_2px_6px_rgba(15, 56, 77,0.3)] hover:bg-[#0a2a3a]`}>
+                        <Icon icon={ICON.home} aria-hidden="true" className="size-5" />
                         Back to Dashboard
                     </Link>
                 </div>

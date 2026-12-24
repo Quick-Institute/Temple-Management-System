@@ -41,18 +41,18 @@ export const resolveCommunicationPermissions = async (
 ): Promise<CommunicationPermissionResult> => {
     const user = getAuthenticatedUser(req);
 
-    // Super Administrator
+    // Super Administrator has platform-level capabilities only. Tenant Communications
+    // endpoints must not infer tenant access from the platform role.
     if (user.role === "super-admin") {
         return {
             role: "superAdmin",
-            manageAnnouncements: "full",
+            manageAnnouncements: "none",
             templeId,
             village: null,
         };
     }
 
     // Retrieve the authenticated user's registration details.
-// Retrieve the authenticated user's registration details.
     const {rows} = await pool.query<RegistrationUser>(
         `SELECT id, role, designation, temple_id, village
          FROM public.users
@@ -122,7 +122,7 @@ export const resolveCommunicationPermissions = async (
     const templeResult = await pool.query(
         `SELECT 1
          FROM public."temples" pt
-                  JOIN public.temples rt ON LOWER(rt.code) = LOWER(pt.code)
+                  JOIN public."temples" rt ON LOWER(rt.code) = LOWER(pt.code)
          WHERE pt."id" = $1
            AND rt.id = $2
          LIMIT 1`,

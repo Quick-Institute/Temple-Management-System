@@ -11,8 +11,8 @@
  * storage when the next person signs in without ticking the box.
  */
 
-import type {DemoRole, DemoUser} from '../data/demoUsers'
-import {type ApiUser, authApi} from './authApi'
+import type { DemoRole, DemoUser } from '../data/demoUsers'
+import { type ApiUser, authApi } from './authApi'
 
 export type LoginCredentials = {
     identifier: string
@@ -89,6 +89,8 @@ export const toSessionUser = (user: ApiUser): DemoUser => {
         /* Carried in the session so every avatar in every shell can draw the same picture at once. */
         avatarUrl: user.avatarUrl ?? null,
         templeName: user.templeName ?? 'Temple not set',
+        templeId: user.templeId ?? '',
+        templeCode: user.templeCode ?? '',
         contactNumber: user.phone ?? '',
     }
 }
@@ -99,7 +101,7 @@ const readStored = () => {
     try {
         for (const store of stores()) {
             const raw = store.getItem(USER_KEY)
-            if (raw) return {user: JSON.parse(raw) as DemoUser, store}
+            if (raw) return { user: JSON.parse(raw) as DemoUser, store }
         }
     } catch {
         /* private mode, or something else wrote to the key */

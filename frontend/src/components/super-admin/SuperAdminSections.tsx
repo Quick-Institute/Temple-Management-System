@@ -5,7 +5,9 @@ import {Icon} from '@iconify/react';
 import {ArrowUp, ChevronDown, MoreHorizontal} from 'lucide-react';
 import {icons} from '../dashboard/icons';
 import {adminNavigationIcons} from '../temple-admin/navigationIcons';
-import {activities, quickActions, registrations, roles, summary, trendRanges, trends, workflow} from './data';
+import {activityStyle, quickActions, roleCards, summaryCards, trendRanges, workflowCards} from './data';
+import {dashboardApi, shortDate, type SuperAdminDashboardData, when} from '../../services/dashboardApi';
+import {useDashboard} from '../../hooks/useDashboard';
 import './superAdminFonts.css';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#248fb6]';
@@ -110,10 +112,10 @@ function Badge({children}) {
         className={`inline-block min-w-16.5 rounded-md px-2.5 py-1 text-center text-[11px] leading-4 font-semibold whitespace-nowrap ${color}`}>{children}</span>;
 }
 
-function SummaryCards() {
+function SummaryCards({data}: { data?: SuperAdminDashboardData }) {
     return (
         <section aria-label="Platform summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {summary.map(item => (
+            {summaryCards(data).map(item => (
                 <Link key={item.title} to={item.to}
                       className={`flex min-h-26 min-w-0 items-center gap-3.5 rounded-xl border p-4 hover:shadow-sm ${tones[item.tone].surface} ${focus}`}>
           <span
@@ -135,12 +137,12 @@ function SummaryCards() {
     );
 }
 
-function RegistrationWorkflow() {
+function RegistrationWorkflow({data}: { data?: SuperAdminDashboardData }) {
     return (
         <Panel title="Temple Registration Workflow" icon="landmark-dome" to="/temple-registration"
                subtitle="Review and manage new temple registration requests.">
             <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {workflow.map(item => (
+                {workflowCards(data).map(item => (
                     <li key={item.label}>
                         <Link to="/temple-registration"
                               className={`flex min-h-24 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-3 text-center ${tones[item.tone].surface} ${focus}`}>
@@ -173,10 +175,10 @@ function QuickActions() {
     );
 }
 
-function RegistrationTrends() {
+function RegistrationTrends({trends}: { trends: SuperAdminDashboardData['trends'] }) {
     const [months, setMonths] = useState(6);
     const data = trends.slice(-months);
-    const peak = Math.max(...data.map(d => Math.max(d.registered, d.approved)));
+    const peak = Math.max(0, ...data.map(d => Math.max(d.registered, d.approved)));
     const top = Math.ceil((peak + 10) / 10) * 10;
     const ticks = Array.from({length: top / 10 + 1}, (_, i) => i * 10);
     const plot = 'h-[190px]';
@@ -279,15 +281,16 @@ function RegistrationTrends() {
 
 const number = new Intl.NumberFormat('en-US');
 
-function UsersByRole() {
+function UsersByRole({counts}: { counts?: SuperAdminDashboardData['roles'] }) {
+    const roles = roleCards(counts);
     const total = roles.reduce((sum, r) => sum + r.count, 0);
     const radius = 46;
     const circumference = 2 * Math.PI * radius;
     const overlap = 0.5; // hidden under the next segment, removes anti-aliasing seams
     const segments = roles.map((r, i) => {
-        const length = (r.count / total) * circumference;
+        const length = total ? (r.count / total) * circumference : 0;
         // Each segment starts where the previous ones end (computed from the preceding counts, no reassignment).
-        const offset = roles.slice(0, i).reduce((sum, prev) => sum + (prev.count / total) * circumference, 0);
+        const offset = roles.slice(0, i).reduce((sum, prev) => sum + (total ? (prev.count / total) * circumference : 0), 0);
         return {...r, dash: length + (i < roles.length - 1 ? overlap : 0), offset};
     });
 
@@ -320,7 +323,7 @@ function UsersByRole() {
                             <span
                                 className="text-right font-semibold whitespace-nowrap tabular-nums">{number.format(r.count)}</span>
                             <span
-                                className="w-11.5 text-right whitespace-nowrap tabular-nums">({((r.count / total) * 100).toFixed(1)}%)</span>
+                                className="w-11.5 text-right whitespace-nowrap tabular-nums">({(total ? (r.count / total) * 100 : 0).toFixed(1)}%)</span>
                         </li>
                     ))}
                 </ul>
@@ -329,7 +332,8 @@ function UsersByRole() {
     );
 }
 
-function RecentRegistrations() {
+function RecentRegistrations({rows}: { rows: SuperAdminDashboardData['registrations'] }) {
+    const registrations = rows.map(row => ({...row, date: shortDate(row.date), location: row.location || '—'}));
     const cell = 'px-3 py-2.5 align-middle @max-[29rem]:px-2';
     const compactHidden = '@max-[29rem]:hidden';
     return (
@@ -379,7 +383,8 @@ function RecentRegistrations() {
     );
 }
 
-function PlatformActivities() {
+function PlatformActivities({items}: { items: SuperAdminDashboardData['activities'] }) {
+    const activities = items.map(item => ({...item, ...activityStyle[item.kind], time: when(item.at)}));
     return (
         <Panel title="Latest Platform Activities" icon="bell" to="/notifications" linkLabel="View all">
             <ul className="divide-y rounded-lg border border-[#eaf0f3] px-3">
@@ -403,21 +408,23 @@ function PlatformActivities() {
 }
 
 export default function SuperAdminSections() {
+    const {data, error} = useDashboard(dashboardApi.superAdmin);
     return (
         <div className="-mt-2 grid gap-3 font-lora text-[#17273C]"
              style={{fontFamily: '"SuperAdmin Lora", Lora, Georgia, serif'}}>
-            <SummaryCards/>
+            {error && <p role="alert" className="text-xs text-[#C82731]">{error}</p>}
+            <SummaryCards data={data}/>
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <RegistrationWorkflow/>
+                <RegistrationWorkflow data={data}/>
                 <QuickActions/>
             </div>
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <RegistrationTrends/>
-                <UsersByRole/>
+                <RegistrationTrends trends={data?.trends ?? []}/>
+                <UsersByRole counts={data?.roles}/>
             </div>
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <RecentRegistrations/>
-                <PlatformActivities/>
+                <RecentRegistrations rows={data?.registrations ?? []}/>
+                <PlatformActivities items={data?.activities ?? []}/>
             </div>
         </div>
     );

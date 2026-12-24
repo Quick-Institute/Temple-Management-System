@@ -1,4 +1,4 @@
-export type Locale = 'en' | 'si'
+﻿export type Locale = 'en' | 'si'
 
 export const en: Record<string, string> = {
     /* ---------------- shared words ---------------- */
@@ -350,6 +350,8 @@ export const en: Record<string, string> = {
     'danaAdmin.tableFamily': 'Family',
     'danaAdmin.tableVillage': 'Village',
     'danaAdmin.tableContact': 'Contact',
+    'danaAdmin.tableParticipants': 'Participants',
+    'danaAdmin.tableNotes': 'Special Notes',
     'danaAdmin.tableStatus': 'Status',
     'danaAdmin.tableActions': 'Actions',
     'danaAdmin.chooseFamily': 'Family from the temple list',
@@ -392,6 +394,7 @@ export const en: Record<string, string> = {
     'danaAdmin.statusApproved': 'Approved',
     'danaAdmin.statusRejected': 'Rejected',
     'danaAdmin.statusCancelled': 'Cancelled',
+    'danaAdmin.statusCompleted': 'Completed',
     'danaAdmin.chartTitle': 'Dana bookings at a glance',
     'danaAdmin.perDay': 'Per day',
     'danaAdmin.perWeek': 'Per week',
@@ -2773,6 +2776,8 @@ export const si: Record<string, string> = {
     'danaAdmin.tableFamily': 'පවුල',
     'danaAdmin.tableVillage': 'ගම',
     'danaAdmin.tableContact': 'දුරකථනය',
+    'danaAdmin.tableParticipants': 'සහභාගිවන්නන්',
+    'danaAdmin.tableNotes': 'විශේෂ සටහන්',
     'danaAdmin.tableStatus': 'තත්ත්වය',
     'danaAdmin.tableActions': 'ක්‍රියා',
     'danaAdmin.chooseFamily': 'පන්සල් ලැයිස්තුවේ පවුල',
@@ -2815,6 +2820,7 @@ export const si: Record<string, string> = {
     'danaAdmin.statusApproved': 'අනුමත',
     'danaAdmin.statusRejected': 'ප්‍රතික්ෂේපිත',
     'danaAdmin.statusCancelled': 'අවලංගු කළ',
+    'danaAdmin.statusCompleted': 'සම්පූර්ණ කළ',
     'danaAdmin.chartTitle': 'දාන වෙන්කිරීම් එක බැල්මෙන්',
     'danaAdmin.perDay': 'දිනකට',
     'danaAdmin.perWeek': 'සතියකට',

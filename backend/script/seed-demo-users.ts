@@ -165,6 +165,22 @@ const run = async () => {
         );
 
         console.log(`${account.email.padEnd(24)} ${account.role}`);
+
+        /*
+         * The announcement, event and notification screens authorise a Temple Admin by an explicit
+         * owner row (`public."temple_owners"`), not by the role alone. Without it the demo Temple
+         * Admin signs in and is then refused every communication screen with "You do not have
+         * permission to view announcements." A real temple gets this row when its registration is
+         * approved; a seeded temple has to be given one here.
+         */
+        if (account.role === "temple-admin") {
+            await pool.query(
+                `INSERT INTO public."temple_owners" ("templeId", "email")
+                 VALUES ($1, LOWER($2))
+                 ON CONFLICT DO NOTHING`,
+                [temple.id, account.email]
+            );
+        }
     }
 
     console.log(`\nDone. ${ACCOUNTS.length} demo accounts are verified and active on ${temple.name}.`);

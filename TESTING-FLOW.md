@@ -43,15 +43,16 @@ Expected output:
 
 ```text
 Dropping email_verification_tokens, users, temples ...
-Applying script/schema.sql ...
+Applying db/schema.sql ...
 Done. temples: 15, users: 1
 Super Administrator: superadmin@quicksolution.lk (password from SUPER_ADMIN_PASSWORD in backend/.env)
 ```
 
 - `temples: 15` - the 15 registration temples the sign-up form offers.
 - `users: 1` - only the Super Administrator.
-- `reset` only touches the `registration` schema. `public.temples` (the temple record pages) and the
-  family tables are left alone.
+- `reset` drops every table in `public` and re-creates them, so the temple records, families and
+  communications start empty too. That is why it is the "start again from zero" step - run it on a
+  test database, never on one holding real records.
 
 If the counts look different, somebody has registered since; re-run `npm run reset` and it is clean
 again.
@@ -176,10 +177,10 @@ There is no password in either. Sign out and both are gone.
 
 ```sql
 -- suspend / restore, e.g. for coadmin@temple.lk
-UPDATE registration.users
+UPDATE public.users
 SET status = 'suspended'
 WHERE email = 'coadmin@temple.lk';
-UPDATE registration.users
+UPDATE public.users
 SET status = 'active'
 WHERE email = 'coadmin@temple.lk';
 ```
@@ -293,9 +294,9 @@ Register an account, copy the `verifyUrl` from the `register` response (step 10.
 its token:
 
 ```sql
-UPDATE registration.email_verification_tokens
+UPDATE public.email_verification_tokens
 SET expires_at = now() - interval '2 hours'
-WHERE user_id = (SELECT id FROM registration.users WHERE email = 'smoke.admin@example.com');
+WHERE user_id = (SELECT id FROM public.users WHERE email = 'smoke.admin@example.com');
 ```
 
 Open the link again. Expected: **This link has lapsed** + the resend form; **Send a new link** gets a
@@ -394,9 +395,9 @@ can be learned from it, which is the point.
 Ask for a link for `monk@temple.lk`, then back-date it:
 
 ```sql
-UPDATE registration.password_reset_tokens
+UPDATE public.password_reset_tokens
 SET expires_at = now() - interval '2 hours'
-WHERE user_id = (SELECT id FROM registration.users WHERE email = 'monk@temple.lk');
+WHERE user_id = (SELECT id FROM public.users WHERE email = 'monk@temple.lk');
 ```
 
 Open the link. Expected, without typing anything: **This link has expired** - *Reset links can be
@@ -574,28 +575,28 @@ The accounts you made in step 8 are ordinary rows, so remove them by email:
 ```sql
 -- the accounts you registered by hand
 DELETE
-FROM registration.password_reset_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'smoke.%@example.com');
+FROM public.password_reset_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'smoke.%@example.com');
 
 DELETE
-FROM registration.email_verification_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'smoke.%@example.com');
+FROM public.email_verification_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'smoke.%@example.com');
 
 DELETE
-FROM registration.users
+FROM public.users
 WHERE email LIKE 'smoke.%@example.com';
 
 -- the throw-away accounts made by npm test (step 13)
 DELETE
-FROM registration.password_reset_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'reset.%@example.com');
+FROM public.password_reset_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'reset.%@example.com');
 
 DELETE
-FROM registration.email_verification_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'reset.%@example.com');
+FROM public.email_verification_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'reset.%@example.com');
 
 DELETE
-FROM registration.users
+FROM public.users
 WHERE email LIKE 'reset.%@example.com';
 
 -- the temple records left behind by npm test (step 14)
@@ -626,7 +627,7 @@ WHERE name LIKE 'Sri Test Viharaya %'
    OR name LIKE 'Sri Login Test Viharaya %';
 ```
 
-After that `public.temples` is back to the 5 seeded records and `registration.users` holds only the
+After that `public.temples` is back to the seeded records and `public.users` holds only the
 Super Administrator plus the six demo accounts.
 
 …or start over with steps 1 and 3 (`npm run reset` + `npm run seed:demo`), which is the cleanest way
@@ -657,5 +658,5 @@ back to a known state for the registration side (`reset` does not touch `public.
 | Choosing **Other** as the temple type is refused        | `typeOther` is empty - the wording is required with Other                        | Type the wording in the *Other type* box, or pick a listed type                                                               |
 | The **Other type** box never appears                    | `frontend/dist` is stale, or the browser cached the old bundle                   | Restart `npm run dev` in `frontend` and hard-reload the page                                                                  |
 | New password refused                                    | Rules are 8+ characters, upper and lower case, a number and a symbol             | The message under the field says which rule broke                                                                             |
-| Registration answers **Temple code not found**          | Code not in `registration.temples`                                               | Use one from `GET /api/temples` (e.g. `SMB-VIH-0042`)                                                                         |
+| Registration answers **Temple code not found**          | Code not in `public.temples`                                                     | Use one from `GET /api/temples` (e.g. `SMB-VIH-0042`)                                                                         |
 | `/temple-records` is empty                              | Step 2 was skipped                                                               | Apply `db\schema.sql` + `db\temple-records.sql`, then `npm run seed:temples`                                                  |
