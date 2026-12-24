@@ -868,6 +868,10 @@ export interface ApiDonation {
     payment_method: string;
     message: string | null;
     created_at: string;
+    temple_id?: string;
+    bank_reference?: string | null;
+    transaction_ref?: string | null;
+    status?: string;
 }
 
 /*
@@ -884,6 +888,9 @@ export const donationsApi = {
         purpose: string;
         payment_method: string;
         message?: string;
+        temple_id?: string;
+        bank_reference?: string;
+        transaction_ref?: string;
     }) => request<ApiDonation>('/donations', {
         method: 'POST',
         body: JSON.stringify(data),
