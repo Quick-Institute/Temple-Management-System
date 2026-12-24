@@ -251,9 +251,6 @@ export const AuthLoginPage = () => {
                                     <span>{t('auth.continueWith', {provider: SOCIAL_PROVIDERS.find((entry) => entry.key === provider)?.label})}</span>
                                 </Link>
                             ))}
-                            <p className="mt-2 text-center text-[0.78rem] leading-relaxed text-[#5b7285]">
-                                {t('auth.socialNote')}
-                            </p>
                         </div>
                     )}
                     <div

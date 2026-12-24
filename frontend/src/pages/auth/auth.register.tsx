@@ -889,6 +889,11 @@ export const RegisterPage = () => {
                                     </span>
                                 </Link>
                             ))}
+                            {/* What a provider sign-up gives the temple, and what is asked for next. */}
+                            {/* w-full: on phones the buttons sit in a flex row, so the note takes its own line. */}
+                            <p className="mt-2 w-full text-center text-[0.78rem] leading-relaxed text-[#5b7285]">
+                                {t('auth.socialNote')}
+                            </p>
                         </div>
                     )}
 
