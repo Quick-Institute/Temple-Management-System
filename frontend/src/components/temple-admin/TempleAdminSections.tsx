@@ -111,15 +111,15 @@ function TempleInformation({basePath, user, role, data}: {
     role: 'templeAdmin' | 'coAdmin'
 }) {
     const info = data?.temple;
-    const name = info?.name ?? user?.templeName ?? '—';
-    const location = info?.location || '—';
-    const registrationId = info?.registrationId || '—';
-    const status = info?.status ?? '—';
-    const chiefIncumbent = info?.chiefIncumbent || '—';
-    const contact = info?.contact || '—';
+    const name = info?.name ?? user?.templeName ?? '-';
+    const location = info?.location || '-';
+    const registrationId = info?.registrationId || '-';
+    const status = info?.status ?? '-';
+    const chiefIncumbent = info?.chiefIncumbent || '-';
+    const contact = info?.contact || '-';
     const details: [string, ReactNode][] = [['Temple Name', name], ['Location', location], ['Registration ID', registrationId], ['Status',
         <Badge
-            key="status">{status}</Badge>], ['Chief Incumbent', chiefIncumbent], ...(role === 'coAdmin' ? [['Co-Administrator', user?.name || '—'] as [string, ReactNode]] : []), ['Contact', contact]];
+            key="status">{status}</Badge>], ['Chief Incumbent', chiefIncumbent], ...(role === 'coAdmin' ? [['Co-Administrator', user?.name || '-'] as [string, ReactNode]] : []), ['Contact', contact]];
     return <Panel title="Temple Information" className="flex flex-col" icon="landmark-dome"
                   to={dashboardLink(basePath, '/temple-information')} linkLabel="View Details">
         <div

@@ -12,7 +12,14 @@ export type AuthedRequest = Request & {
  * lives here rather than on a screen, so a pending account cannot reach an operation by typing a
  * URL or by calling the API directly.
  */
-const PENDING_ALLOWED = [/^\/auth\/me$/, /^\/auth\/logout$/, /^\/profile(\/|$)/, /^\/auth\/change-password$/];
+const PENDING_ALLOWED = [
+    /^\/auth\/me$/,
+    /^\/auth\/logout$/,
+    /^\/profile(\/|$)/,
+    /^\/auth\/change-password$/,
+    /* A Temple Admin who signed in with Google finishes the details the office reviews. */
+    /^\/auth\/profile-completion$/,
+];
 
 const normalise = (path: string) => path.replace(/^\/api(?=\/)/, "").replace(/\/+$/, "") || "/";
 

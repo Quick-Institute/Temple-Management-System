@@ -1,5 +1,5 @@
 import type {FormEvent, ReactNode} from 'react'
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
 import {Link, Navigate, useParams} from 'react-router-dom'
 import {LotusMark, TempleMark} from '../../components/AuthIcons'
 import {passwordLengthError, withLimits} from '../../components/PasswordRules'
@@ -18,7 +18,15 @@ import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {authRoutes} from '../../routes/authRoutes'
-import {ApiRequestError, authApi, type RegisterPayload, type RegisterResult} from '../../services/authApi'
+import {
+    ApiRequestError,
+    authApi,
+    type RegisterPayload,
+    type RegisterResult,
+    type SocialProviderKey
+} from '../../services/authApi'
+import {SocialIcon} from '../../components/SocialIcons'
+import {providerMeta} from '../../data/socialProviders'
 
 /* ------------------------------------------------------------------ */
 /* Icons - hand-drawn to match the line icons used on the login screen */
@@ -116,28 +124,6 @@ const Icon = ({name, size = 18}: { name: IconName; size?: number }) => {
     )
 }
 
-
-/* The Google mark keeps its four brand colours, the same artwork the login screen uses. */
-const GoogleIcon = () => (
-    <svg className="h-7 w-7 flex-none" viewBox="0 0 24 24" aria-hidden="true">
-        <path fill="#4285F4"
-              d="M21.35 12.24c0-.71-.06-1.39-.18-2.04H12v3.86h5.24a4.48 4.48 0 0 1-1.94 2.94v2.5h3.14c1.84-1.7 2.91-4.2 2.91-7.26Z"/>
-        <path fill="#34A853"
-              d="M12 21.75c2.63 0 4.84-.87 6.45-2.36L15.3 16.9c-.87.59-1.98.94-3.3.94-2.54 0-4.69-1.72-5.46-4.03H3.3v2.58A9.75 9.75 0 0 0 12 21.75Z"/>
-        <path fill="#FBBC05"
-              d="M6.54 13.81A5.86 5.86 0 0 1 6.24 12c0-.63.11-1.24.3-1.81V7.61H3.3A9.75 9.75 0 0 0 2.25 12c0 1.58.38 3.08 1.05 4.39l3.24-2.58Z"/>
-        <path fill="#EA4335"
-              d="M12 6.16c1.43 0 2.71.49 3.72 1.45l2.79-2.79C16.84 3.27 14.63 2.25 12 2.25a9.75 9.75 0 0 0-8.7 5.36l3.24 2.58C7.31 7.88 9.46 6.16 12 6.16Z"/>
-    </svg>
-)
-
-const FacebookIcon = () => (
-    <svg className="h-7 w-7 flex-none" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" fill="#1877F2"/>
-        <path fill="#fff"
-              d="M13.28 19v-6.1h2.05l.31-2.37h-2.36V9.02c0-.69.19-1.16 1.18-1.16h1.26V5.74a16.91 16.91 0 0 0-1.84-.1c-1.82 0-3.07 1.11-3.07 3.15v1.74H8.75v2.37h2.06V19h2.47Z"/>
-    </svg>
-)
 
 /* ------------------------------------------------------------------ */
 /* Roles + options                                                     */
@@ -420,6 +406,26 @@ export const RegisterPage = () => {
     const {role: roleSlug} = useParams<{ role: string }>()
     /* An unknown or missing slug is sent to the admin form rather than rendering a blank tab. */
     const role = roleFromSlug(roleSlug)
+    /*
+     * Only the providers this deployment is configured for get a button - the API answers with the
+     * enabled ones, so an unset GOOGLE_CLIENT_ID or FACEBOOK_APP_ID means no button at all.
+     */
+    const [providers, setProviders] = useState<SocialProviderKey[]>([])
+    useEffect(() => {
+        let live = true
+        authApi
+            .socialProviders()
+            .then((answer) => {
+                if (live) setProviders(answer.providers.filter((entry) => entry.enabled).map((entry) => entry.key))
+            })
+            .catch(() => {
+                /* Leave the list empty. */
+            })
+        return () => {
+            live = false
+        }
+    }, [])
+
     const [form, setForm] = useState<Form>(EMPTY)
     const [agreed, setAgreed] = useState(false)
     const [touchedPassword, setTouchedPassword] = useState(false)
@@ -869,19 +875,22 @@ export const RegisterPage = () => {
                     <div
                         className="my-4 text-center text-[0.95rem] font-bold tracking-wide text-[#5b7b8f]">{t('common.or')}</div>
 
-                    {/* Phones: two icon-only cards side by side, exactly like the login screen.
-                        From sm up: the register screen's own full-width buttons. */}
-                    <div className="mt-4 flex gap-3 sm:block sm:space-y-3.5">
-                        <Link to={authRoutes.google}
-                              className="flex min-h-13 flex-1 items-center justify-center gap-0 rounded-[10px] border border-[#9dc2d6] bg-white text-base font-bold text-ink shadow-sm transition hover:-translate-y-px hover:border-sage-600 hover:bg-cream sm:min-h-14.5 sm:w-full sm:gap-3 sm:rounded-[10px] sm:text-[1.02rem]">
-                            <GoogleIcon/><span className="sr-only sm:not-sr-only">{t('auth.continueGoogle')}</span>
-                        </Link>
-
-                        <Link to={authRoutes.facebook}
-                              className="flex min-h-13 flex-1 items-center justify-center gap-0 rounded-[10px] border border-line bg-white text-base font-bold text-[#33566c] shadow-sm transition hover:-translate-y-px hover:border-[#1877F2] hover:bg-[#f8fbff] hover:text-[#1877F2] sm:min-h-14.5 sm:w-full sm:gap-3 sm:border-[#c9cfd6] sm:text-[1.02rem] sm:text-ink sm:shadow-none">
-                            <FacebookIcon/><span className="sr-only sm:not-sr-only">{t('auth.continueFacebook')}</span>
-                        </Link>
-                    </div>
+                    {/* Phones: icon-only cards side by side, exactly like the login screen.
+                        From sm up: the register screen's own full-width buttons. One per provider the
+                        deployment is configured for - none when there are no credentials. */}
+                    {providers.length > 0 && (
+                        <div className="mt-4 flex gap-3 sm:block sm:space-y-3.5">
+                            {providers.map((provider) => (
+                                <Link key={provider} to={authRoutes[provider]}
+                                      className="flex min-h-13 flex-1 items-center justify-center gap-0 rounded-[10px] border border-[#9dc2d6] bg-white text-base font-bold text-ink shadow-sm transition hover:-translate-y-px hover:border-sage-600 hover:bg-cream sm:min-h-14.5 sm:w-full sm:gap-3 sm:rounded-[10px] sm:text-[1.02rem]">
+                                    <SocialIcon provider={provider} className="h-7 w-7 flex-none"/>
+                                    <span className="sr-only sm:not-sr-only">
+                                        {t('auth.continueWith', {provider: providerMeta(provider).label})}
+                                    </span>
+                                </Link>
+                            ))}
+                        </div>
+                    )}
 
                     <div className="mt-5 text-center text-[0.96rem] text-ink">
                         {t('auth.haveAccount')}{' '}

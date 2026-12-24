@@ -4,7 +4,7 @@ import {useProfileCompletion} from '../data/profileCompletion'
 import {authRoutes} from '../routes/authRoutes'
 
 /*
- * Reminder for accounts created with Google / Facebook that still miss the details the provider
+ * Reminder for accounts created with Google or Facebook that still miss the details the provider
  * could not give us. It sits at the top of the shell so "you can edit this later" is not a promise
  * the app forgets about, and it disappears the moment the portal is saved.
  */

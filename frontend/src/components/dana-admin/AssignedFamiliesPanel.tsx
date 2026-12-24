@@ -278,7 +278,7 @@ export const AssignedFamiliesPanel = ({
                                         <td className="px-4 py-3">
                                             {isTerminal ? (
                                                 <div className="text-center text-sm font-semibold text-muted">
-                                                    {person.status} — No actions available
+                                                    {person.status} - No actions available
                                                 </div>
                                             ) : isEditing ? (
                                                 <form className="flex flex-wrap items-center justify-end gap-1.5"

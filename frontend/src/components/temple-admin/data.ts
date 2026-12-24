@@ -8,22 +8,22 @@ export const summaryCards = (data?: TempleDashboardData) => {
     const missing = (reason: string) => data ? reason : 'Loading…';
     return [
         {
-            title: 'Registered Families', value: families ? String(families.total) : '—',
+            title: 'Registered Families', value: families ? String(families.total) : '-',
             change: families ? `${families.month} this month` : missing('No access'),
             icon: 'users', tone: 'blue', to: '/family-members'
         },
         {
-            title: 'Total Dana Bookings', value: dana ? String(dana.total) : '—',
+            title: 'Total Dana Bookings', value: dana ? String(dana.total) : '-',
             change: dana ? `${dana.month} this month` : missing('No access'),
             icon: 'calendar-days', tone: 'green', to: '/dana-management'
         },
         {
-            title: 'Total Donations', value: donations ? rupees(donations.total) : '—',
+            title: 'Total Donations', value: donations ? rupees(donations.total) : '-',
             change: donations ? `${rupees(donations.month)} this month` : missing('Not available yet'),
             icon: 'heart', tone: 'gold', to: '/donations'
         },
         {
-            title: 'Upcoming Events', value: events ? String(events.total) : '—',
+            title: 'Upcoming Events', value: events ? String(events.total) : '-',
             change: events ? `${events.week} this week` : missing('No access'),
             icon: 'calendar-check', tone: 'purple', to: '/event-management'
         },

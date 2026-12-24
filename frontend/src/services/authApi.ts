@@ -71,6 +71,86 @@ export type LoginResult = {
     expiresAt?: string
 }
 
+/*
+ * Provider sign-in - Google and Facebook.
+ *
+ * The browser only ever handles two things: the authorization URL (from `start`) and, on the way back,
+ * a single-use code (`exchange`). The provider's tokens, the client secret and the app secret never
+ * reach this side of the connection. Every call takes the provider as its first argument, so the
+ * screens have one code path rather than one per provider.
+ */
+export type SocialProviderKey = 'google' | 'facebook'
+
+export type SocialStatus = {
+    success: true
+    /** False when the deployment has no credentials for this provider: the button is not drawn. */
+    enabled: boolean
+    provider: SocialProviderKey
+    label: string
+    redirectUri: string | null
+}
+
+/** What GET /api/auth/social/providers answers: which buttons may be drawn, in display order. */
+export type SocialProviders = {
+    success: true
+    providers: { key: SocialProviderKey; label: string; enabled: boolean }[]
+}
+
+export type SocialStart = {
+    success: true
+    provider: SocialProviderKey
+    mode: 'login' | 'link'
+    /** Send the browser here. It carries state and, for Google, the nonce and the PKCE challenge. */
+    authorizationUrl: string
+}
+
+export type SocialLinkStatus = {
+    success: true
+    provider: SocialProviderKey
+    label: string
+    linked: boolean
+    providerEmail: string | null
+    linkedAt: string | null
+    lastLoginAt: string | null
+    enabled: boolean
+}
+
+/** What the completion portal reads. The provider's name and email are read-only on the screen. */
+export type ProfileCompletionState = {
+    success: true
+    completed: boolean
+    provider: SocialProviderKey | null
+    providerLabel: string | null
+    providerEmail: string
+    providerName: { first: string; last: string }
+    missing: string[]
+    profile: {
+        role: string
+        phone: string | null
+        templeCode: string | null
+        templeName: string | null
+        designation: string | null
+        designationOther: string | null
+        committee: string | null
+        committeeOther: string | null
+        address: string | null
+        village: string | null
+        district: string | null
+        postalCode: string | null
+        nic: string | null
+        status: string
+    }
+}
+
+export type ProfileCompletionSave = {
+    success: true
+    message: string
+    completed: boolean
+    missing: string[]
+    pendingApproval: boolean
+    user: ApiUser
+}
+
 export type VerifyResult = {
     success: true
     /** `EMAIL_VERIFIED` the first time, `ALREADY_VERIFIED` on a repeat visit. */
@@ -163,7 +243,7 @@ export class ApiRequestError extends Error {
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 type RequestOptions = {
-    method?: 'GET' | 'POST'
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
     body?: unknown
     /** Bearer token for endpoints that need a signed-in user. */
     token?: string | null
@@ -214,6 +294,74 @@ export const authApi = {
      */
     login: (email: string, password: string, rememberMe = false) =>
         request<LoginResult>('/auth/login', {body: {email, password, rememberMe}}),
+
+    /* --------------------- Google and Facebook sign-in -------------------- */
+
+    /**
+     * GET /api/auth/social/providers - one answer for every button on the screen.
+     *
+     * A provider appears here as enabled only when the deployment has its credentials, so the screens
+     * never draw a button that would fail.
+     */
+    socialProviders: () => request<SocialProviders>('/auth/social/providers', {method: 'GET'}),
+
+    /** GET /api/auth/{provider}/status - the same question for one provider. */
+    socialStatus: (provider: SocialProviderKey) =>
+        request<SocialStatus>(`/auth/${provider}/status`, {method: 'GET'}),
+
+    /**
+     * GET /api/auth/{provider}/start - the URL to send the browser to.
+     *
+     * `mode: 'link'` attaches the provider to the account in `token`; signing in needs no token at all.
+     */
+    socialStart: (
+        provider: SocialProviderKey,
+        options: { mode?: 'login' | 'link'; remember?: boolean; returnTo?: string; token?: string | null } = {},
+    ) => {
+        const params = new URLSearchParams()
+        if (options.mode === 'link') params.set('mode', 'link')
+        if (options.remember) params.set('remember', '1')
+        if (options.returnTo) params.set('returnTo', options.returnTo)
+        const query = params.toString()
+        return request<SocialStart>(`/auth/${provider}/start${query ? `?${query}` : ''}`, {
+            method: 'GET',
+            token: options.token ?? null,
+        })
+    },
+
+    /**
+     * POST /api/auth/{provider}/exchange - the callback's one-time code becomes the normal session.
+     *
+     * The answer is shaped exactly like a password sign-in, because it is one: same JWT, same
+     * pending-approval flag, same expiry.
+     */
+    socialExchange: (provider: SocialProviderKey, code: string) =>
+        request<LoginResult>(`/auth/${provider}/exchange`, {body: {code}}),
+
+    /** GET /api/auth/{provider}/link - what this account has attached. */
+    socialLinkStatus: (provider: SocialProviderKey, token: string) =>
+        request<SocialLinkStatus>(`/auth/${provider}/link`, {method: 'GET', token}),
+
+    /** DELETE /api/auth/{provider}/link - detach it (refused when it is the only way in). */
+    socialUnlink: (provider: SocialProviderKey, token: string) =>
+        request<{ success: true; message: string; linked: false }>(`/auth/${provider}/link`, {
+            method: 'DELETE',
+            token,
+        }),
+
+    /* ------------------------ profile completion ------------------------ */
+
+    /** GET /api/auth/profile-completion - the stored details, not a browser draft. */
+    profileCompletion: (token: string) =>
+        request<ProfileCompletionState>('/auth/profile-completion', {method: 'GET', token}),
+
+    /** PUT /api/auth/profile-completion - validated as a registration, saved against the account. */
+    saveProfileCompletion: (token: string, payload: Record<string, unknown>) =>
+        request<ProfileCompletionSave>('/auth/profile-completion', {
+            method: 'PUT',
+            body: payload,
+            token,
+        }),
 
     /** POST /api/auth/register - creates the account and sends the confirmation email. */
     register: (payload: RegisterPayload) =>

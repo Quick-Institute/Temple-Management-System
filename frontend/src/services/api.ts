@@ -119,7 +119,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     const token = authToken();
     const headers = {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
         ...(options.headers || {}),
     };
 
@@ -588,7 +588,6 @@ export async function resolveScopedTempleForUser(
 }
 
 
-
 // ==========================================
 // DANA FAMILY BOOKING API
 // ==========================================
@@ -627,7 +626,7 @@ export interface ApiDanaBooking {
 
 export const danaApi = {
     getAvailability: (bookingDate: string, danaType: ApiDanaType) => {
-        const params = new URLSearchParams({ bookingDate, danaType });
+        const params = new URLSearchParams({bookingDate, danaType});
 
         return request<{
             success: boolean;
@@ -675,6 +674,7 @@ export const danaApi = {
 
 /* -------------------------------------------------------------------------- */
 /* DANA ADMIN MANAGEMENT API                                                  */
+
 /* -------------------------------------------------------------------------- */
 
 export interface ApiDanaAdminSlot {
@@ -773,7 +773,7 @@ export const danaAdminApi = {
 
 
     deleteSlot: (slotId: string, templeId: string) => {
-        const searchParams = new URLSearchParams({ templeId });
+        const searchParams = new URLSearchParams({templeId});
 
         return request<{
             success: boolean;
@@ -851,3 +851,41 @@ export const danaAdminApi = {
 
 };
 
+// ==========================================
+// DONATIONS API
+// ==========================================
+
+/**
+ * One row as GET/POST /api/donations returns it: the snake_case columns of the `donations` table.
+ * `amount` comes back as a string because PostgreSQL NUMERIC is stringified, so callers use Number().
+ */
+export interface ApiDonation {
+    id: number;
+    donor_name: string;
+    donor_phone: string | null;
+    amount: number | string;
+    purpose: string;
+    payment_method: string;
+    message: string | null;
+    created_at: string;
+}
+
+/*
+ * Neither call needs a session: the public donation form posts here and the admin list reads it.
+ * `request` still attaches the token when one is present, which is harmless.
+ */
+export const donationsApi = {
+    list: () => request<ApiDonation[]>('/donations'),
+
+    create: (data: {
+        donor_name: string;
+        donor_phone?: string;
+        amount: number;
+        purpose: string;
+        payment_method: string;
+        message?: string;
+    }) => request<ApiDonation>('/donations', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    }),
+};

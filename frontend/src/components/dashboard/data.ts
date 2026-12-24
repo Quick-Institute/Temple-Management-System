@@ -4,7 +4,7 @@ import type {FamilyDashboardData, FeedItem} from '../../services/dashboardApi';
 export const summaryCards = (data?: FamilyDashboardData) => [
     {
         title: 'My Temple',
-        value: data ? data.temple?.name ?? 'Not assigned' : '—',
+        value: data ? data.temple?.name ?? 'Not assigned' : '-',
         detail: data?.temple?.location || 'No location yet',
         icon: 'landmark',
         tone: 'mint',
@@ -13,7 +13,7 @@ export const summaryCards = (data?: FamilyDashboardData) => [
     },
     {
         title: 'Upcoming Dana',
-        value: data ? `${data.upcomingDanaCount} ${data.upcomingDanaCount === 1 ? 'Booking' : 'Bookings'}` : '—',
+        value: data ? `${data.upcomingDanaCount} ${data.upcomingDanaCount === 1 ? 'Booking' : 'Bookings'}` : '-',
         detail: 'In next 7 days',
         icon: 'calendar-days',
         tone: 'mint',
@@ -21,7 +21,7 @@ export const summaryCards = (data?: FamilyDashboardData) => [
     },
     {
         title: 'Family Members',
-        value: data ? `${data.memberCount} Registered` : '—',
+        value: data ? `${data.memberCount} Registered` : '-',
         detail: 'Family accounts',
         icon: 'users',
         tone: 'green',
@@ -29,7 +29,7 @@ export const summaryCards = (data?: FamilyDashboardData) => [
     },
     {
         title: 'Upcoming Events',
-        value: data ? `${data.eventsThisMonth} This month` : '—',
+        value: data ? `${data.eventsThisMonth} This month` : '-',
         detail: 'At your temple',
         icon: 'calendar-days',
         tone: 'purple',
