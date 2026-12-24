@@ -1,16 +1,15 @@
-import {useEffect, useMemo, useState} from 'react'
+import {type ReactNode, useEffect, useMemo, useState} from 'react'
 import {Link} from 'react-router-dom'
 import {
-    ArrowLeft,
     ArrowRight,
     BadgeCheck,
     Building2,
     CalendarClock,
-    Check,
     ChevronLeft,
     ChevronRight,
     CircleAlert,
     Eye,
+    Hourglass,
     IdCard,
     Landmark,
     MapPin,
@@ -19,13 +18,13 @@ import {
     RefreshCw,
     Search,
     ShieldCheck,
-    Sparkles,
     Trash2,
     Undo2,
     Users2,
     X,
 } from 'lucide-react'
 import {AppShell} from '../../layouts/AppShell'
+import {FormAlert, FormCard, PageHero, type RailStep, StepRail,} from '../../components/temple/FormPageKit'
 import {useTranslation} from 'react-i18next'
 import {refreshMyTemples} from '../../hooks/useActiveTemple'
 import {usePermissions} from '../../hooks/usePermissions'
@@ -46,6 +45,7 @@ import {TempleAddHelp} from '../../components/temple/TempleAddHelp'
 import TempleFooterWave from '../../components/TempleFooterWave'
 import {ApiRequestError} from '../../services/authApi'
 import {templeApi, type TempleCounts, type TempleListResult, type TempleSummary} from '../../services/templeApi'
+import {dropSharedReads} from '../../services/fetchShared'
 
 type Filter = 'all' | TempleStatus
 
@@ -147,25 +147,25 @@ const StatusBadge = ({status}: { status: TempleStatus }) => {
     )
 }
 
-/** A small, quiet figure shown in the header band. */
-const Stat = ({icon: Icon, label, value, tone}: {
-    icon: typeof Landmark
+/**
+ * One figure in the row under the banner: a tinted glyph, the label, then the count. Same tile the
+ * registrations register uses, so the two admin screens read as one family.
+ */
+const Figure = ({icon, label, value, tone, hint}: {
+    icon: ReactNode
     label: string
     value: number
     tone: string
+    hint?: string
 }) => (
-    /* min-w-0 lets the grid item shrink; without it a long Sinhala label forces the column
-       wider than the fixed-width row and the last card hangs off the banner. The label also
-       wraps rather than overflowing if a translation is longer than the space allows. */
-    <div
-        className="temple-list-stat">
-        <span className={`grid h-8 w-8 flex-none place-items-center rounded-xl ${tone}`}>
-            <Icon size={16} strokeWidth={1.9}/>
+    <div className="card flex items-center gap-3 border border-[#E2E8F0] px-3.5 py-3">
+        <span className={`grid h-10 w-10 flex-none place-items-center rounded-xl ${tone}`}>
+            {icon}
         </span>
         <div className="min-w-0">
-            <div className="font-temple text-[1.6rem] leading-none font-semibold text-sage-900">{value}</div>
-            <div
-                className="mt-0.5 text-[0.82rem] leading-tight font-medium wrap-break-word text-sky-900/70">{label}</div>
+            <div className="truncate text-[10.5px] font-bold tracking-wider text-[#64748B] uppercase">{label}</div>
+            <div className="text-[1.35rem] leading-tight font-bold tabular-nums text-[#0F172A]">{value}</div>
+            {hint && <div className="text-[10.5px] text-[#94A3B8]">{hint}</div>}
         </div>
     </div>
 )
@@ -231,7 +231,7 @@ const TempleRegisterRow = ({
                 read as a line of the register, not as a card with a lid. */}
             <span className={`absolute inset-y-0 left-0 w-1 bg-linear-to-b ${tone.ribbon}`} aria-hidden="true"/>
 
-            <div className="flex flex-col gap-3.5 py-4 pl-5 pr-4 sm:pl-6 lg:flex-row lg:items-center lg:gap-5">
+            <div className="flex flex-col gap-3 py-3.5 pr-4 pl-5 sm:pl-6 xl:flex-row xl:items-center xl:gap-5">
 
                 {/* ---------------------------------------------------------- name and place */}
                 <div className="flex min-w-0 flex-1 items-start gap-3.5">
@@ -261,9 +261,9 @@ const TempleRegisterRow = ({
                 </div>
 
                 {/* ------------------------------------------------------------------ the facts */}
-                <dl className="grid shrink-0 grid-cols-3 gap-2 border-t border-line-soft pt-3 lg:w-108 lg:border-0 lg:pt-0">
-                    <div className="min-w-0">
-                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase">
+                <dl className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-line-soft pt-3 sm:grid-cols-3 xl:w-[24rem] xl:grid-cols-[1.35fr_0.65fr_1fr] xl:border-0 xl:pt-0">
+                    <div className="col-span-2 min-w-0 sm:col-span-1">
+                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase xl:whitespace-nowrap">
                             <IdCard size={12}/> {t('list.registrationId')}
                         </dt>
                         <dd className="mt-1">
@@ -281,13 +281,13 @@ const TempleRegisterRow = ({
                         </dd>
                     </div>
                     <div className="min-w-0">
-                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase">
+                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase xl:whitespace-nowrap">
                             <Users2 size={12}/> {t('list.seats')}
                         </dt>
                         <dd className="mt-1 text-[1rem] font-semibold text-ink">{seats}</dd>
                     </div>
                     <div className="min-w-0">
-                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase">
+                        <dt className="flex items-center gap-1.5 text-[0.72rem] font-bold tracking-[0.08em] text-muted uppercase xl:whitespace-nowrap">
                             <CalendarClock size={12}/> {t('list.submitted')}
                         </dt>
                         <dd className="mt-1 text-[1rem] font-semibold text-ink">
@@ -298,7 +298,7 @@ const TempleRegisterRow = ({
 
                 {/* ---------------------------------------------------------------- the actions */}
                 <div
-                    className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3 lg:w-84 lg:justify-end lg:border-0 lg:pt-0">
+                    className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3 xl:w-auto xl:flex-none xl:justify-end xl:border-0 xl:pt-0">
                     <Link to={details}
                           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-sage-800 px-3 text-[0.93rem] font-semibold text-white transition hover:bg-sage-700">
                         <Eye size={15}/> {t('list.view')}
@@ -492,8 +492,18 @@ export const TempleListPage = () => {
         }
     }, [filter, page, perPage, requestKey, scope, search, t])
 
-    /** Reading again is a new attempt, which is what the effect above listens for. */
-    const reload = () => setAttempt((current) => current + 1)
+    /**
+     * Reading again is a new attempt, which is what the effect above listens for.
+     *
+     * The shared read cache has to be dropped first. It remembers identical GETs for a few seconds to
+     * stop the shell and the page asking the API the same question twice, and a person pressing
+     * Refresh inside that window would have been handed the answer they already had - a button that
+     * visibly did nothing.
+     */
+    const reload = () => {
+        dropSharedReads()
+        setAttempt((current) => current + 1)
+    }
 
     /* One write at a time: the row's buttons wait, then the list is read again from the server. */
     const write = async (id: string, action: (id: string) => Promise<unknown>, flashKey: string) => {
@@ -535,337 +545,315 @@ export const TempleListPage = () => {
     }, [currentPage, pageCount])
 
     const awaiting = counts['Pending approval'] + counts['Changes requested']
+    /*
+     * The register's journey strip. Each tile jumps to the part of the page it names: the counters at
+     * the top, the register itself, and the note explaining how a temple gets approved.
+     */
+    const railSteps: RailStep[] = [
+        {
+            id: 'temple-counters', label: t('list.railRegistered'), icon: 'app_registration', tone: 'sky',
+            done: counts.all > 0,
+        },
+        {
+            id: 'temple-counters', label: t('list.railReview'), icon: 'fact_check', tone: 'amber',
+            done: counts.all > 0 && awaiting === 0,
+        },
+        {
+            id: 'temple-register', label: t('list.railRegister'), icon: 'account_balance', tone: 'indigo',
+            done: rows.length > 0,
+        },
+        {
+            id: 'temple-guide', label: t('list.railGuide'), icon: 'verified_user', tone: 'emerald',
+            done: true,
+        },
+    ]
 
     return (
         <AppShell footer={<TempleFooterWave/>}>
-            <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-4">
+            <div className="temple-portal temple-info-scope flex w-full flex-col gap-6">
 
-                {/* ---------------------------------------------------------------- header */}
-                <header
-                    className="temple-list-band">
-
-                    {/* The artwork is clipped by its own layer, not by the header: clipping the
-                        header rounded the photo but also cut off the help tooltip that hangs
-                        below the "?" button. */}
-                    <div aria-hidden="true"
-                         className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl select-none">
-                        {/* Stupa panorama, faded into the sky so the counters stay readable on top of it. */}
-                        <div
-                            className="pointer-events-none absolute inset-y-0 right-0 hidden w-[38%] overflow-hidden select-none lg:block">
-                            <img src="/kataragama_stupa.jpg" alt=""
-                                 className="h-full w-full object-cover object-right"
-                                 style={{
-                                     maskImage: 'linear-gradient(to left, black 35%, rgba(0,0,0,0.55) 62%, transparent 92%)',
-                                     WebkitMaskImage: 'linear-gradient(to left, black 35%, rgba(0,0,0,0.55) 62%, transparent 92%)',
-                                 }}/>
-                        </div>
-
-                        {/* Bodhi leaf watermark, same mark as the Family Registry banner. */}
-                        <div
-                            className="pointer-events-none absolute left-[42%] top-1/2 hidden -translate-y-1/2 text-sky-500 opacity-20 select-none xl:block">
-                            <svg className="h-44 w-44" viewBox="0 0 100 100" fill="currentColor">
-                                <path
-                                    d="M50 8 C62 26 84 45 80 70 C76 88 56 94 50 84 C44 94 24 88 20 70 C16 45 38 26 50 8 Z"
-                                    opacity="0.6"/>
-                                <path
-                                    d="M50 15 L50 80 M50 35 C60 40 70 50 72 60 M50 45 C40 50 30 60 28 60 M50 55 C60 60 68 70 66 75 M50 65 C40 70 32 75 34 78"
-                                    stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4"/>
-                            </svg>
-                        </div>
-                    </div>
-
-                    <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="min-w-0">
-                            <span
-                                className="temple-list-eyebrow">
-                                <Landmark size={13}/> {t('nav.templeInformation')}
-                            </span>
-                            <h1 className="mt-3 font-temple text-[2rem] leading-tight font-semibold text-sage-900 sm:text-[2.3rem]">
-                                {t('temple.allTemplesHead')}
-                            </h1>
-                            <p className="mt-1.5 max-w-[58ch] text-[1.05rem] leading-relaxed text-sky-900/80">
-                                {role === 'superAdmin' ? t('temple.listIntroPlatform') : t('temple.listIntro')}
-                            </p>
-
-                            <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                                {canManage ? (
-                                    <Link to={adminRoutes.templeAdd}
-                                          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sage-800 px-4 text-[1rem] font-bold text-white shadow-sm transition hover:-translate-y-px hover:bg-sage-700">
-                                        <PlusCircle size={17}/> {t('temple.addNew')}
-                                    </Link>
-                                ) : (
-                                    <span
-                                        className="temple-list-readonly">
-                                        <Eye
-                                            size={15}/> {t('list.readOnlyAccess', {level: levelLabel('manageTempleInformation')})}
-                                    </span>
-                                )}
-                                <TempleAddHelp/>
-                                <Link to={adminRoutes.dashboard}
-                                      className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-[1.02rem] font-semibold text-sky-900/80 transition hover:text-sage-900">
-                                    <ArrowLeft size={15}/> {t('nav.dashboard')}
-                                </Link>
-                            </div>
-                        </div>
-
-                        <div className="grid w-full flex-none grid-cols-1 gap-2.5 sm:grid-cols-3 lg:w-md">
-                            <Stat icon={Landmark} label={t('temple.temples')} value={counts.all}
-                                  tone="bg-accent-gold-50 text-status-amber"/>
-                            <Stat icon={BadgeCheck} label={t('list.filterActive')} value={counts.Active}
-                                  tone="bg-accent-green-50 text-accent-green"/>
-                            <Stat icon={Sparkles} label={t('list.awaitingShort')} value={awaiting}
-                                  tone="bg-accent-blue-50 text-accent-blue"/>
-                        </div>
-                    </div>
-                </header>
+                <PageHero
+                    backTo={adminRoutes.dashboard}
+                    backLabel={t('nav.dashboard')}
+                    badges={[
+                        {label: t('nav.templeInformation')},
+                        ...(awaiting
+                            ? [{label: t('list.waitingBadge', {count: awaiting}), tone: 'amber' as const}]
+                            : []),
+                    ]}
+                    lead={t('nav.templeInformation')}
+                    title={t('temple.allTemplesHead')}
+                    meta={t('list.heroMeta', {count: counts.all})}
+                    tagline={role === 'superAdmin' ? t('temple.listIntroPlatform') : t('temple.listIntro')}
+                    verse={{line1: t('common.heroBlessingLine1'), line2: t('common.heroBlessingLine2')}}
+                />
 
                 {/* Family transfer requests waiting on this temple's decision */}
                 <TempleTransfersCard/>
 
                 {flash && (
-                    <div role="status"
-                         className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-2.5 text-[1rem] text-emerald-700">
-                        <Check size={17} className="mt-0.5 flex-none"/>
-                        <span className="flex-1">{t(flash)}</span>
-                        <button onClick={() => setFlash(null)} aria-label={t('list.dismiss')}
-                                className="rounded p-0.5 text-emerald-700/70 hover:bg-emerald-100 hover:text-emerald-800">
-                            <X size={14}/>
-                        </button>
-                    </div>
+                    <FormAlert tone="success" icon="check_circle" onClose={() => setFlash(null)}
+                               closeLabel={t('list.dismiss')}>
+                        {t(flash)}
+                    </FormAlert>
                 )}
 
                 {/* The read failed - say so plainly and offer the same page again. */}
                 {error && (
-                    <div role="alert"
-                         className="flex flex-wrap items-center gap-2.5 rounded-xl border border-status-rose/30 bg-rose-50 px-4 py-3 text-[1rem] text-rose-800">
-                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
-                        <span className="flex-1">{error}</span>
+                    <FormAlert tone="error" icon="error" title={error}>
                         <button type="button" onClick={reload}
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-rose px-3 text-[0.93rem] font-semibold text-white transition hover:brightness-95">
+                                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#991B1B] px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:brightness-110">
                             <RefreshCw size={14}/> {t('list.retry')}
                         </button>
-                    </div>
+                    </FormAlert>
                 )}
 
                 {/* A write the server refused (403, 409, or the temple moved on) - the list stays. */}
                 {actionError && (
-                    <div role="alert"
-                         className="flex items-start gap-2.5 rounded-xl border border-status-rose/30 bg-rose-50 px-4 py-2.5 text-[1rem] text-rose-800">
-                        <CircleAlert size={17} className="mt-0.5 flex-none"/>
-                        <span className="flex-1">{actionError}</span>
-                        <button onClick={() => setActionError('')} aria-label={t('list.dismiss')}
-                                className="rounded p-0.5 text-rose-800/70 hover:bg-rose-100">
-                            <X size={14}/>
-                        </button>
-                    </div>
+                    <FormAlert tone="error" icon="error" title={actionError}
+                               onClose={() => setActionError('')} closeLabel={t('list.dismiss')}/>
                 )}
 
-                {/* ------------------------------------------------------- toolbar */}
-                <div
-                    className="rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-[0_2px_10px_-8px_rgba(8,47,73,.4)]">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="order-2 flex flex-1 flex-wrap gap-1.5 lg:order-1" role="tablist"
-                             aria-label={t('common.status')}>
-                            {FILTERS.map((item) => {
-                                const count = counts[item.key as keyof typeof counts]
-                                const active = filter === item.key
-                                return (
-                                    <button key={item.key} type="button" role="tab" aria-selected={active}
-                                            onClick={() => {
-                                                setFilter(item.key)
-                                                setPage(1)
-                                            }}
-                                            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-[0.95rem] font-semibold transition ${
-                                                active
-                                                    ? 'border-sage-800 bg-sage-800 text-white shadow-sm'
-                                                    : 'border-transparent bg-cream/70 text-ink-soft hover:border-line hover:bg-cream hover:text-ink'
-                                            }`}>
-                                        {t(item.labelKey)}
-                                        <span className={`rounded-md px-1.5 py-0.5 text-[0.72rem] ${
-                                            active ? 'bg-white/20 text-white' : 'bg-white text-muted ring-1 ring-line'
-                                        }`}>{count}</span>
-                                    </button>
-                                )
-                            })}
-                        </div>
+                <StepRail
+                    steps={railSteps}
+                    completionLabel={t('list.railProgress')}
+                    sectionsLabel={t('list.railSummary', {approved: counts.Active, waiting: awaiting})}
+                />
 
-                        <div
-                            className="order-1 flex min-w-0 shrink-0 items-center gap-2 rounded-xl border border-line bg-cream px-3 py-2 transition lg:order-2 lg:w-78">
-                            <Search size={16} className="flex-none text-muted"/>
-                            <input
-                                className="w-full min-w-0 border-0 bg-transparent text-[1rem] text-ink outline-none"
-                                placeholder={t('temple.searchTemples')}
-                                value={query}
-                                onChange={(event) => {
-                                    setQuery(event.target.value)
-                                    setPage(1)
-                                }} aria-label={t('list.searchAria')}/>
-                            {query && (
-                                <button onClick={() => {
-                                    setQuery('')
-                                    setPage(1)
-                                }} aria-label={t('list.clearSearch')}
-                                        className="flex-none rounded-full p-1 text-muted hover:bg-white hover:text-ink">
-                                    <X size={13}/>
+                {/* ------------------------------------------------ 1. the register, at a glance */}
+                <section id="temple-counters" className="scroll-mt-24">
+                    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+                        <Figure icon={<Landmark size={18}/>} label={t('list.filterAll')} value={counts.all}
+                                tone="bg-accent-gold-50 text-status-amber"/>
+                        <Figure icon={<BadgeCheck size={18}/>} label={t('list.filterActive')}
+                                value={counts.Active}
+                                tone="bg-accent-green-50 text-accent-green"/>
+                        <Figure icon={<Hourglass size={18}/>} label={t('list.filterPending')}
+                                value={counts['Pending approval']}
+                                tone="bg-accent-blue-50 text-accent-blue"/>
+                        <Figure icon={<CircleAlert size={18}/>} label={t('list.filterChanges')}
+                                value={counts['Changes requested']}
+                                tone="bg-accent-purple-50 text-accent-purple"/>
+                    </div>
+                </section>
+
+                {/* --------------------------------------------------------- 2. the register */}
+                <div id="temple-register" className="scroll-mt-24">
+                    <FormCard
+                        icon="account_balance"
+                        badge={t('list.queueBadge')}
+                        heading={t('list.queueHeading')}
+                        description={t('list.queueDescription')}
+                        side={
+                            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                                <span
+                                    className="rounded-full border border-sky-300 bg-white px-2.5 py-1 text-[10.5px] font-bold tracking-wider whitespace-nowrap text-sky-800 uppercase">
+                                    {t('list.queueCount', {total})}
+                                </span>
+                                {!canManage && (
+                                    <span className="temple-list-readonly">
+                                        <Eye
+                                            size={15}/> {t('list.readOnlyAccess', {level: levelLabel('manageTempleInformation')})}
+                                    </span>
+                                )}
+                                <button type="button" onClick={reload} disabled={loading}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-[12px] font-bold text-[#334155] transition hover:bg-[#F8FAFC] disabled:opacity-60">
+                                    <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/>
+                                    {t('list.refresh')}
                                 </button>
-                            )}
+                                {canManage && (
+                                    <Link to={adminRoutes.templeAdd}
+                                          className="inline-flex items-center gap-1.5 rounded-xl bg-sage-600 px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-sage-700">
+                                        <PlusCircle size={14}/> {t('temple.addNew')}
+                                    </Link>
+                                )}
+                                <TempleAddHelp/>
+                            </div>
+                        }>
+
+                        {/* ---------- state tabs + search */}
+                        <div
+                            className="flex flex-col gap-3 pb-1 sm:flex-row sm:items-center sm:justify-between">
+                            {/* One swipeable line on a phone - eight chips wrapped to five rows and
+                                pushed the register itself off the screen - and wrapped from sm up. */}
+                            <div
+                                className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-0"
+                                role="tablist" aria-label={t('common.status')}>
+                                {FILTERS.map((item) => {
+                                    const count = counts[item.key as keyof typeof counts]
+                                    const active = filter === item.key
+                                    return (
+                                        <button key={item.key} type="button" role="tab"
+                                                aria-selected={active}
+                                                onClick={() => {
+                                                    setFilter(item.key)
+                                                    setPage(1)
+                                                }}
+                                                className={`inline-flex min-h-9 flex-none items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-bold whitespace-nowrap transition ${
+                                                    active
+                                                        ? 'bg-sage-600 text-white shadow-sm shadow-sky-600/25'
+                                                        : 'text-[#334155] hover:bg-sky-50 hover:text-sky-800'
+                                                }`}>
+                                            {t(item.labelKey)}
+                                            <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${
+                                                active ? 'bg-white/25 text-white' : 'bg-[#F1F5F9] text-[#64748B]'
+                                            }`}>{count}</span>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+
+                            <div className="relative shrink-0 sm:w-64">
+                                <Search size={15}
+                                        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[#64748B]"/>
+                                <input
+                                    type="search"
+                                    value={query}
+                                    onChange={(event) => {
+                                        setQuery(event.target.value)
+                                        setPage(1)
+                                    }}
+                                    placeholder={t('temple.searchTemples')}
+                                    aria-label={t('list.searchAria')}
+                                    className="min-h-9 w-full rounded-lg border-[1.5px] border-[#E2E8F0] bg-white pr-8 pl-8 text-[13px] text-[#0F172A] outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"/>
+                                {query && (
+                                    <button type="button" onClick={() => {
+                                        setQuery('')
+                                        setPage(1)
+                                    }} aria-label={t('list.clearSearch')}
+                                            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full p-1 text-[#64748B] transition hover:bg-[#F1F5F9] hover:text-sky-800">
+                                        <X size={13}/>
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    </div>
 
-                    {awaiting > 0 && (
-                        <p className="mt-3 flex items-start gap-2 rounded-lg bg-accent-blue-50 px-3 py-2 text-[0.93rem] text-status-blue">
-                            <CircleAlert size={15} className="mt-0.5 flex-none"/>
-                            <span>
-                                {t('list.awaitingBanner', {count: awaiting})}
-                            </span>
-                        </p>
-                    )}
-                </div>
+                        {awaiting > 0 && (
+                            <p className="flex items-start gap-2 rounded-lg border border-[#7DD3FC] bg-[#E0F2FE] px-3 py-2 text-[12.5px] font-semibold text-[#075985]">
+                                <CircleAlert size={15} className="mt-0.5 flex-none"/>
+                                <span>{t('list.awaitingBanner', {count: awaiting})}</span>
+                            </p>
+                        )}
 
-                {/* Column labels: the three facts every row carries, named once at the top. */}
-                {rows.length > 0 && (
-                    <div aria-hidden="true"
-                         className="hidden items-center gap-5 px-6 pb-0.5 text-[0.72rem] font-bold tracking-widest text-muted uppercase lg:flex">
-                        <span className="min-w-0 flex-1">{t('list.colTemple')}</span>
-                        <span className="grid w-80 shrink-0 grid-cols-[1.25fr_0.6fr_1fr] gap-2">
-                            <span>{t('list.registrationId')}</span>
-                            <span>{t('list.seats')}</span>
-                            <span>{t('list.submitted')}</span>
-                        </span>
-                        <span className="w-70 shrink-0 text-right">{t('list.colActions')}</span>
-                    </div>
-                )}
-
-                {/* --------------------------------------------------------- register */}
-
-                {loading && !data ? (
-                    <div aria-busy="true" aria-live="polite" className="flex flex-col gap-3">
-                        <p className="sr-only">{t('list.loading')}</p>
-                        {[0, 1, 2].map((key) => (
-                            <div key={key}
-                                 className="animate-pulse rounded-2xl border border-line bg-paper py-4 pl-5 pr-4">
-                                <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-5">
-                                    <div className="flex flex-1 items-start gap-3.5">
-                                        <span className="h-12 w-12 flex-none rounded-xl bg-cream"/>
-                                        <div className="flex-1 space-y-2">
-                                            <span className="block h-4 w-2/3 rounded bg-cream"/>
-                                            <span className="block h-3 w-1/2 rounded bg-cream/80"/>
+                        {/* ------------------------------------------------------- the rows */}
+                        {loading && !data ? (
+                            <div aria-busy="true" aria-live="polite" className="flex flex-col gap-3">
+                                <p className="sr-only">{t('list.loading')}</p>
+                                {[0, 1, 2].map((key) => (
+                                    <div key={key}
+                                         className="animate-pulse rounded-2xl border border-line bg-paper py-4 pr-4 pl-5">
+                                        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-5">
+                                            <div className="flex flex-1 items-start gap-3.5">
+                                                <span className="h-12 w-12 flex-none rounded-xl bg-cream"/>
+                                                <div className="flex-1 space-y-2">
+                                                    <span className="block h-4 w-2/3 rounded bg-cream"/>
+                                                    <span className="block h-3 w-1/2 rounded bg-cream/80"/>
+                                                </div>
+                                            </div>
+                                            <div
+                                                className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:w-[24rem] xl:grid-cols-[1.35fr_0.65fr_1fr]">
+                                                <span className="h-9 rounded-lg bg-cream/70"/>
+                                                <span className="h-9 rounded-lg bg-cream/70"/>
+                                                <span className="h-9 rounded-lg bg-cream/70"/>
+                                            </div>
+                                            <div className="flex gap-2 xl:justify-end">
+                                                <span className="h-9 w-20 rounded-lg bg-cream/70"/>
+                                                <span className="h-9 w-20 rounded-lg bg-cream/70"/>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div className="grid grid-cols-3 gap-2 lg:w-80">
-                                        <span className="h-9 rounded-lg bg-cream/70"/>
-                                        <span className="h-9 rounded-lg bg-cream/70"/>
-                                        <span className="h-9 rounded-lg bg-cream/70"/>
-                                    </div>
-                                    <div className="flex gap-2 lg:w-70 lg:justify-end">
-                                        <span className="h-9 w-20 rounded-lg bg-cream/70"/>
-                                        <span className="h-9 w-20 rounded-lg bg-cream/70"/>
-                                    </div>
+                                ))}
+                            </div>
+                        ) : rows.length > 0 ? (
+                            <ul className={`m-0 flex list-none flex-col gap-3 p-0 transition ${loading ? 'opacity-60' : ''}`}
+                                aria-busy={loading || undefined}>
+                                {rows.map((record) => (
+                                    <li key={record.id}>
+                                        <TempleRegisterRow
+                                            record={record}
+                                            canManage={canManage}
+                                            busy={busyId === record.id}
+                                            canReview={canReview}
+                                            confirmDrop={confirmDrop}
+                                            onDropRequest={setConfirmDrop}
+                                            onDropCancel={() => setConfirmDrop(null)}
+                                            onDropConfirm={(id) => void write(id, templeApi.drop, 'list.flashDropped')}
+                                            onRequestDeletion={(id) => void write(id, templeApi.requestDeletion, 'list.flashDeletion')}
+                                            onCancelDeletion={(id) => void write(id, templeApi.cancelDeletion, 'list.flashCancelled')}
+                                            onApprove={(id) => void write(id, templeApi.approve, 'list.flashApproved')}
+                                            onRestore={(id) => void write(id, templeApi.restoreDeletion, 'list.flashRestored')}/>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : error ? null : (
+                            <div className="flex flex-col items-center gap-2 py-10 text-center">
+                                <span
+                                    className="grid h-12 w-12 place-items-center rounded-full bg-[#F1F5F9] text-[#64748B]">
+                                    <BadgeCheck size={22}/>
+                                </span>
+                                <p className="text-[14px] font-bold text-[#0F172A]">
+                                    {isFiltered ? t('list.emptyFilteredTitle') : t('list.emptyTitle')}
+                                </p>
+                                <p className="max-w-[52ch] text-[12.5px] text-[#64748B]">
+                                    {isFiltered ? t('list.emptyFilteredBody') : t('list.emptyBody')}
+                                </p>
+                                {!isFiltered && canManage && (
+                                    <Link to={adminRoutes.templeAdd} className="btn btn-primary mt-2">
+                                        <PlusCircle size={17}/> {t('temple.addNew')}
+                                    </Link>
+                                )}
+                            </div>
+                        )}
+
+                        {/* ----------------------------------------------------- pagination */}
+                        {rows.length > 0 && (
+                            <div
+                                className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
+                                <p className="text-[12px] text-[#64748B]">
+                                    {t('list.showing', {from: first, to: last, total})}
+                                </p>
+                                <div className="flex items-center gap-1">
+                                    <button type="button"
+                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[12px] font-bold text-[#334155] transition hover:bg-[#F8FAFC] disabled:opacity-50"
+                                            disabled={currentPage === 1}
+                                            onClick={() => setPage(currentPage - 1)}>
+                                        <ChevronLeft size={14}/> {t('list.back')}
+                                    </button>
+                                    {pageWindow.map((number) => (
+                                        <button key={number} type="button"
+                                                aria-current={number === currentPage ? 'page' : undefined}
+                                                onClick={() => setPage(number)}
+                                                className={`min-h-8 min-w-8 rounded-lg border px-2 text-[12px] font-bold tabular-nums transition ${
+                                                    number === currentPage
+                                                        ? 'border-sage-600 bg-sage-600 text-white'
+                                                        : 'border-[#E2E8F0] bg-white text-[#334155] hover:bg-[#F8FAFC]'
+                                                }`}>
+                                            {number}
+                                        </button>
+                                    ))}
+                                    <button type="button"
+                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[12px] font-bold text-[#334155] transition hover:bg-[#F8FAFC] disabled:opacity-50"
+                                            disabled={currentPage === pageCount}
+                                            onClick={() => setPage(currentPage + 1)}>
+                                        {t('list.next')} <ChevronRight size={14}/>
+                                    </button>
                                 </div>
                             </div>
-                        ))}
-                    </div>
-                ) : rows.length > 0 ? (
-                    <ul className={`m-0 flex list-none flex-col gap-3 p-0 transition ${loading ? 'opacity-60' : ''}`}
-                        aria-busy={loading || undefined}>
-                        {rows.map((record) => (
-                            <li key={record.id}>
-                                <TempleRegisterRow
-                                    record={record}
-                                    canManage={canManage}
-                                    busy={busyId === record.id}
-                                    canReview={canReview}
-                                    confirmDrop={confirmDrop}
-                                    onDropRequest={setConfirmDrop}
-                                    onDropCancel={() => setConfirmDrop(null)}
-                                    onDropConfirm={(id) => void write(id, templeApi.drop, 'list.flashDropped')}
-                                    onRequestDeletion={(id) => void write(id, templeApi.requestDeletion, 'list.flashDeletion')}
-                                    onCancelDeletion={(id) => void write(id, templeApi.cancelDeletion, 'list.flashCancelled')}
-                                    onApprove={(id) => void write(id, templeApi.approve, 'list.flashApproved')}
-                                    onRestore={(id) => void write(id, templeApi.restoreDeletion, 'list.flashRestored')}/>
-                            </li>
-                        ))}
-                    </ul>
-                ) : error ? null : (
-                    <div className="rounded-2xl border border-dashed border-line bg-paper px-6 py-14 text-center">
-                        <BadgeCheck size={30} className="mx-auto text-muted/50"/>
-                        <p className="mt-3 text-[1.1rem] font-semibold text-ink">
-                            {isFiltered ? t('list.emptyFilteredTitle') : t('list.emptyTitle')}
-                        </p>
-                        <p className="mt-1 text-[1.02rem] text-muted">
-                            {isFiltered ? t('list.emptyFilteredBody') : t('list.emptyBody')}
-                        </p>
-                        {!isFiltered && canManage && (
-                            <Link to={adminRoutes.templeAdd} className="btn btn-primary mt-4">
-                                <PlusCircle size={17}/> {t('temple.addNew')}
-                            </Link>
                         )}
-                    </div>
-                )}
+                    </FormCard>
+                </div>
 
-                {/* ----------------------------------------------------- pagination */}
-                {rows.length > 0 && (
-                    <nav
-                        className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-2.5 sm:flex-row sm:justify-between"
-                        aria-label={t('list.pagesAria')}>
-                        <p className="text-[0.9rem] text-ink-soft">
-                            {t('list.showing', {from: first, to: last, total})}
-                        </p>
-                        <div className="flex items-center gap-1.5">
-                            <button type="button"
-                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 disabled:opacity-40"
-                                    disabled={currentPage === 1}
-                                    onClick={() => setPage(currentPage - 1)}>
-                                <ChevronLeft size={15}/> {t('list.back')}
-                            </button>
-                            {pageWindow.map((number) => (
-                                <button key={number} type="button"
-                                        aria-current={number === currentPage ? 'page' : undefined}
-                                        onClick={() => setPage(number)}
-                                        className={`grid h-9 min-w-9 place-items-center rounded-lg border text-[0.95rem] font-semibold transition ${
-                                            number === currentPage
-                                                ? 'border-sage-800 bg-sage-800 text-white'
-                                                : 'border-line bg-white text-ink-soft hover:border-sage-300 hover:bg-sage-50'
-                                        }`}>
-                                    {number}
-                                </button>
-                            ))}
-                            <button type="button"
-                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[0.93rem] font-semibold text-ink-soft transition hover:border-sage-300 disabled:opacity-40"
-                                    disabled={currentPage === pageCount}
-                                    onClick={() => setPage(currentPage + 1)}>
-                                {t('list.next')} <ChevronRight size={15}/>
-                            </button>
-                        </div>
-                    </nav>
-                )}
-
-                {/* -------------------------------------------- how approval works */}
-                <section className="rounded-2xl border border-line bg-paper">
-                    <div className="flex items-center gap-2 border-b border-line-soft px-5 py-3">
+                {/* -------------------------------------------- 3. how approval works */}
+                <section id="temple-guide" className="card scroll-mt-24 overflow-hidden">
+                    <div className="flex items-center gap-2 border-b border-line-soft bg-[#F0F9FF] px-5 py-3">
                         <ShieldCheck size={17} className="flex-none text-status-amber"/>
                         <h2 className="font-temple text-[1.15rem] text-ink">{t('temple.form.howApproval')}</h2>
                     </div>
                     <ol className="m-0 grid list-none gap-2.5 px-4 py-4 sm:grid-cols-3 sm:px-5">
                         {[
-                            {
-                                step: '1',
-                                titleKey: 'list.step1t',
-                                bodyKey: 'list.step1b',
-                                tone: 'bg-accent-gold'
-                            },
-                            {
-                                step: '2',
-                                titleKey: 'list.step2t',
-                                bodyKey: 'list.step2b',
-                                tone: 'bg-accent-purple'
-                            },
-                            {
-                                step: '3',
-                                titleKey: 'list.step3t',
-                                bodyKey: 'list.step3b',
-                                tone: 'bg-accent-green'
-                            },
+                            {step: '1', titleKey: 'list.step1t', bodyKey: 'list.step1b', tone: 'bg-accent-gold'},
+                            {step: '2', titleKey: 'list.step2t', bodyKey: 'list.step2b', tone: 'bg-accent-purple'},
+                            {step: '3', titleKey: 'list.step3t', bodyKey: 'list.step3b', tone: 'bg-accent-green'},
                         ].map((item) => (
                             <li key={item.step} className="rounded-xl border border-line-soft bg-cream/50 px-3.5 py-3">
                                 <span

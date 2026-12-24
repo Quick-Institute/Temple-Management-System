@@ -51,6 +51,7 @@ import {TempleReviewPanel} from '../../components/temple/TempleReviewAccess.tsx'
 import {TempleDeletionDecision} from '../../components/temple/TempleDeletionDecision.tsx'
 import {CoAdminPermissionTable} from '../../components/temple/CoAdminPermissionTable.tsx'
 import {CO_ADMIN_MODULES, grantedCount} from '../../data/coAdminPermissions.ts'
+import {TempleTransfersCard} from './temple.transfers'
 import {ApiRequestError} from '../../services/authApi.ts'
 import {templeApi} from '../../services/templeApi.ts'
 import {toTempleRecord} from '../../services/templeRecord.ts'
@@ -176,7 +177,7 @@ export const TempleDetailsPage = () => {
     if (loadError) {
         return (
             <AppShell footer={<TempleFooterWave/>}>
-                <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
+                <div className="temple-info-scope flex w-full flex-col gap-5">
                     <Link to={adminRoutes.templeInformation}
                           className="inline-flex w-fit items-center gap-2 text-[1rem] font-semibold text-ink-soft hover:text-ink">
                         <ArrowLeft size={18}/> {t('details.backToAll')}
@@ -207,7 +208,7 @@ export const TempleDetailsPage = () => {
     if (loading || !temple) {
         return (
             <AppShell footer={<TempleFooterWave/>}>
-                <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
+                <div className="temple-info-scope flex w-full flex-col gap-5">
                     <div className="section-card flex items-center gap-3 px-5 py-6 text-[1rem] text-ink-soft">
                         <span aria-hidden="true"
                               className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-sage-500"/>
@@ -245,7 +246,7 @@ export const TempleDetailsPage = () => {
 
     return (
         <AppShell footer={<TempleFooterWave/>}>
-            <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-5">
+            <div className="temple-info-scope flex w-full flex-col gap-5">
 
                 {/* Header - the same hero the Add Temple form opens with, so a record and its form
                     read as one screen. */}
@@ -445,6 +446,14 @@ export const TempleDetailsPage = () => {
                         </div>
                     ))}
                 </div>
+
+                {/*
+                  * A Co-Administrator lands on their own temple's record (/temple sends them here),
+                  * so the transfer requests addressed to this temple are decided on this page - and
+                  * only for an account the Temple Admin gave update and delete rights to. The card
+                  * itself refuses everybody else, Super Administrator included.
+                  */}
+                {role === 'coAdmin' && <TempleTransfersCard templeName={temple.name}/>}
 
                 {/*
                   * One continuous record. These facts used to sit behind five tabs (Summary, Where it

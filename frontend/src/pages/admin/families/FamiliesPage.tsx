@@ -16,6 +16,7 @@ import {
 } from '../../../services/api.ts';
 import {useAuth} from '../../../context/AuthContext';
 import {useActiveTemple} from '../../../hooks/useActiveTemple';
+import {useRailCollapsed} from '../../../hooks/useRailCollapsed'
 import {recordAuditAction} from '../../../services/auditLogger';
 import {secureRandomInt} from '../../../utils/cryptoRandom';
 import {updateSessionFamilies} from '../../../utils/sessionCache';
@@ -55,6 +56,8 @@ function filterTemplesByDistrict(
 }
 
 export default function FamiliesPage() {
+    /* The rail folds like the shell's: same hook, same stored choice, so this screen keeps the control. */
+    const {collapsed: railCollapsed, toggle: toggleRail} = useRailCollapsed()
     const navigate = useNavigate();
     const {t, i18n} = useTranslation();
     const isSi = i18n.language?.startsWith('si');
@@ -1230,7 +1233,7 @@ export default function FamiliesPage() {
 
             {/* ============ SHARED SACRED TEMPLE SIDEBAR (DESKTOP) ============ */}
             <div className="sticky top-0 hidden lg:block h-dvh shrink-0 self-start z-30">
-                <Sidebar/>
+                <Sidebar collapsed={railCollapsed} onToggleCollapse={toggleRail}/>
             </div>
 
             {/* ============ MOBILE SIDEBAR DRAWER ============ */}
@@ -1287,7 +1290,7 @@ export default function FamiliesPage() {
                 )}
 
                 {/* Families Page Main Content Body (Matched to Dashboard Width & Styling) */}
-                <main className="flex-1 p-3 sm:p-5 lg:p-7 space-y-3.5 sm:space-y-5 max-w-[1550px] w-full mx-auto">
+                <main className="flex-1 p-3 sm:p-5 lg:p-7 space-y-3.5 sm:space-y-5 w-full">
 
                     {/* ======================================================== */}
                     {/* SECTION 1: SERENE TEMPLE SKY BLUE HERO BANNER            */}

@@ -530,7 +530,7 @@ export const SettingsPage = () => {
     ]
 
     return (
-        <div className="temple-portal temple-info-scope mx-auto flex w-full max-w-[1550px] flex-col gap-6">
+        <div className="temple-portal temple-info-scope flex w-full flex-col gap-6">
 
             <PageHero
                 backTo={adminRoutes.dashboard}
