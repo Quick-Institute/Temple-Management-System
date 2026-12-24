@@ -24,7 +24,7 @@ Base URL: **`http://localhost:5000`**
 | Need                                   | How                                                                                                 |
 |----------------------------------------|-----------------------------------------------------------------------------------------------------|
 | PostgreSQL running + database + tables | [PGADMIN.md](PGADMIN.md) steps 1–4                                                                  |
-| Registration tables created            | `cd backend && npm run seed` → creates the `registration` schema and the super admin account        |
+| Tables created                         | `cd backend && npm run seed` → creates every table in `public`, the 15 temples and the super admin  |
 | Temple information records seeded      | `cd backend && npm run seed:temples` → `Done. 5 temple records` (needed for requests 3d, 3e and 3g) |
 | Backend running                        | `cd backend && npm run dev` → `Server running at http://localhost:5000`                             |
 | Postman installed                      | <https://www.postman.com/downloads/> (desktop app or web)                                           |
@@ -623,8 +623,8 @@ the other answers, and each one is a panel on the page.
 
 Asking for a **new** link invalidates the previous one (`replace`), so the last email always
 wins. Afterwards only the new password signs in - tick the table under **6. Checking the result in
-pgAdmin** to see it: `SELECT email, email_verified, status FROM registration.users WHERE email = '…';`
-and `SELECT expires_at, consumed_at FROM registration.password_reset_tokens;`
+pgAdmin** to see it: `SELECT email, email_verified, status FROM public.users WHERE email = '…';`
+and `SELECT expires_at, consumed_at FROM public.password_reset_tokens;`
 
 #### 8 · Mail status → `200`
 
@@ -1402,8 +1402,9 @@ English name is stored.
 | `DELETE …/co-admins/:coAdminId`      | -                                             | `200` · `404`                         |
 
 That table is the whole surface this collection covers: sign-in, registration and the temple
-information endpoints. The `temple-records` routes read `public.temples` and its child tables; the registration
-routes read the `registration` schema. The same backend also serves the admin module on the same port -
+information endpoints. Both halves read the same schema: the `temple-records` routes read
+`public.temples` and its child tables, and the auth/registration routes read `public.users` and the two
+token tables. The same backend also serves the admin module on the same port -
 `/api/users`, `/api/families`, `/api/audit-logs` - which nothing here calls, so it can be ignored
 while testing.
 
@@ -1491,8 +1492,8 @@ Other conveniences:
 
 After a run, open a Query Tool on `temple_management`:
 
-The registration tables live in their own schema, so qualify them - `public.users` belongs to the
-admin module and has a different shape.
+Everything is in `public`, so the plain table name works - the schema is written out here anyway so
+the queries read the same whatever your default schema is.
 
 ```sql
 SELECT role,
@@ -1503,14 +1504,14 @@ SELECT role,
        email_verified,
        status,
        created_at
-FROM registration.users
+FROM public.users
 ORDER BY created_at DESC;
 ```
 
 ```sql
 SELECT u.email, u.email_verified, t.expires_at, t.consumed_at
-FROM registration.email_verification_tokens t
-         JOIN registration.users u ON u.id = t.user_id
+FROM public.email_verification_tokens t
+         JOIN public.users u ON u.id = t.user_id
 ORDER BY t.created_at DESC;
 ```
 
