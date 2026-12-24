@@ -235,6 +235,11 @@ export const AppRoutes = () => (
             <Route path={authRoutes.facebook} element={<SocialSignInRoute provider="facebook"/>}/>
             <Route path={authRoutes.facebookCallback} element={<SocialCallbackPage provider="facebook"/>}/>
 
+            
+            <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
+
+            {/* ------------------------------- portal group ------------------------------- */}
+            <Route element={<PortalLayout/>}>
             {/* Donation Module (public) */}
             <Route path="/donation"
                    element={<RequireCompleteProfile feature="Donation"><DonationPage/></RequireCompleteProfile>}/>
@@ -243,10 +248,6 @@ export const AppRoutes = () => (
             {/* Community Suggestions */}
             <Route path="/suggestions"
                    element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
-            <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
-
-            {/* ------------------------------- portal group ------------------------------- */}
-            <Route element={<PortalLayout/>}>
                 {/* Dashboard resolves by user type: family, temple admin or staff representative. */}
                 <Route path={adminRoutes.dashboard} element={<DashboardRoute/>}/>
                 {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
