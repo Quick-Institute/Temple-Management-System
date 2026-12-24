@@ -29,7 +29,7 @@ export default function AdminSuggestionsPage() {
 // Load suggestions from backend
     const load = async () => {
         try {
-            const res = await fetch('http://localhost:5000/api/suggestions');
+            const res = await fetch('/api/suggestions');
             const data = await res.json();
 
             //Backend sends status as 'pending' (lowercase), Admin needs 'Pending'
@@ -66,7 +66,7 @@ export default function AdminSuggestionsPage() {
 // Update suggestion status
     const updateStatus = async (id: string, status: SuggestionStatus) => {
         try {
-            await fetch(`http://localhost:5000/api/suggestions/${id}/status`, {
+            await fetch(`/api/suggestions/${id}/status`, {
                 method: 'PATCH',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({status: status.toLowerCase()}),

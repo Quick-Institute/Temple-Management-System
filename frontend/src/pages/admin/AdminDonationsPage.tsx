@@ -8,6 +8,8 @@ type Donation = {
   amount: number;
   purpose: string;
   payment_method: string;
+  bank_reference: string | null;
+  status: string;
   message: string;
   created_at: string;
 };
@@ -20,7 +22,7 @@ export default function AdminDonationsPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('http://localhost:5000/api/donations')
+    fetch('/api/donations')
       .then((res) => {
         if (!res.ok) throw new Error('Failed');
         return res.json();
@@ -29,6 +31,24 @@ export default function AdminDonationsPage() {
       .catch(() => setError('Failed to load donations. Is backend running?'))
       .finally(() => setLoading(false));
   }, []);
+
+const confirmDonation = async (id: number) => {
+  if (!window.confirm('Confirm this donation? Check the bank statement first.')) return;
+  const res = await fetch(`/api/donations/${id}/confirm`, {
+    method: 'PATCH',
+    headers: (() => {
+      const token = window.localStorage.getItem('tms.session.token') ??
+      window.sessionStorage.getItem('tms.session.token');
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    })(),
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    alert('Failed to confirm. Are you logged in as temple-admin / super-admin?');
+    return;
+  }
+  setDonations((prev) => prev.map((d) =>(d.id === id ? { ...d, status: 'confirmed' } : d)));
+};
 
   const filtered = useMemo(() => {
     return donations.filter((d) => {
@@ -91,6 +111,9 @@ export default function AdminDonationsPage() {
               <th className="px-4 py-3">Method</th>
               <th className="px-4 py-3">Date</th>
               <th className="px-4 py-3">Message</th>
+              <th className="px-4 py-3">Reference</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -102,10 +125,26 @@ export default function AdminDonationsPage() {
                 <td className="px-4 py-3">{d.payment_method}</td>
                 <td className="px-4 py-3">{new Date(d.created_at).toLocaleDateString()}</td>
                 <td className="px-4 py-3">{d.message || '-'}</td>
+                <td className="px-4 py-3">{d.bank_reference || '-'}</td>
+                <td className="px-4 py-3">
+                  {d.status === 'confirmed' ? (
+                    <span className="bg-green-100 text-green-700 px-2 py-1 rounded-full text-xs">Confirmed</span>
+                  ) : (
+                    <span className="bg-yellow-100 text-yellow-700 px-2 py-1 rounded-full text-xs">Pending</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {d.status !== 'confirmed' && (
+                    <button onClick={() => confirmDonation(d.id)}
+                    className="bg-green-600 text-white px-3 py-3 py-1.5 rounded-lg text-xs">
+                      Confirm
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
             {filtered.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">No donations found.</td></tr>
+              <tr><td colSpan={9} className="px-4 py-6 text-center text-gray-500">No donations found.</td></tr>
             )}
           </tbody>
         </table>

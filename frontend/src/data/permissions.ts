@@ -29,6 +29,7 @@ export type PermissionKey =
     | 'changeRegisteredTemple'
     | 'validateFamilyTempleChanges'
     | 'viewDonations'
+    | 'approveDonations'
     | 'submitSuggestions'
     | 'manageSuggestions'
     | 'manageOptionalModules'
@@ -271,6 +272,19 @@ export const permissionMatrix: PermissionRow[] = [
             religiousRepresentative: L,
             committeeRepresentative: L,
             family: L
+        },
+    },
+     {
+        key: 'approveDonations',
+        label: 'Approve donations and confirm bank transfer received',
+        area: 'Donations',
+        levels: {
+            superAdmin: F,
+            templeAdmin: O,
+            coAdmin: N,
+            religiousRepresentative: N,
+            committeeRepresentative: N,
+            family: N
         },
     },
     {

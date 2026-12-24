@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
@@ -10,6 +10,24 @@ export default function DonationPage() {
     const [amount, setAmount] = useState('500');
     const [name, setName] = useState('');
     const [purpose, setPurpose] = useState('temple');
+    const [paymentMethod, setPaymentMethod] = useState('Bank Transfer');
+    const [phone, setPhone] = useState('');
+    const [bankReference, setBankReference] = useState('');
+    const [templeId, setTempleId] = useState('');
+    // Resolve Sri Sambodhi temple id by code - do not hardcode UUID
+    useEffect(() => {
+      fetch('/api/temples/SMB-VIH-0042')
+      .then((r) => r.json())
+      .then((d) => {
+        const t = d?. temple || d;
+        if (t?.id) setTempleId(t.id);
+        else if (Array.isArray(d?.temples)) {
+          const found = d.temples.find((x: any) => x.code === 'SMB-VIH-0042');
+          if (found?.id) setTempleId(found.id);
+        }
+      })
+      .catch(() => {});
+    });
     const [message, setMessage] = useState('');
     const navigate = useNavigate();
 
@@ -31,17 +49,24 @@ export default function DonationPage() {
       setMessage(t('enterName'));
       return;
     }
+    if (paymentMethod === 'Bank Transfer' && !bankReference.trim()) {
+      setMessage('Please enter your bank transfer reference number.');
+      return;
+    }
     try {
-      const res = await fetch('http://localhost:5000/api/donations', {
+      const res = await fetch('/api/donations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          temple_id: templeId,
           donor_name: name,
-          donor_phone: '',
+          donor_phone: phone,
           amount: donationAmount,
           purpose: purpose,
-          payment_method: 'Cash',
+          payment_method: paymentMethod,
           message: '',
+          bank_reference: bankReference || null,
+          transaction_ref: bankReference || null,
         }),
       });
       if (!res.ok) throw new Error('Failed');
@@ -177,6 +202,50 @@ export default function DonationPage() {
               className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#0ea5e9]  outline-none"
             />
           </div>
+          
+          <div>
+  <label className="block text-sm font-bold text-gray-700 mb-1.5">Payment Method</label>
+  <select
+    value={paymentMethod}
+    onChange={(e) => setPaymentMethod(e.target.value)}
+    className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#0ea5e9] outline-none"
+  >
+    <option value="Bank Transfer">Bank Transfer</option>
+    <option value="Cash">Cash</option>
+  </select>
+</div>
+
+<div>
+  <label className="block text-sm font-bold text-gray-700 mb-1.5">Phone Number</label>
+  <input
+    type="tel"
+    value={phone}
+    onChange={(e) => setPhone(e.target.value)}
+    placeholder="07X XXX XXXX"
+    className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#0ea5e9] outline-none"
+  />
+</div>
+
+{paymentMethod === 'Bank Transfer' && (
+  <>
+    <div className="bg-[#f0f9ff] border border-[#bae6fd] text-[#0ea5e9] rounded-xl p-3 text-sm">
+      Transfer to: <b>HNB Bank - Quick Solutions Pvt Ltd</b><br />
+      Account No: <b>075010009510</b> | Branch: <b>Buttala</b><br />
+      Then enter the reference from your bank slip below.
+    </div>
+    <div>
+      <label className="block text-sm font-bold text-gray-700 mb-1.5">Bank Transfer Reference *</label>
+      <input
+        type="text"
+        required
+        value={bankReference}
+        onChange={(e) => setBankReference(e.target.value)}
+        placeholder="e.g. 123456789"
+        className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#0ea5e9] outline-none"
+      />
+    </div>
+  </>
+)}
 
           {message && (
             <div
