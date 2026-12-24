@@ -50,6 +50,24 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
         }
     }, [])
 
+    /*
+     * Tabs share one session, so they have to agree about it. Signing in, refreshing the profile or
+     * signing out in another tab arrives here as a `storage` event; without this listener the tab in
+     * front keeps drawing a dashboard for an account that has just signed out, and keeps sending a
+     * token the API has stopped accepting.
+     */
+    useEffect(() => {
+        const onStorage = (event: StorageEvent) => {
+            /* Only the session keys matter - the rail's fold state and language also live here. */
+            if (event.key && !event.key.startsWith('tms.session.')) return
+            setUser(authService.current())
+            setToken(authService.token())
+            setPendingApproval(authService.pendingApproval())
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+    }, [])
+
     const value = useMemo<AuthContextValue>(() => ({
         isSigningIn,
         user,

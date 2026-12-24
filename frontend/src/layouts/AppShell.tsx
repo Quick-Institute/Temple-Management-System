@@ -13,6 +13,7 @@ import type {RoleKey} from '../data/permissions'
 import {usePermissions} from '../hooks/usePermissions'
 import {type ShellFooter, ShellFooterContext} from './useShellFooter'
 import {useActiveTemple} from '../hooks/useActiveTemple'
+import {useRailCollapsed} from '../hooks/useRailCollapsed'
 import {ProfileIncompleteBanner} from '../components/ProfileIncompleteBanner'
 import {PendingApprovalBanner} from '../components/PendingApprovalBanner'
 import {assignedTemplesFor} from '../data/templeAccess'
@@ -87,26 +88,11 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
             live = false
         }
     }, [isPlatform])
-    /* The desktop rail folds to an icon strip; the choice survives a reload. */
-    const [railCollapsed, setRailCollapsed] = useState(() => {
-        try {
-            return localStorage.getItem('tms.rail.collapsed') === '1'
-        } catch {
-            return false
-        }
-    })
-
-    const toggleRail = () => {
-        setRailCollapsed((current) => {
-            const next = !current
-            try {
-                localStorage.setItem('tms.rail.collapsed', next ? '1' : '0')
-            } catch {
-                /* private mode - collapsing still works for this session */
-            }
-            return next
-        })
-    }
+    /*
+     * The desktop rail folds to an icon strip; the choice survives a reload. The state lives in
+     * useRailCollapsed so the screens that draw their own <Sidebar> fold with the same answer.
+     */
+    const {collapsed: railCollapsed, toggle: toggleRail} = useRailCollapsed()
     const [menu, setMenu] = useState(false)
     const [bell, setBell] = useState(false)
     const bellRef = useRef<HTMLDivElement>(null)

@@ -1,3 +1,4 @@
+import {fetchShared} from './fetchShared'
 /*
  * HTTP client for the backend's /api/auth endpoints.
  *
@@ -240,6 +241,7 @@ export class ApiRequestError extends Error {
     }
 }
 
+
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 type RequestOptions = {
@@ -252,7 +254,7 @@ type RequestOptions = {
 async function request<T>(path: string, {method = 'POST', body, token}: RequestOptions = {}): Promise<T> {
     let response: Response
     try {
-        response = await fetch(`${BASE_URL}${path}`, {
+        response = await fetchShared(`${BASE_URL}${path}`, {
             method,
             headers: {
                 Accept: 'application/json',

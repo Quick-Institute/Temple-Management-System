@@ -178,7 +178,7 @@ export const TempleModulePage = ({module}: { module: AdminModuleKey }) => {
 
     return (
         <AppShell>
-            <div className="mx-auto flex max-w-380 flex-col gap-4">
+            <div className="flex w-full flex-col gap-4">
                 <header>
                     <span className="eyebrow">{currentTemple.name}</span>
                     <h1 className="mt-1 font-temple text-[1.6rem] leading-tight font-semibold text-sage-900 sm:text-[1.9rem]">

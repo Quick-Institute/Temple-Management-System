@@ -14,6 +14,7 @@ import {
 } from '../../../services/api.ts';
 import {useAuth} from '../../../context/AuthContext';
 import {useActiveTemple} from '../../../hooks/useActiveTemple';
+import {useRailCollapsed} from '../../../hooks/useRailCollapsed'
 import {
     formatSriLankanNic,
     formatSriLankanPhone,
@@ -33,6 +34,8 @@ interface FamilyMemberInput {
 }
 
 export default function AddFamilyPage({isQrMode = false}: { isQrMode?: boolean }) {
+    /* The rail folds like the shell's: same hook, same stored choice, so this screen keeps the control. */
+    const {collapsed: railCollapsed, toggle: toggleRail} = useRailCollapsed()
     const navigate = useNavigate();
     const {t, i18n} = useTranslation();
     const isSi = i18n.language?.startsWith('si');
@@ -516,7 +519,7 @@ export default function AddFamilyPage({isQrMode = false}: { isQrMode?: boolean }
             {!isPublicQrView && (
                 <>
                     <div className="sticky top-0 hidden lg:block h-dvh shrink-0 self-start z-30">
-                        <Sidebar/>
+                        <Sidebar collapsed={railCollapsed} onToggleCollapse={toggleRail}/>
                     </div>
 
                     {mobileMenuOpen && (
@@ -567,7 +570,7 @@ export default function AddFamilyPage({isQrMode = false}: { isQrMode?: boolean }
 
                 {/* Add Family Page Main Container - the same 1550px content width the Family Members
             list beside it uses, so moving between the two screens does not shift the layout. */}
-                <main className="flex-1 p-6 lg:p-8 space-y-6 max-w-[1550px] w-full mx-auto">
+                <main className="flex-1 p-6 lg:p-8 space-y-6 w-full">
 
                     {/* Toast Notification Alert */}
                     {notificationMsg && (

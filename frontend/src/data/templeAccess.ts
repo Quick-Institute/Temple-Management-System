@@ -9,6 +9,7 @@
 import type {DemoUser} from './demoUsers'
 import type {RoleKey} from './permissions'
 import {canEdit, isAllowed} from './permissions'
+import {levelOf} from './coAdminPermissions'
 import {canDrop, isEditable, type TempleRecord} from './templeStatus'
 
 const sameEmail = (a?: string | null, b?: string | null) =>
@@ -165,3 +166,65 @@ export const canReviewTemples = (role: RoleKey): boolean => canEdit(role, 'regis
 /** A request only waits for the office while it is Pending, or has changes outstanding. */
 export const isAwaitingReview = (status: TempleRecord['status']): boolean =>
     status === 'Pending approval' || status === 'Changes requested'
+
+/* ------------------------------------------------------------------
+   Incoming family transfer requests
+
+   A move from one temple to another is a decision between two temples: the
+   temple being asked says yes or no, because approving it puts the family on
+   that temple's register for good. That makes it a temple management act, not
+   a platform one:
+
+   - the Super Administrator does not review transfers at all - they approve
+     *registrations* (14.3); a family's move never passes the platform desk;
+   - the Temple Admin decides for their own temple;
+   - a Co-Administrator only when their Temple Admin has granted them update
+     and delete rights on the temple (the "Temple profile" row set to Full in
+     the appointment matrix). A view-only grant is not enough to move a family.
+   ------------------------------------------------------------------ */
+
+/** The appointment-matrix row that carries update and delete rights on the temple. */
+export const TRANSFER_REVIEW_MODULE = 'templeProfile' as const
+
+/** May this account decide the transfer requests addressed to this one temple? */
+export const canReviewTransfersFor = (
+    user: DemoUser | null | undefined,
+    record: TempleRecord | undefined,
+): boolean => {
+    if (!user || !record) return false
+    const role = user.role as RoleKey
+
+    /* The platform office reviews registrations, never a family's move between temples. */
+    if (role === 'superAdmin') return false
+    if (role === 'templeAdmin') return true
+    if (role !== 'coAdmin') return false
+
+    /* The server already resolved the grant: canEdit is the Temple profile row set to Full. */
+    if (record.access) return record.access.canEdit
+
+    /* Without a server answer (the demo records) the appointment matrix decides. */
+    const appointment = record.coAdmins.find(
+        (admin) => sameEmail(admin.email, user.identifier) && admin.status !== 'Suspended',
+    )
+    return levelOf(appointment?.permissions, TRANSFER_REVIEW_MODULE) === 'full'
+}
+
+/**
+ * The temple list page asks a single question - "show the transfer panel or not?" - and a
+ * Co-Administrator's answer comes from the temple they are appointed to.
+ */
+export const canReviewTransfers = (
+    user: DemoUser | null | undefined,
+    records: TempleRecord[],
+): boolean => {
+    if (!user) return false
+    const role = user.role as RoleKey
+
+    if (role === 'superAdmin') return false
+    if (role === 'templeAdmin') {
+        return Boolean(user.templeName?.trim()) || assignedTemplesFor(user, records).length > 0
+    }
+    if (role !== 'coAdmin') return false
+
+    return canReviewTransfersFor(user, assignedTempleFor(user, records))
+}

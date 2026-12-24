@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react'
+import {type ReactNode, useEffect, useMemo, useState} from 'react'
 import {
     ArrowRightLeft,
     CalendarDays,
@@ -20,6 +20,7 @@ import {usePermissions} from '../../hooks/usePermissions'
 import {useTemples} from '../../data/templeStore.tsx'
 import {prettyDate} from '../../data/templeStatus'
 import {requestTransfer, type TransferStatus, useMyTempleName, useTransferRequests} from '../../data/transferStore'
+import {type ApiTempleSummary, templesApi} from '../../services/api'
 import {TempleCombobox} from '../../components/TempleCombobox'
 import {useTranslation} from 'react-i18next'
 import type {Temple} from '../../data/temples'
@@ -30,17 +31,84 @@ const STATUS_TONE: Record<TransferStatus, string> = {
     Rejected: 'border-status-rose/30 bg-lotus-50 text-status-rose',
 }
 
-const Row = ({icon: Icon, label, value}: { icon: typeof Landmark; label: string; value: string }) => (
-    <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-lg bg-cream text-ink-soft">
-            <Icon size={15} strokeWidth={1.9}/>
+const STATUS_DOT: Record<TransferStatus, string> = {
+    Pending: 'bg-status-blue',
+    Approved: 'bg-accent-green',
+    Rejected: 'bg-status-rose',
+}
+
+/** A temple's own state, in the colours the register uses for it. */
+const TEMPLE_STATUS_DOT: Record<string, string> = {
+    'Active': 'bg-[#4ade80]',
+    'Pending approval': 'bg-[#fbbf24]',
+    'Changes requested': 'bg-[#fbbf24]',
+    'Rejected': 'bg-[#fb7185]',
+    'Suspended': 'bg-[#fb7185]',
+    'Deletion requested': 'bg-[#fb7185]',
+    'Deletion scheduled': 'bg-[#fb7185]',
+}
+
+/** One line of the quick-facts panel: an icon, a small label, the value. */
+const Fact = ({icon: Icon, label, value, wide = false}: {
+    icon: typeof Landmark
+    label: string
+    value: string
+    wide?: boolean
+}) => (
+    <div className={`flex items-start gap-3 ${wide ? 'sm:col-span-2' : ''}`}>
+        <span
+            className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-sage-50 text-sage-700 ring-1 ring-sage-200/70">
+            <Icon size={17} strokeWidth={1.9}/>
         </span>
         <div className="min-w-0">
-            <dt className="text-[0.72rem] font-bold tracking-widest text-muted uppercase">{label}</dt>
-            <dd className="text-[1rem] text-ink">{value}</dd>
+            <dt className="text-[0.68rem] font-bold tracking-[0.14em] text-muted uppercase">{label}</dt>
+            <dd className="mt-0.5 text-[0.98rem] leading-snug font-semibold wrap-break-word text-ink">{value}</dd>
         </div>
     </div>
 )
+
+/** The heading every panel on this page shares: an icon tile, the title, an optional hint. */
+const PanelHeading = ({icon, title, hint, aside}: {
+    icon: ReactNode
+    title: string
+    hint?: string
+    aside?: ReactNode
+}) => (
+    <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+            <span
+                className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-sage-50 text-sage-700 ring-1 ring-sage-200/70">
+                {icon}
+            </span>
+            <div>
+                <h2 className="font-temple text-[1.12rem] leading-tight text-ink">{title}</h2>
+                {hint && <p className="mt-0.5 text-[0.84rem] text-muted">{hint}</p>}
+            </div>
+        </div>
+        {aside}
+    </div>
+)
+
+/** `Temple Road, Kadokkele` + village + district, without saying the same place twice. */
+const addressOf = (record: { address?: string; village: string; district: string }): string => {
+    const parts = [record.address, record.village, record.district]
+        .flatMap((part) => String(part ?? '').split(','))
+        .map((part) => part.trim())
+        .filter(Boolean)
+
+    return parts
+        .filter((part, index) => parts.findIndex((other) => other.toLowerCase() === part.toLowerCase()) === index)
+        .join(', ')
+}
+
+const initialsOf = (name: string): string =>
+    name
+        .replace(/^(Ven\.|Mr\.|Mrs\.|Ms\.|Dr\.)\s*/i, '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((word) => word[0]?.toUpperCase() ?? '')
+        .join('')
 
 /**
  * Temple Information for the people who belong to one temple - a committee member, a religious
@@ -53,6 +121,29 @@ export const MyTemplePage = () => {
     const {role} = usePermissions()
     const {records} = useTemples()
     const requests = useTransferRequests()
+
+    /*
+     * Every approved temple, from the public directory (`GET /api/temple-directory`). The transfer
+     * list used to be built from the browser's demo records, so a family only ever saw the handful
+     * of temples this build happens to carry - not the register the temple was actually added to.
+     * `null` means "not loaded": the local records are used until the answer arrives, and if the
+     * request fails (offline) they stay.
+     */
+    const [directory, setDirectory] = useState<ApiTempleSummary[] | null>(null)
+    useEffect(() => {
+        let live = true
+        templesApi
+            .getActiveList()
+            .then((rows) => {
+                if (live) setDirectory(rows)
+            })
+            .catch(() => {
+                /* Offline: the built-in records below still give the family something to pick. */
+            })
+        return () => {
+            live = false
+        }
+    }, [])
 
     const templeName = useMyTempleName(user?.identifier, user?.templeName)
 
@@ -82,16 +173,37 @@ export const MyTemplePage = () => {
         [requests, user?.identifier],
     )
 
-    /* Only the temples that finished registration - a pending or rejected record cannot take a family in. */
-    const options: Temple[] = records
-        .filter((record) => record.status === 'Active' && record.name !== temple?.name)
-        .map((record) => ({
-            code: record.registrationId ?? record.id.toUpperCase(),
-            name: {si: '', en: record.name},
-            village: {si: '', en: record.village},
-            district: {si: '', en: record.district},
-            postalCode: record.postalCode,
-        }))
+    /*
+     * Only temples that finished registration can take a family in - the directory the API answers
+     * with is exactly that list, and the family's own temple is left out so "move to" cannot mean
+     * "stay here". The demo records are the fallback for a browser with no API, with the same
+     * Active-only rule applied.
+     */
+    const options: Temple[] = useMemo(() => {
+        const current = (temple?.name ?? '').trim().toLowerCase()
+
+        if (directory) {
+            return directory
+                .filter((row) => row.name.trim().toLowerCase() !== current)
+                .map((row) => ({
+                    code: row.registrationId ?? row.id,
+                    name: {si: '', en: row.name},
+                    village: {si: '', en: row.village ?? ''},
+                    district: {si: '', en: row.district ?? ''},
+                    postalCode: '',
+                }))
+        }
+
+        return records
+            .filter((record) => record.status === 'Active' && record.name !== temple?.name)
+            .map((record) => ({
+                code: record.registrationId ?? record.id.toUpperCase(),
+                name: {si: '', en: record.name},
+                village: {si: '', en: record.village},
+                district: {si: '', en: record.district},
+                postalCode: record.postalCode,
+            }))
+    }, [directory, records, temple?.name])
 
     if (!temple) {
         /*
@@ -114,92 +226,177 @@ export const MyTemplePage = () => {
         )
     }
 
+    /* The busiest hall sets the scale for the little capacity bars. */
+    const seatCount = (seats: string) => Number(String(seats).replace(/[^0-9]/g, '')) || 0
+    const busiestHall = Math.max(...temple.capacity.map((hall) => seatCount(hall.seats)), 1)
+
     return (
         <AppShell footer={<TempleFooterWave/>}>
-            <div className="temple-info-scope mx-auto flex max-w-380 flex-col gap-4">
-                {/* Temple header */}
-                <header className="card overflow-hidden p-0">
-                    <div className="relative h-36 w-full overflow-hidden sm:h-44">
-                        <img src="/images/temple-bg-1024.jpg" alt={temple.name}
-                             className="h-full w-full object-cover"/>
+            <div className="temple-info-scope flex w-full min-w-0 flex-col gap-3 pb-2 sm:gap-4">
+
+                {/* ---------------------------------------------------------------- banner */}
+                {/* The picture is the backdrop and the text sits in the flow, so a long temple name
+                    or three chips on a phone push the banner taller instead of being clipped. */}
+                <header
+                    className="relative isolate overflow-hidden rounded-2xl border border-sage-900/20 shadow-[0_24px_54px_-30px_rgba(8,47,73,0.75)] sm:rounded-3xl">
+                    {/*
+                     * Four widths, so a phone downloads 25 kB instead of 200 kB. The picture is
+                     * shifted right on a narrow screen because the dome sits right of centre there:
+                     * centred, object-cover cropped it out of the banner altogether.
+                     */}
+                    <img src="/images/family-temple-1024.jpg"
+                         srcSet="/images/family-temple-480.jpg 480w, /images/family-temple-768.jpg 768w, /images/family-temple-1024.jpg 1024w, /images/family-temple-1600.jpg 1600w"
+                         sizes="100vw"
+                         alt=""
+                         aria-hidden="true"
+                         decoding="async"
+                         className="absolute inset-0 -z-10 h-full w-full object-cover object-[64%_center] sm:object-center"/>
+                    {/* One scrim lifts the foot of the picture (the facts panel sits on it), the
+                        other darkens the left, where the name is set. */}
+                    <div aria-hidden="true"
+                         className="absolute inset-0 -z-10 bg-linear-to-t from-[#04141c]/92 via-[#04141c]/45 to-[#04141c]/5"/>
+                    <div aria-hidden="true"
+                         className="absolute inset-0 -z-10 bg-linear-to-r from-[#04141c]/70 via-[#04141c]/15 to-transparent"/>
+
+                    <div
+                        className="flex min-h-56 flex-col items-start justify-end gap-2 p-4 pt-12 pb-16 sm:min-h-64 sm:gap-2.5 sm:p-7 sm:pt-16 sm:pb-16 lg:min-h-68">
+                        <span
+                            className="inline-flex items-center gap-2 rounded-full bg-white/12 px-3 py-1 text-[0.66rem] font-bold tracking-[0.2em] text-white/90 uppercase ring-1 ring-white/25 backdrop-blur-sm">
+                            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-lotus-100"/>
+                            {t('temple.myTemple')}
+                        </span>
+
+                        <h1 className="max-w-[22ch] font-temple text-[1.6rem] leading-[1.1] wrap-break-word text-white [text-shadow:0_2px_18px_rgba(0,0,0,.45)] sm:text-[2.3rem] sm:leading-[1.08] lg:text-[2.6rem]">
+                            {temple.name}
+                        </h1>
+
                         <div
-                            className="absolute inset-0 bg-linear-to-r from-sage-950/80 via-sage-950/45 to-transparent"/>
-                        <div className="absolute inset-x-0 bottom-0 p-5">
-                            <p className="text-[0.76rem] font-bold tracking-[0.18em] text-white/85 uppercase">
-                                {t('temple.myTemple')}
-                            </p>
-                            <h1 className="mt-0.5 font-temple text-[1.7rem] leading-tight text-white drop-shadow">
-                                {temple.name}
-                            </h1>
-                            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.92rem] text-white/85">
-                                <span className="inline-flex items-center gap-1.5">
-                                    <MapPin size={14}/> {temple.village}, {temple.district}
-                                </span>
-                                <span className="mono rounded bg-white/15 px-2 py-0.5 text-[0.84rem]">
-                                    {temple.registrationId ?? t('temple.notRegistered')}
-                                </span>
-                                <span className="rounded-full border border-white/40 px-2 py-0.5 text-[0.8rem]">
-                                    {t(`temple.status.${temple.status}`)}
-                                </span>
-                            </p>
+                            className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.78rem] text-white/90 sm:gap-2 sm:text-[0.82rem]">
+                            <span
+                                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 ring-1 ring-white/20 backdrop-blur-sm">
+                                <MapPin size={13} strokeWidth={2}/>
+                                {temple.village}, {temple.district}
+                            </span>
+                            <span
+                                className="mono max-w-full rounded-full bg-white/12 px-3 py-1 tracking-wide break-all ring-1 ring-white/20 backdrop-blur-sm">
+                                {temple.registrationId ?? t('temple.notRegistered')}
+                            </span>
+                            <span
+                                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 ring-1 ring-white/20 backdrop-blur-sm">
+                                <span aria-hidden="true"
+                                      className={`h-1.5 w-1.5 rounded-full ${TEMPLE_STATUS_DOT[temple.status] ?? 'bg-white/70'}`}/>
+                                {t(`temple.status.${temple.status}`)}
+                            </span>
                         </div>
                     </div>
-
-                    <dl className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
-                        <Row icon={Landmark} label={t('temple.templeType')} value={temple.type}/>
-                        <Row icon={MapPin} label={t('temple.address')} value={`${temple.address}, ${temple.village}`}/>
-                        <Row icon={Users} label={t('dash.chiefIncumbent')} value={temple.chiefIncumbent}/>
-                        <Row icon={Phone} label={t('temple.phone')} value={temple.phone}/>
-                        <Row icon={Mail} label={t('temple.email')} value={temple.email}/>
-                        <Row icon={CalendarDays} label={t('temple.established')} value={temple.established}/>
-                    </dl>
                 </header>
 
+                {/* Quick facts - a floating panel that sits over the foot of the picture. */}
+                <dl className="-mt-10 mx-2.5 grid gap-x-5 gap-y-4 rounded-2xl border border-line bg-paper/97 p-4 shadow-[0_16px_34px_-24px_rgba(8,47,73,0.55)] backdrop-blur sm:-mt-12 sm:mx-6 sm:grid-cols-2 sm:gap-x-6 sm:gap-y-5 sm:p-6 lg:grid-cols-3">
+                    <Fact icon={Landmark} label={t('temple.templeType')} value={temple.type}/>
+                    <Fact icon={Users} label={t('dash.chiefIncumbent')} value={temple.chiefIncumbent}/>
+                    <Fact icon={CalendarDays} label={t('temple.established')} value={temple.established}/>
+                    <Fact icon={MapPin} label={t('temple.address')} value={addressOf(temple)} wide/>
+                    <Fact icon={Phone} label={t('temple.phone')} value={temple.phone}/>
+                    <Fact icon={Mail} label={t('temple.email')} value={temple.email}/>
+                </dl>
+
                 {/* Everything on this page is for reading only - the Temple Admin keeps the records. */}
-                <p className="flex items-start gap-2 rounded-xl border border-line bg-cream/70 px-4 py-3 text-[0.98rem] text-ink-soft">
+                <p className="flex items-start gap-2.5 rounded-2xl border border-line bg-cream/70 px-3.5 py-2.5 text-[0.86rem] leading-relaxed text-ink-soft sm:px-4 sm:py-3 sm:text-[0.92rem]">
                     <CircleAlert size={17} className="mt-0.5 flex-none text-status-amber"/>
                     {t('temple.readOnlyNote')}
                 </p>
 
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <section className="card p-5">
-                        <h2 className="font-temple text-[1.16rem] text-ink">{t('temple.danaSessions')}</h2>
-                        <ul className="mt-2 flex list-none flex-wrap gap-2 p-0">
-                            {temple.danaSessions.map((session) => (
-                                <li key={session}
-                                    className="rounded-lg border border-line bg-cream px-3 py-1.5 text-[0.92rem] text-ink">
-                                    {session}
-                                </li>
-                            ))}
-                        </ul>
-                        <h3 className="mt-4 font-temple text-[1rem] text-ink">{t('temple.hallsCapacity')}</h3>
-                        <ul className="mt-1.5 flex list-none flex-col gap-1 p-0 text-[0.95rem] text-ink-soft">
+                {/* ------------------------------------------------- dana sessions + facilities */}
+                <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+                    <section className="card min-w-0 p-4 sm:p-6">
+                        <PanelHeading
+                            icon={<Clock size={18} strokeWidth={1.9}/>}
+                            title={t('temple.danaSessions')}
+                            aside={
+                                <span
+                                    className="rounded-full border border-line bg-cream px-2.5 py-0.5 text-[0.76rem] font-bold text-ink-soft">
+                                    {temple.danaSessions.length}
+                                </span>
+                            }/>
+
+                        {temple.danaSessions.length > 0 ? (
+                            <ul className="mt-4 flex list-none flex-wrap gap-2 p-0">
+                                {temple.danaSessions.map((session) => (
+                                    <li key={session}
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-sage-200 bg-sage-50 px-3 py-1.5 text-[0.9rem] font-semibold text-sage-800">
+                                        <Clock size={13} strokeWidth={2}/>
+                                        {session}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="mt-4 text-[0.92rem] text-muted">-</p>
+                        )}
+
+                        <h3 className="mt-6 text-[0.72rem] font-bold tracking-[0.14em] text-muted uppercase">
+                            {t('temple.hallsCapacity')}
+                        </h3>
+                        <ul className="mt-2 flex list-none flex-col gap-3 p-0">
                             {temple.capacity.map((hall) => (
-                                <li key={hall.id} className="flex justify-between gap-3 border-b border-line-soft pb-1">
-                                    <span>{hall.label}</span>
-                                    <span className="font-semibold text-ink">{hall.seats} {t('temple.seats')}</span>
+                                <li key={hall.id} className="flex flex-col gap-1.5">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[0.96rem] text-ink">{hall.label}</span>
+                                        <span
+                                            className="rounded-md bg-cream px-2 py-0.5 text-[0.82rem] font-bold text-ink-soft">
+                                            {hall.seats} {t('temple.seats')}
+                                        </span>
+                                    </div>
+                                    <span aria-hidden="true"
+                                          className="h-1.5 w-full overflow-hidden rounded-full bg-line-soft">
+                                        <span
+                                            className="block h-full rounded-full bg-linear-to-r from-sage-500 to-sage-700"
+                                            style={{width: `${Math.round((seatCount(hall.seats) / busiestHall) * 100)}%`}}/>
+                                    </span>
                                 </li>
                             ))}
                         </ul>
                     </section>
 
-                    <section className="card p-5">
-                        <h2 className="font-temple text-[1.16rem] text-ink">{t('temple.facilities')}</h2>
-                        <ul className="mt-2 flex list-none flex-wrap gap-1.5 p-0">
+                    <section className="card min-w-0 p-4 sm:p-6">
+                        <PanelHeading
+                            icon={<Landmark size={18} strokeWidth={1.9}/>}
+                            title={t('temple.facilities')}
+                            aside={
+                                <span
+                                    className="rounded-full border border-line bg-cream px-2.5 py-0.5 text-[0.76rem] font-bold text-ink-soft">
+                                    {temple.facilities.length}
+                                </span>
+                            }/>
+
+                        <ul className="mt-4 flex list-none flex-wrap gap-1.5 p-0">
                             {temple.facilities.map((facility) => (
                                 <li key={facility}
-                                    className="rounded-md border border-line bg-white px-2.5 py-1 text-[0.88rem] text-ink-soft">
+                                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-[0.84rem] wrap-break-word text-ink-soft sm:text-[0.88rem]">
+                                    <Check size={12} strokeWidth={2.6} className="flex-none text-accent-green"/>
                                     {facility}
                                 </li>
                             ))}
                         </ul>
-                        <h3 className="mt-4 font-temple text-[1rem] text-ink">{t('temple.committee')}</h3>
-                        <ul className="mt-1.5 flex list-none flex-col gap-1 p-0 text-[0.93rem] text-ink-soft">
+
+                        <h3 className="mt-6 text-[0.72rem] font-bold tracking-[0.14em] text-muted uppercase">
+                            {t('temple.committee')}
+                        </h3>
+                        <ul className="mt-2 flex list-none flex-col gap-2 p-0">
                             {temple.committee.slice(0, 4).map((member) => (
                                 <li key={member.name}
-                                    className="flex flex-wrap justify-between gap-2 border-b border-line-soft pb-1">
-                                    <span className="font-semibold text-ink">{member.name}</span>
-                                    <span>{member.role}</span>
+                                    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl border border-line-soft bg-white px-3 py-2">
+                                    <span aria-hidden="true"
+                                          className="grid h-8 w-8 flex-none place-items-center rounded-full bg-sage-50 text-[0.7rem] font-bold text-sage-700 ring-1 ring-sage-200/70">
+                                        {initialsOf(member.name)}
+                                    </span>
+                                    <span className="min-w-0 flex-1 text-[0.94rem] font-semibold text-ink sm:truncate">
+                                        {member.name}
+                                    </span>
+                                    {/* On a phone the role drops to its own line under the name -
+                                        side by side, both had to be cut short. */}
+                                    <span
+                                        className="w-full pl-11 text-[0.74rem] text-muted sm:w-auto sm:max-w-[45%] sm:flex-none sm:truncate sm:pl-0 sm:text-right sm:text-[0.78rem]">{member.role}</span>
                                 </li>
                             ))}
                         </ul>
@@ -220,11 +417,7 @@ export const MyTemplePage = () => {
 }
 
 /** Ask for a temporary transfer, then watch the request until the temple admin decides. */
-const TransferPanel = ({
-                           currentTemple,
-                           options,
-                           requests,
-                       }: {
+const TransferPanel = ({currentTemple, options, requests}: {
     currentTemple: string
     options: Temple[]
     requests: ReturnType<typeof useTransferRequests>
@@ -253,27 +446,20 @@ const TransferPanel = ({
     }
 
     return (
-        <section className="card p-5">
-            <div className="flex items-start gap-3">
-                <span
-                    className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-accent-purple-50 text-accent-purple ring-1 ring-accent-purple/20">
-                    <ArrowRightLeft size={18} strokeWidth={1.9}/>
-                </span>
-                <div>
-                    <h2 className="font-temple text-[1.2rem] text-ink">{t('temple.transferTitle')}</h2>
-                    <p className="mt-0.5 text-[0.95rem] leading-relaxed text-ink-soft">
-                        {t('temple.transferIntro')}
-                    </p>
-                </div>
-            </div>
+        <section className="card min-w-0 p-4 sm:p-6">
+            <PanelHeading
+                icon={<ArrowRightLeft size={18} strokeWidth={1.9}/>}
+                title={t('temple.transferTitle')}
+                hint={t('temple.transferIntro')}/>
 
             {pending ? (
-                <p className="mt-4 flex items-start gap-2 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[0.95rem] text-status-blue">
+                <p className="mt-4 flex items-start gap-2 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[0.94rem] text-status-blue">
                     <Clock size={16} className="mt-0.5 flex-none"/>
                     {t('temple.requestPending')}
                 </p>
             ) : (
-                <div className="mt-4 grid gap-3 sm:grid-cols-[1.1fr_1.3fr_auto] sm:items-end">
+                <div
+                    className="mt-4 grid gap-3 rounded-2xl border border-line-soft bg-cream/40 p-3 sm:mt-5 sm:grid-cols-[1.1fr_1.3fr_auto] sm:items-end sm:p-4">
                     <TempleCombobox
                         id="transfer-temple"
                         label={t('temple.moveTo')}
@@ -285,52 +471,71 @@ const TransferPanel = ({
                         onCommit={(chosen) => setTarget(chosen)}
                         options={options}
                         language="en"/>
-                    <label className="flex flex-col gap-1">
-                        <span className="text-[0.8rem] font-semibold text-ink">{t('temple.whyMoving')}</span>
+                    <label className="flex flex-col">
+                        <span className="mb-2 block text-[1.02rem] leading-none text-ink">{t('temple.whyMoving')}</span>
                         <input
                             value={reason}
                             onChange={(event) => setReason(event.target.value)}
                             placeholder={t('temple.whyMovingPlaceholder')}
-                            className="rounded-xl border border-line bg-white px-3 py-2.5 text-[0.98rem] placeholder:text-[#8299a8] focus:outline-none"/>
+                            className="h-12 rounded-lg border border-[#6f9db8] bg-white px-3 text-[0.98rem] placeholder:text-[#8299a8] focus:border-sage-700 focus:shadow-[0_0_0_3px_rgba(2,132,199,.16)] focus:outline-none lg:h-10.5"/>
                     </label>
-                    <button className="btn btn-primary" onClick={submit} disabled={!target || !reason.trim()}>
+                    <button className="btn btn-primary h-12 w-full sm:w-auto lg:h-10.5" onClick={submit}
+                            disabled={!target || !reason.trim()}>
                         <Send size={15}/> {t('temple.sendRequest')}
                     </button>
                 </div>
             )}
 
             {sent && (
-                <p className="mt-3 flex items-center gap-2 text-[0.85rem] font-semibold text-accent-green">
+                <p className="mt-3 flex items-center gap-2 text-[0.86rem] font-semibold text-accent-green">
                     <Check size={15}/> {t('temple.requestSent')}
                 </p>
             )}
 
             {requests.length > 0 && (
-                <ul className="mt-4 flex list-none flex-col gap-2 border-t border-line-soft pt-4 p-0">
-                    {requests.map((request) => (
-                        <li key={request.id} className="rounded-xl border border-line bg-white px-4 py-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-[0.98rem] font-semibold text-ink">
-                                    {request.fromTemple} → {request.toTemple}
-                                </span>
-                                <span
-                                    className={`rounded-md border px-2 py-0.5 text-[0.76rem] font-bold ${STATUS_TONE[request.status]}`}>
-                                    {request.status}
-                                </span>
-                            </div>
-                            <p className="mt-1 text-[0.88rem] text-ink-soft">{request.reason}</p>
-                            <p className="mt-0.5 text-[0.8rem] text-muted">
-                                {request.id} · sent {prettyDate(request.submittedOn)}
-                                {request.reviewNote ? ` · note: ${request.reviewNote}` : ''}
-                            </p>
-                            {request.status === 'Rejected' && (
-                                <p className="mt-1 inline-flex items-center gap-1.5 text-[0.84rem] text-status-rose">
-                                    <X size={13}/> Not approved. You can send a new request.
+                <div className="mt-5 border-t border-line-soft pt-4">
+                    <h3 className="text-[0.72rem] font-bold tracking-[0.14em] text-muted uppercase">
+                        {t('temple.requestHistory')}
+                    </h3>
+                    <ul className="mt-2.5 flex list-none flex-col gap-2.5 p-0">
+                        {requests.map((request) => (
+                            <li key={request.id}
+                                className="rounded-xl border border-line bg-white px-4 py-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span
+                                        className="inline-flex min-w-0 flex-wrap items-center gap-2 text-[0.92rem] font-semibold wrap-break-word text-ink sm:text-[0.96rem]">
+                                        {request.fromTemple}
+                                        <span aria-hidden="true" className="text-muted">→</span>
+                                        {request.toTemple}
+                                    </span>
+                                    <span
+                                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem] font-bold ${STATUS_TONE[request.status]}`}>
+                                        <span aria-hidden="true"
+                                              className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[request.status]}`}/>
+                                        {request.status}
+                                    </span>
+                                </div>
+                                <p className="mt-1 text-[0.86rem] wrap-break-word text-ink-soft sm:text-[0.88rem]">{request.reason}</p>
+                                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[0.78rem] text-muted">
+                                    <span className="mono break-all">{request.id}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{t('transfer.sent')} {prettyDate(request.submittedOn)}</span>
+                                    {request.reviewNote && (
+                                        <>
+                                            <span aria-hidden="true">·</span>
+                                            <span>{request.reviewNote}</span>
+                                        </>
+                                    )}
                                 </p>
-                            )}
-                        </li>
-                    ))}
-                </ul>
+                                {request.status === 'Rejected' && (
+                                    <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.83rem] text-status-rose">
+                                        <X size={13}/> {t('temple.rejectedNote')}
+                                    </p>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             )}
         </section>
     )

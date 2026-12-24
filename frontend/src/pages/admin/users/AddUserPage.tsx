@@ -12,6 +12,7 @@ import {
 } from '../../../services/api.ts';
 import {useAuth} from '../../../context/AuthContext.tsx';
 import {useActiveTemple} from '../../../hooks/useActiveTemple.ts';
+import {useRailCollapsed} from '../../../hooks/useRailCollapsed'
 import {
     formatSriLankanNic,
     formatSriLankanPhone,
@@ -22,6 +23,8 @@ import {secureRandomString} from '../../../utils/cryptoRandom.ts';
 import {saveSessionUser} from '../../../utils/sessionCache.ts';
 
 export default function AddUserPage() {
+    /* The rail folds like the shell's: same hook, same stored choice, so this screen keeps the control. */
+    const {collapsed: railCollapsed, toggle: toggleRail} = useRailCollapsed()
     const navigate = useNavigate();
     const {t} = useTranslation();
     const {user} = useAuth();
@@ -349,7 +352,7 @@ export default function AddUserPage() {
 
             {/* ============ SHARED SACRED TEMPLE SIDEBAR (DESKTOP) ============ */}
             <div className="sticky top-0 hidden lg:block h-dvh shrink-0 self-start z-30">
-                <Sidebar/>
+                <Sidebar collapsed={railCollapsed} onToggleCollapse={toggleRail}/>
             </div>
 
             {/* ============ MOBILE SIDEBAR DRAWER ============ */}
@@ -370,7 +373,7 @@ export default function AddUserPage() {
 
                 {/* Add User Main Form Container - 1550px, matching AddFamilyPage and the User Management
             list, so every one of these screens shares one content width. */}
-                <main className="flex-1 p-6 lg:p-8 space-y-6 max-w-[1550px] w-full mx-auto">
+                <main className="flex-1 p-6 lg:p-8 space-y-6 w-full">
 
                     {/* Notification / Error Alerts */}
                     {notificationMsg && (

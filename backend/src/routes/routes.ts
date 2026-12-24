@@ -54,7 +54,18 @@ const resendLimit = limiter(
     15,
     "A few confirmation emails were already sent. Please wait 15 minutes."
 );
-const readLimit = limiter(60, 1, "Too many requests. Please try again in a minute.");
+/*
+ * Reads get their own, looser budget. A single dashboard visit asks for the session, the profile,
+ * the account's temples, the chosen record, the notification count and a dashboard payload at once -
+ * and the shell and the page header both mount hooks that ask again - so sixty reads a minute turned
+ * an ordinary refresh, or a second tab, into 429s. Four a second still stops a scraper; it no longer
+ * punishes the app for behaving normally. Override with READ_RATE_LIMIT_MAX when tuning a deployment.
+ */
+const readLimit = limiter(
+    Number(process.env.READ_RATE_LIMIT_MAX ?? 240),
+    1,
+    "Too many requests. Please try again in a minute."
+);
 const loginLimit = limiter(
     Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
     15,

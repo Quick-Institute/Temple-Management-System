@@ -407,7 +407,7 @@ export const AddTemplePage = () => {
         const frozen = record.status === 'Deletion requested'
         return (
             <AppShell footer={<TempleFooterWave/>}>
-                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                <div className="temple-info-scope flex w-full flex-col gap-4">
                     <div role="alert" className="section-card flex flex-col items-start gap-3 px-5 py-6">
                         <span className="flex items-start gap-2 text-[1rem] text-status-rose">
                             <CircleAlert size={19} className="mt-0.5 flex-none"/>
@@ -518,7 +518,7 @@ export const AddTemplePage = () => {
     if (loadingRecord) {
         return (
             <AppShell footer={<TempleFooterWave/>}>
-                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                <div className="temple-info-scope flex w-full flex-col gap-4">
                     <div className="section-card flex items-center gap-3 px-5 py-6 text-[1rem] text-ink-soft">
                         <span aria-hidden="true"
                               className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-sage-500"/>
@@ -532,7 +532,7 @@ export const AddTemplePage = () => {
     if (loadError) {
         return (
             <AppShell footer={<TempleFooterWave/>}>
-                <div className="temple-info-scope mx-auto flex max-w-[105rem] flex-col gap-4">
+                <div className="temple-info-scope flex w-full flex-col gap-4">
                     <div role="alert"
                          className="section-card flex flex-col items-start gap-3 px-5 py-6 text-[1rem] text-status-rose">
                         <span className="flex items-start gap-2">
@@ -595,7 +595,7 @@ export const AddTemplePage = () => {
 
     return (
         <AppShell footer={<TempleFooterWave/>}>
-            <div className="temple-portal temple-info-scope mx-auto flex w-full max-w-[1550px] flex-col gap-6">
+            <div className="temple-portal temple-info-scope flex w-full flex-col gap-6">
 
                 <PageHero
                     backTo={adminRoutes.templeInformation}

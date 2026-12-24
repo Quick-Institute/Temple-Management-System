@@ -6,9 +6,16 @@
  * password or the token. The token lives beside it in storage so later API calls (temple records,
  * audit log) can send it as a Bearer header.
  *
- * Two stores, as before: "remember me" writes to localStorage, a plain sign-in to sessionStorage.
- * Only one of them holds a session at a time, so a remembered login is not left behind in the tab's
- * storage when the next person signs in without ticking the box.
+ * One store, shared by every tab: localStorage. A plain sign-in used to be written to sessionStorage,
+ * which belongs to a single tab - so opening a second tab and typing the address showed the sign-in
+ * screen even though the person was still signed in. "Remember me" now changes the token's lifetime
+ * (the API issues a longer one) and the pre-filled box, not where the session is kept. The tab's own
+ * storage is still read, so a session written by an older build is not orphaned, and it is cleared
+ * whenever a new session is saved.
+ *
+ * Signing out clears both, and the tabs watch each other: `storage` events tell the other tabs, so a
+ * sign-out in one closes the others instead of leaving them on a dashboard whose every call is
+ * refused.
  */
 
 import type {DemoRole, DemoUser} from '../data/demoUsers'
@@ -26,6 +33,8 @@ const TOKEN_KEY = 'tms.session.token'
 const EXPIRES_KEY = 'tms.session.expiresAt'
 /* '1' while a Temple Admin's registration is still waiting for Quick Solutions (PVT) Ltd. */
 const PENDING_KEY = 'tms.session.pendingApproval'
+/* '1' when the session was started with "Remember me" ticked - read back when the session is rewritten. */
+const REMEMBERED_KEY = 'tms.session.remembered'
 /*
  * The "Remember me" answer itself, so the box comes back ticked the next time this browser opens the
  * sign-in screen instead of resetting to empty and quietly shortening the next session. It holds no
@@ -131,12 +140,13 @@ const storedExpired = (): boolean => {
 }
 
 /**
- * Puts a session in the store the "Remember me" answer asks for, and empties the other one.
+ * Saves the session where every tab can see it.
  *
- * localStorage survives a browser restart, sessionStorage does not - that is what the checkbox
- * changes on this side. The token's own lifetime is decided by the API (JWT_EXPIRES_IN versus
- * JWT_SESSION_EXPIRES_IN), and its `expiresAt` is kept here so a session that has run out is not
- * shown as signed in.
+ * It goes to localStorage whatever the checkbox said, because a session only belongs to one tab if it
+ * lives in sessionStorage - and then a second tab, or a link opened from an email, lands on the
+ * sign-in screen. "Remember me" still decides how long the token lasts (the API issues a short-lived
+ * one for a plain sign-in), and `expiresAt` is kept here so a token that has run out is not shown as
+ * signed in even before the API is asked.
  */
 const writeSession = (
     session: DemoUser,
@@ -145,19 +155,19 @@ const writeSession = (
     extra: { expiresAt?: string; pendingApproval?: boolean } = {},
 ): void => {
     const [local, sessionStore] = stores()
-    const target = remember ? local : sessionStore
-    const other = remember ? sessionStore : local
     try {
-        target.setItem(USER_KEY, JSON.stringify(session))
-        target.setItem(TOKEN_KEY, token)
-        if (extra.expiresAt) target.setItem(EXPIRES_KEY, extra.expiresAt)
-        else target.removeItem(EXPIRES_KEY)
-        if (extra.pendingApproval) target.setItem(PENDING_KEY, '1')
-        else target.removeItem(PENDING_KEY)
-        other.removeItem(USER_KEY)
-        other.removeItem(TOKEN_KEY)
-        other.removeItem(EXPIRES_KEY)
-        other.removeItem(PENDING_KEY)
+        local.setItem(USER_KEY, JSON.stringify(session))
+        local.setItem(TOKEN_KEY, token)
+        local.setItem(REMEMBERED_KEY, remember ? '1' : '0')
+        if (extra.expiresAt) local.setItem(EXPIRES_KEY, extra.expiresAt)
+        else local.removeItem(EXPIRES_KEY)
+        if (extra.pendingApproval) local.setItem(PENDING_KEY, '1')
+        else local.removeItem(PENDING_KEY)
+        /* A copy left in the tab by an older build must not outlive this answer. */
+        sessionStore.removeItem(USER_KEY)
+        sessionStore.removeItem(TOKEN_KEY)
+        sessionStore.removeItem(EXPIRES_KEY)
+        sessionStore.removeItem(PENDING_KEY)
     } catch {
         /* private mode - the session still works for this tab */
     }
@@ -244,7 +254,7 @@ export const authService = {
         try {
             const {user} = await authApi.me(token)
             const session = toSessionUser(user)
-            const remembered = Boolean(window.localStorage.getItem(USER_KEY))
+            const remembered = window.localStorage.getItem(REMEMBERED_KEY) === '1'
             writeSession(session, token, remembered, {
                 expiresAt: readExpiry() ?? undefined,
                 pendingApproval: authService.pendingApproval(),
@@ -281,7 +291,7 @@ export const authService = {
         const session = toSessionUser(user)
         const found = readStored()
         try {
-            const target = found?.store ?? window.sessionStorage
+            const target = found?.store ?? window.localStorage
             target.setItem(USER_KEY, JSON.stringify(session))
         } catch {
             /* private mode - the in-memory session still updates */
@@ -335,6 +345,7 @@ export const authService = {
                 store.removeItem(TOKEN_KEY)
                 store.removeItem(EXPIRES_KEY)
                 store.removeItem(PENDING_KEY)
+                store.removeItem(REMEMBERED_KEY)
             }
         } catch {
             /* nothing to clear */

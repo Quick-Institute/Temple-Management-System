@@ -1,19 +1,14 @@
 import {CalendarDays, Clock} from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { useAuth } from '../../../context/AuthContext'
-import {
-    resolveScopedTempleForUser,
-    type ScopedTempleInfo,
-    danaAdminApi,
-    familiesApi,
-} from '../../../services/api'
-import { useTranslation } from 'react-i18next'
-import { AssignedFamiliesPanel } from '../../../components/dana-admin/AssignedFamiliesPanel'
-import { DanaAdminHelp } from '../../../components/dana-admin/DanaAdminHelp'
-import { useShellFooter } from '../../../layouts/useShellFooter'
+import {useEffect, useMemo, useState} from 'react'
+import {useAuth} from '../../../context/AuthContext'
+import {danaAdminApi, familiesApi, resolveScopedTempleForUser, type ScopedTempleInfo,} from '../../../services/api'
+import {useTranslation} from 'react-i18next'
+import {AssignedFamiliesPanel} from '../../../components/dana-admin/AssignedFamiliesPanel'
+import {DanaAdminHelp} from '../../../components/dana-admin/DanaAdminHelp'
+import {useShellFooter} from '../../../layouts/useShellFooter'
 import TempleFooterWave from '../../../components/TempleFooterWave'
-import { DanaBarChart } from '../../../components/dana-admin/DanaBarChart'
-import { useActiveTemple } from '../../../hooks/useActiveTemple'
+import {DanaBarChart} from '../../../components/dana-admin/DanaBarChart'
+import {useActiveTemple} from '../../../hooks/useActiveTemple'
 import {
     addDays,
     addMonths,
@@ -29,12 +24,12 @@ import {
     fromIso,
     KIND_META,
     monthLabel,
+    replaceDanaData,
     startOfMonth,
     startOfWeek,
     today,
     useDanaAdmin,
     weekdayShort,
-    replaceDanaData,
 } from '../../../data/danaAdminStore'
 /*
  * Dana management - Temple Admin only.
@@ -54,8 +49,8 @@ import {
  */
 
 const KIND_COLOR: Record<DanaKind, { dot: string; chip: string }> = {
-    morning: { dot: '#c4741b', chip: 'bg-[#fbf0e0] text-[#8a4f12] border-[#e6cba9]' },
-    midday: { dot: '#2f6f52', chip: 'bg-[#e8f2ec] text-[#245640] border-[#b9d2c3]' },
+    morning: {dot: '#c4741b', chip: 'bg-[#fbf0e0] text-[#8a4f12] border-[#e6cba9]'},
+    midday: {dot: '#2f6f52', chip: 'bg-[#e8f2ec] text-[#245640] border-[#b9d2c3]'},
 }
 
 const STATUS_STYLE: Record<BookingStatus, string> = {
@@ -73,13 +68,13 @@ const BTN_GHOST = `${BUTTON_BASE} border-line bg-white text-ink-soft hover:borde
 const BTN_DANGER = `${BUTTON_BASE} border-[#e2b3b3] bg-white text-[#a3231c] hover:bg-[#fdeeee]`
 
 export const DanaManagementPage = () => {
-    const { t, i18n } = useTranslation()
+    const {t, i18n} = useTranslation()
     const locale = (i18n.language === 'si' ? 'si' : 'en') as 'en' | 'si'
-    const { temple } = useActiveTemple()
-    const { user } = useAuth()
+    const {temple} = useActiveTemple()
+    const {user} = useAuth()
 
     const [databaseTemple, setDatabaseTemple] = useState<ScopedTempleInfo | null>(null)
-    const { slots, bookings } = useDanaAdmin()
+    const {slots, bookings} = useDanaAdmin()
     const [dataRefreshKey, setDataRefreshKey] = useState(0)
     /*
      * Everything below reads one temple only: the day counts on the calendar, the place count on the
@@ -158,7 +153,7 @@ export const DanaManagementPage = () => {
                         fromDate,
                         toDate,
                     }),
-                    familiesApi.getAll({ templeId }),
+                    familiesApi.getAll({templeId}),
                 ])
 
                 if (cancelled) return
@@ -230,7 +225,7 @@ export const DanaManagementPage = () => {
     const monthDays = useMemo(() => {
         const total = daysInMonth(month)
         const firstWeekday = (fromIso(month).getDay() + 6) % 7
-        return { total, firstWeekday }
+        return {total, firstWeekday}
     }, [month])
 
     const monthSummaries = useMemo(() => {
@@ -263,7 +258,7 @@ export const DanaManagementPage = () => {
         setFlash('')
     }
 
-    
+
     /* ------------------------------ day actions ------------------------------ */
 
     const onAddSlot = async (kind: DanaKind) => {
@@ -428,7 +423,7 @@ export const DanaManagementPage = () => {
     /** Clicking a slot in the calendar: select the day and show who is assigned to that offering. */
     const openSlotFor = (date: string, kind: DanaKind) => {
         pickCell(date)
-        setOpenSlot({ date, kind })
+        setOpenSlot({date, kind})
     }
 
     /*
@@ -437,7 +432,7 @@ export const DanaManagementPage = () => {
      * (86rem), which left the dana calendar 144px narrower than the pages either side of it.
      */
     return (
-        <div className="mx-auto max-w-380 pb-10 text-[1rem]">
+        <div className="w-full pb-10 text-[1rem]">
             {/* ------------------------------- header ------------------------------- */}
             <div className="card p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -449,29 +444,29 @@ export const DanaManagementPage = () => {
                             <h1 className="text-[1.5rem] leading-tight font-bold text-[#0F172A]">
                                 {t('danaAdmin.title')}
                             </h1>
-                            <DanaAdminHelp />
+                            <DanaAdminHelp/>
                         </div>
                         <p className="mt-1 text-[1rem] text-ink-soft">
-                            {temple ? t('danaAdmin.subtitleTemple', { temple: temple.name }) : t('danaAdmin.subtitle')}
+                            {temple ? t('danaAdmin.subtitleTemple', {temple: temple.name}) : t('danaAdmin.subtitle')}
                         </p>
                     </div>
 
                     <div className="flex items-center gap-2">
                         <button type="button" className={BTN_GHOST} onClick={() => goMonth(-1)}
-                            aria-label={t('danaAdmin.prevMonth')}>←
+                                aria-label={t('danaAdmin.prevMonth')}>←
                         </button>
                         <span className="min-w-44 text-center text-[1.05rem] font-bold text-sage-900">
                             {monthLabel(month, locale)}
                         </span>
                         <button type="button" className={BTN_GHOST} onClick={() => goMonth(1)}
-                            aria-label={t('danaAdmin.nextMonth')}>→
+                                aria-label={t('danaAdmin.nextMonth')}>→
                         </button>
                         <button type="button" className={`${BTN_GHOST} ml-2`}
-                            onClick={() => {
-                                setMonth(startOfMonth(today()))
-                                setSelectedDate(today())
-                                setOpenSlot(null)
-                            }}>
+                                onClick={() => {
+                                    setMonth(startOfMonth(today()))
+                                    setSelectedDate(today())
+                                    setOpenSlot(null)
+                                }}>
                             {t('danaAdmin.today')}
                         </button>
                     </div>
@@ -479,7 +474,7 @@ export const DanaManagementPage = () => {
 
                 {(error || flash) && (
                     <p className={`mt-4 rounded-lg border px-3.5 py-2.5 text-[0.95rem] font-semibold ${error ? 'border-[#f1c2c2] bg-[#fdeeee] text-[#a3231c]' : 'border-[#b9d2c3] bg-[#e8f2ec] text-[#245640]'
-                        }`} role={error ? 'alert' : 'status'}>
+                    }`} role={error ? 'alert' : 'status'}>
                         {error || flash}
                     </p>
                 )}
@@ -499,7 +494,7 @@ export const DanaManagementPage = () => {
                         <div className="flex flex-wrap items-center gap-4 text-[0.88rem] text-ink-soft">
                             {DANA_KINDS.map((kind) => (
                                 <span key={kind} className="inline-flex items-center gap-1.5">
-                                    <span className="h-3 w-3 rounded-full" style={{ background: KIND_COLOR[kind].dot }} />
+                                    <span className="h-3 w-3 rounded-full" style={{background: KIND_COLOR[kind].dot}}/>
                                     {t(`danaAdmin.${kind}`)}
                                 </span>
                             ))}
@@ -514,11 +509,11 @@ export const DanaManagementPage = () => {
                     </div>
 
                     <div className="mt-1.5 grid grid-cols-7 gap-1.5">
-                        {Array.from({ length: monthDays.firstWeekday }).map((_, index) => (
-                            <div key={`blank-${index}`} className="min-h-26 rounded-lg bg-cream/40" />
+                        {Array.from({length: monthDays.firstWeekday}).map((_, index) => (
+                            <div key={`blank-${index}`} className="min-h-26 rounded-lg bg-cream/40"/>
                         ))}
 
-                        {Array.from({ length: monthDays.total }, (_, index) => {
+                        {Array.from({length: monthDays.total}, (_, index) => {
                             const day = index + 1
                             const date = `${month.slice(0, 7)}-${String(day).padStart(2, '0')}`
                             const summaries = monthSummaries.get(date) ?? []
@@ -533,7 +528,7 @@ export const DanaManagementPage = () => {
                                     className={`min-h-26 rounded-lg border p-1.5 transition ${isSelected
                                         ? 'border-sage-600 bg-lotus-50 ring-2 ring-sage-300'
                                         : 'border-line bg-white hover:border-sage-400'
-                                        }`}>
+                                    }`}>
                                     <button
                                         type="button"
                                         onClick={() => pickCell(date)}
@@ -551,7 +546,7 @@ export const DanaManagementPage = () => {
                                             if (!summary) {
                                                 return (
                                                     <span key={kind}
-                                                        className="block truncate rounded border border-dashed border-line px-1.5 py-0.5 text-[0.8rem] text-muted">
+                                                          className="block truncate rounded border border-dashed border-line px-1.5 py-0.5 text-[0.8rem] text-muted">
                                                         {t('danaAdmin.noSlots')}
                                                     </span>
                                                 )
@@ -620,34 +615,34 @@ export const DanaManagementPage = () => {
                                 return (
                                     <div key={kind} className="rounded-xl border border-dashed border-line p-3.5">
                                         <p className="text-[1rem] font-semibold text-ink-soft">
-                                            {t('danaAdmin.noSlotFor', { kind: t(`danaAdmin.${kind}`) })}
+                                            {t('danaAdmin.noSlotFor', {kind: t(`danaAdmin.${kind}`)})}
                                         </p>
                                         {adding === kind ? (
                                             <div className="mt-2 flex flex-wrap items-end gap-2">
                                                 <label className="text-[0.9rem] font-semibold text-ink-soft">
                                                     {t('danaAdmin.capacity')}
                                                     <input className={`${INPUT} mt-1 w-28`} type="number" min={1}
-                                                        max={200}
-                                                        value={newCapacity}
-                                                        onChange={(event) => setNewCapacity(event.target.value)} />
+                                                           max={200}
+                                                           value={newCapacity}
+                                                           onChange={(event) => setNewCapacity(event.target.value)}/>
                                                 </label>
                                                 <button type="button" className={BTN_PRIMARY}
-                                                    onClick={() => onAddSlot(kind)}>
+                                                        onClick={() => onAddSlot(kind)}>
                                                     {t('danaAdmin.add')}
                                                 </button>
                                                 <button type="button" className={BTN_GHOST}
-                                                    onClick={() => setAdding(null)}>
+                                                        onClick={() => setAdding(null)}>
                                                     {t('common.cancel')}
                                                 </button>
                                             </div>
                                         ) : (
                                             <button type="button" className={`${BTN_PRIMARY} mt-2`}
-                                                onClick={() => {
-                                                    setAdding(kind)
-                                                    setNewCapacity(String(KIND_META[kind].defaultCapacity))
-                                                    clearMessages()
-                                                }}>
-                                                {t('danaAdmin.addSlot', { kind: t(`danaAdmin.${kind}`) })}
+                                                    onClick={() => {
+                                                        setAdding(kind)
+                                                        setNewCapacity(String(KIND_META[kind].defaultCapacity))
+                                                        clearMessages()
+                                                    }}>
+                                                {t('danaAdmin.addSlot', {kind: t(`danaAdmin.${kind}`)})}
                                             </button>
                                         )}
                                     </div>
@@ -656,12 +651,12 @@ export const DanaManagementPage = () => {
 
                             return (
                                 <div key={kind}
-                                    className={`rounded-xl border p-3.5 transition ${isOpen ? 'border-sage-500 ring-2 ring-sage-200' : 'border-line'}`}>
+                                     className={`rounded-xl border p-3.5 transition ${isOpen ? 'border-sage-500 ring-2 ring-sage-200' : 'border-line'}`}>
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <div>
                                             <p className="flex items-center gap-2 text-[1.08rem] font-bold text-sage-900">
                                                 <span className="h-3 w-3 rounded-full"
-                                                    style={{ background: KIND_COLOR[kind].dot }} />
+                                                      style={{background: KIND_COLOR[kind].dot}}/>
                                                 {t(`danaAdmin.${kind}`)}
                                                 {record.closed && (
                                                     <span
@@ -676,11 +671,11 @@ export const DanaManagementPage = () => {
                                         </div>
 
                                         <button type="button" className={BTN_GHOST}
-                                            onClick={() => {
-                                                setOpenSlot(isOpen ? null : { date: selectedDate, kind })
-                                                clearMessages()
-                                            }}>
-                                            {isOpen ? t('danaAdmin.hideDevotees') : t('danaAdmin.devotees', { n: summary.booked })}
+                                                onClick={() => {
+                                                    setOpenSlot(isOpen ? null : {date: selectedDate, kind})
+                                                    clearMessages()
+                                                }}>
+                                            {isOpen ? t('danaAdmin.hideDevotees') : t('danaAdmin.devotees', {n: summary.booked})}
                                         </button>
                                     </div>
 
@@ -712,47 +707,47 @@ export const DanaManagementPage = () => {
                                         {editing?.id === record.id ? (
                                             <>
                                                 <input className={`${INPUT} w-28`} type="number" min={1} max={200}
-                                                    value={editing.value}
-                                                    onChange={(event) => setEditing({
-                                                        id: record.id,
-                                                        value: event.target.value
-                                                    })} />
+                                                       value={editing.value}
+                                                       onChange={(event) => setEditing({
+                                                           id: record.id,
+                                                           value: event.target.value
+                                                       })}/>
                                                 <button type="button" className={BTN_PRIMARY}
-                                                    onClick={() => onSaveCapacity(record.id)}>
+                                                        onClick={() => onSaveCapacity(record.id)}>
                                                     {t('common.save')}
                                                 </button>
                                                 <button type="button" className={BTN_GHOST}
-                                                    onClick={() => setEditing(null)}>
+                                                        onClick={() => setEditing(null)}>
                                                     {t('common.cancel')}
                                                 </button>
                                             </>
                                         ) : (
                                             <>
                                                 <button type="button" className={BTN_GHOST}
-                                                    onClick={() => setEditing({
-                                                        id: record.id,
-                                                        value: String(record.capacity)
-                                                    })}>
+                                                        onClick={() => setEditing({
+                                                            id: record.id,
+                                                            value: String(record.capacity)
+                                                        })}>
                                                     {t('danaAdmin.editCapacity')}
                                                 </button>
                                                 <button type="button" className={BTN_GHOST}
-                                                    onClick={() => onToggleClosed(record.id, record.closed)}>
+                                                        onClick={() => onToggleClosed(record.id, record.closed)}>
                                                     {record.closed ? t('danaAdmin.reopen') : t('danaAdmin.close')}
                                                 </button>
                                                 {armedDelete === record.id ? (
                                                     <>
                                                         <button type="button" className={BTN_DANGER}
-                                                            onClick={() => onDeleteSlot(record.id)}>
+                                                                onClick={() => onDeleteSlot(record.id)}>
                                                             {t('danaAdmin.confirmDelete')}
                                                         </button>
                                                         <button type="button" className={BTN_GHOST}
-                                                            onClick={() => setArmedDelete(null)}>
+                                                                onClick={() => setArmedDelete(null)}>
                                                             {t('common.cancel')}
                                                         </button>
                                                     </>
                                                 ) : (
                                                     <button type="button" className={BTN_DANGER}
-                                                        onClick={() => setArmedDelete(record.id)}>
+                                                            onClick={() => setArmedDelete(record.id)}>
                                                         {t('danaAdmin.delete')}
                                                     </button>
                                                 )}
@@ -798,7 +793,7 @@ export const DanaManagementPage = () => {
                                 onClick={() => setGranularity(option)}
                                 aria-pressed={granularity === option}
                                 className={`rounded-md px-3.5 py-1.5 text-[0.95rem] font-bold transition ${granularity === option ? 'bg-white text-sage-900 shadow-sm' : 'text-ink-soft hover:text-sage-900'
-                                    }`}>
+                                }`}>
                                 {t(`danaAdmin.per${option === 'day' ? 'Day' : option === 'week' ? 'Week' : 'Month'}`)}
                             </button>
                         ))}
@@ -806,9 +801,9 @@ export const DanaManagementPage = () => {
                 </div>
 
                 <p className="mt-1.5 text-[0.95rem] text-ink-soft">
-                    {granularity === 'day' && t('danaAdmin.chartScopeWeek', { from: dayLabel(startOfWeek(selectedDate), locale) })}
-                    {granularity === 'week' && t('danaAdmin.chartScopeMonth', { month: monthLabel(month, locale) })}
-                    {granularity === 'month' && t('danaAdmin.chartScopeYear', { year: selectedDate.slice(0, 4) })}
+                    {granularity === 'day' && t('danaAdmin.chartScopeWeek', {from: dayLabel(startOfWeek(selectedDate), locale)})}
+                    {granularity === 'week' && t('danaAdmin.chartScopeMonth', {month: monthLabel(month, locale)})}
+                    {granularity === 'month' && t('danaAdmin.chartScopeYear', {year: selectedDate.slice(0, 4)})}
                 </p>
 
                 <div className="mt-5">
