@@ -16,6 +16,7 @@ import {TempleListPage} from '../pages/temple/temple.list'
 import {TempleModulePage} from '../pages/temple/temple.module'
 import {MyTemplePage} from '../pages/temple/temple.mine'
 import {SettingsPage} from '../pages/settings.page'
+import {PlatformSettingsPage} from '../pages/platform-settings.page'
 import {adminRoutes} from './adminRoutes'
 import {authRoutes} from './authRoutes'
 import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
@@ -252,6 +253,13 @@ export const AppRoutes = () => (
                 {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
                 <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
                 <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
+                {/*
+                  * A separate screen, not a mode of the one above: it edits the deployment, and only
+                  * the Super Administrator may open it. The guard mirrors the server's own check.
+                  */}
+                <Route path={adminRoutes.platformSettings}
+                       element={<RequirePermission
+                           permission="managePlatformSettings"><PlatformSettingsPage/></RequirePermission>}/>
                 <Route path={adminRoutes.myFamily}
                        element={<RequirePermission
                            permission="changeRegisteredTemple"><MyFamilyPage/></RequirePermission>}/>

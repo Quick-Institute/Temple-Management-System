@@ -6,6 +6,7 @@ import {destroyFile, uploadFile} from "../services/uploads.js";
 import ApiError from "../utils/errors.js";
 import {normalisePhone, PHONE_MESSAGE} from "../utils/phone.js";
 import {readPreferencesPatch} from "../utils/notificationPreferences.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 
 /*
  * The Settings page - everything a signed-in person may change about themselves.
@@ -128,8 +129,8 @@ export const changePassword = async (req: AuthedRequest, res: Response) => {
     if (!newPassword) errors.newPassword = "Choose a new password.";
     if (Object.keys(errors).length > 0) throw ApiError.badRequest("Validation failed.", errors);
 
-    /* The policy from utils/password.ts, reported one rule per message. */
-    const rules = validatePassword(newPassword);
+    /* The policy the Super Administrator configured, reported one rule per message. */
+    const rules = validatePassword(newPassword, await PlatformSettings.passwordPolicy());
     if (rules.length > 0) throw ApiError.badRequest("Validation failed.", {newPassword: rules[0]});
 
     /*

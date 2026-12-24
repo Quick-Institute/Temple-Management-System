@@ -71,6 +71,13 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations'},
         {label: 'Suggestions', icon: 'announcements', to: '/suggestions-management', permission: 'manageSuggestions'},
         {label: 'Audit Logs', icon: 'audit', to: '/reports', permission: 'viewPlatformAudit'},
+        /* The system as a whole - the only role that holds managePlatformSettings. */
+        {
+            label: 'Platform Settings',
+            icon: 'platform',
+            to: '/platform-settings',
+            permission: 'managePlatformSettings'
+        },
         {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     templeAdmin: [

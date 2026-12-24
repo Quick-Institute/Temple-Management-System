@@ -1,6 +1,7 @@
 import type {Request, Response} from "express";
 import type {AuthedRequest} from "../middleware/auth.js";
 import * as TempleRecord from "../models/TempleRecord.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 import {validateCoAdmin, validateCoAdminPatch, validateTempleRecord} from "../utils/templeRecordValidation.js";
 import ApiError from "../utils/errors.js";
 import {
@@ -607,7 +608,12 @@ export const confirmDeletion = async (req: AuthedRequest, res: Response) => {
     assertStatus(temple, ["Deletion requested"], "delete");
 
     const deletionScheduledOn = dayString();
-    const deleteAfter = dayString(TempleRecord.DELETION_GRACE_DAYS);
+    /*
+     * The window is the platform's, not this file's: a Super Administrator who needs longer than
+     * three days to be sure of a deletion changes it on Platform Settings, and the next confirmed
+     * deletion uses it. Already-scheduled temples keep the date they were promised.
+     */
+    const deleteAfter = dayString(await PlatformSettings.deletionGraceDays());
 
     const updated = await TempleRecord.setStatus(id, {
         status: "Deletion scheduled",

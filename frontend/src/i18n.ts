@@ -103,6 +103,16 @@ const resources = {
 /** Where the chosen language is remembered, shared with the older screens. */
 export const LANGUAGE_KEY = 'temple_lang';
 
+/** Null when nothing has been chosen yet, so the platform default can apply. */
+export const storedLanguage = (): Locale | null => {
+    try {
+        const stored = localStorage.getItem(LANGUAGE_KEY);
+        return stored === 'si' || stored === 'en' ? stored : null;
+    } catch {
+        return null;
+    }
+};
+
 export const readLanguage = (): Locale => {
     try {
         return localStorage.getItem(LANGUAGE_KEY) === 'si' ? 'si' : 'en';
@@ -115,15 +125,34 @@ export const readLanguage = (): Locale => {
  * Sinhala needs its own face: Petrona only carries Latin letters, so the browser falls back to a
  * Sinhala font for those glyphs. Setting `lang` on <html> is what tells it to.
  */
-const applyLanguage = (language: string) => {
+const applyLanguage = (language: string, remember = true) => {
     const next: Locale = language === 'si' ? 'si' : 'en';
     document.documentElement.lang = next;
     document.documentElement.dataset.lang = next;
+    if (!remember) return;
     try {
         localStorage.setItem(LANGUAGE_KEY, next);
     } catch {
         /* private mode - the choice still applies for this session */
     }
+};
+
+/**
+ * Switches the screens and, unless told not to, remembers the choice.
+ *
+ * `remember: false` is for the platform default: a first visit that starts in the administrator's
+ * language must not lock that visitor into it, or the default could never be changed again for
+ * anyone who had ever used the app.
+ */
+/* Set while a change is being made that must not be remembered; the listener below reads it. */
+let suppressRemember = false;
+
+export const setLanguage = (language: Locale, remember = true): void => {
+    suppressRemember = !remember;
+    void i18n.changeLanguage(language).finally(() => {
+        suppressRemember = false;
+    });
+    applyLanguage(language, remember);
 };
 
 i18n.use(initReactI18next).init({
@@ -143,6 +172,6 @@ i18n.use(initReactI18next).init({
 });
 
 applyLanguage(i18n.language);
-i18n.on('languageChanged', applyLanguage);
+i18n.on('languageChanged', (language: string) => applyLanguage(language, !suppressRemember));
 
 export default i18n;

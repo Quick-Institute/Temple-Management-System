@@ -1,4 +1,4 @@
-import {validatePassword} from "./password.js";
+import {type PasswordPolicy, validatePassword} from "./password.js";
 import {normalisePhone, PHONE_MESSAGE} from "./phone.js";
 import {
     ADMIN_DESIGNATIONS,
@@ -104,7 +104,11 @@ const listForHumans = (values: readonly string[]): string =>
         ? values.join("")
         : `${values.slice(0, -1).join(", ")} or ${values[values.length - 1]}`;
 
-export function validateRegistration(body: RegistrationInput): ValidationResult {
+export function validateRegistration(
+    body: RegistrationInput,
+    /* The platform policy, when the caller could reach it; the built-in one otherwise. */
+    passwordPolicy?: PasswordPolicy,
+): ValidationResult {
     const errors: Record<string, string> = {};
 
     const role = str(body.role) as RegistrationRole;
@@ -153,7 +157,7 @@ export function validateRegistration(body: RegistrationInput): ValidationResult 
     if (!phone) errors.phone = "Phone number is required.";
     else if (!phoneNormalised) errors.phone = PHONE_MESSAGE;
 
-    const passwordErrors = validatePassword(password);
+    const passwordErrors = validatePassword(password, passwordPolicy);
     if (passwordErrors.length > 0) errors.password = passwordErrors.join(" ");
 
     if (!confirmPassword) errors.confirmPassword = "Please confirm your password.";

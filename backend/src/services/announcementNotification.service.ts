@@ -3,6 +3,7 @@ import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
 import {allowsNotice, normalisePreferences} from "../utils/notificationPreferences.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 
 type Recipient = {
     id: string;
@@ -92,6 +93,7 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             [input.templeId, input.audienceType, village, specificIds]
         );
         eligibleRecipients = rows.length;
+        const mailEnabled = await PlatformSettings.emailEnabled();
 
         for (const recipient of rows) {
             try {
@@ -130,7 +132,11 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
                     emailSuppressed += 1;
                     continue;
                 }
-                if (!mailConfigured() || !recipient.email_verified) continue;
+                /*
+                 * The platform switch is the outer gate: with mail off for the deployment, a
+                 * person's own "email me" cannot overrule it. In-app notices are unaffected.
+                 */
+                if (!mailEnabled || !mailConfigured() || !recipient.email_verified) continue;
 
                 const emailNotice = await Notification.claimEmailNotification({
                     templeId: input.templeId,
@@ -173,7 +179,9 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
 /** Retry SMTP failures with a bounded number of recorded attempts. */
 export const retryFailedCommunicationEmails = async (): Promise<void> => {
     if (!mailConfigured()) return;
-    const notices = await Notification.claimFailedEmailRetries(50);
+    /* Neither the platform switch nor the attempt budget is this file's to decide. */
+    if (!(await PlatformSettings.emailEnabled())) return;
+    const notices = await Notification.claimFailedEmailRetries(50, await PlatformSettings.emailRetryAttempts());
     for (const notice of notices) {
         try {
             await deliverEmailNotice(notice);
