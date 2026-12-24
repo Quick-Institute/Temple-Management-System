@@ -1,12 +1,13 @@
-import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import {Router} from "express";
+import {rateLimit} from "express-rate-limit";
 import * as authController from "../controllers/auth.js";
+import * as socialAuthController from "../controllers/socialAuth.js";
 import * as templesController from "../controllers/temples.js";
 import * as registrationController from "../controllers/registration.js";
 import * as templeRecordsController from "../controllers/templeRecords.js";
 import * as approvalsController from "../controllers/templeAdminApprovals.js";
 import profileRoutes from "./profile.routes.js";
-import {auth} from "../middleware/auth.js";
+import {auth, identify} from "../middleware/auth.js";
 import * as dashboardController from "../controllers/dashboard.controller.js";
 import * as danaController from "../controllers/dana.controller.js";
 import * as danaAdminController from "../controllers/danaAdmin.controller.js";
@@ -23,7 +24,7 @@ const limiter = (limit: number, windowMinutes: number, message: string) =>
         limit,
         standardHeaders: true,
         legacyHeaders: false,
-        message: { success: false, message },
+        message: {success: false, message},
     });
 
 /* Registration is the endpoint worth abusing, so it is the tightest. */
@@ -64,6 +65,15 @@ const writeLimit = limiter(
     15,
     "Too many temple changes. Please wait a few minutes and try again."
 );
+/*
+ * The Google hand-off: start, callback and exchange. Tighter than the general write limit, because
+ * every attempt costs a redirect through Google and a token exchange on this server.
+ */
+const oauthLimit = limiter(
+    Number(process.env.OAUTH_RATE_LIMIT_MAX ?? 30),
+    15,
+    "Too many sign-in attempts with Google. Please wait a few minutes and try again."
+);
 
 /* /api/health is owned by the admin module (src/routes/health.routes.ts), so it is not repeated here. */
 
@@ -79,6 +89,38 @@ r.post("/auth/reset-password", resetSubmitLimit, authController.resetPassword);
 r.get("/auth/mail-status", readLimit, authController.mailStatus);
 
 r.get("/auth/me", readLimit, auth, authController.me);
+
+/* ----------------------- Google and Facebook sign-in -------------------- */
+/*
+ * A provider proves who somebody is; it never decides what they may do (see utils/oauthRules.ts).
+ * Both providers share these routes - the path segment picks the driver - so neither can grow a rule
+ * the other does not have.
+ *
+ *   providers - which providers this deployment has configured, for drawing the buttons
+ *   status    - the same answer for one provider (feature flag + credentials present)
+ *   start     - builds the authorization URL and remembers the attempt (state, nonce, PKCE for Google)
+ *   callback  - the provider sends the browser here; verifies the identity, then redirects to the frontend
+ *   exchange  - trades the callback's single-use code for the application's own JWT
+ *   link      - what this account has attached, and how to detach it
+ *
+ * `identify` (not `auth`) sits on start: signing in needs no token, linking one does, and the
+ * controller refuses a link attempt without an account.
+ */
+r.get("/auth/social/providers", readLimit, socialAuthController.providers);
+
+/*
+ * `:provider` is `google` or `facebook` - anything else is a 404 with a code, not a 500.
+ */
+r.get("/auth/:provider/status", readLimit, socialAuthController.status);
+r.get("/auth/:provider/start", oauthLimit, identify, socialAuthController.start);
+r.get("/auth/:provider/callback", oauthLimit, socialAuthController.callback);
+r.post("/auth/:provider/exchange", oauthLimit, socialAuthController.exchange);
+r.get("/auth/:provider/link", readLimit, auth, socialAuthController.linkStatus);
+r.delete("/auth/:provider/link", writeLimit, auth, socialAuthController.unlink);
+
+/* Profile completion for provider accounts - server-side, not a browser draft. */
+r.get("/auth/profile-completion", readLimit, auth, socialAuthController.readProfileCompletion);
+r.put("/auth/profile-completion", writeLimit, auth, socialAuthController.saveProfileCompletion);
 
 /* --------------------------- own settings ----------------------------- */
 /* The Settings page: profile, password and preferences for the account in the token. */

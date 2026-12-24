@@ -51,14 +51,29 @@ export const MyTemplePage = () => {
     const {t} = useTranslation()
     const {user} = useAuth()
     const {role} = usePermissions()
-    const {records, activeTemple} = useTemples()
+    const {records} = useTemples()
     const requests = useTransferRequests()
 
     const templeName = useMyTempleName(user?.identifier, user?.templeName)
-    const temple =
-        records.find((record) => record.name === templeName) ??
-        activeTemple ??
-        records[0]
+
+    /*
+     * Whether this account is actually attached to a temple - the API is the source of truth.
+     * authService writes the user's templeId ('' when there is none) and "Temple not set" for the
+     * name, which is what a Google or Facebook sign-up that skipped the profile form looks like.
+     *
+     * The page used to end its lookup with `records[0]`, the first seeded temple, so a brand-new
+     * account was shown another temple's halls, committee and dana sessions as if they were its own.
+     * A missing link now falls through to the message below instead of to somebody else's record.
+     */
+    const linkedName = (user?.templeName ?? '').trim()
+    const hasName = linkedName !== '' && linkedName.toLowerCase() !== 'temple not set'
+    /* templeId is '' only when the API reported no temple at all; a session saved by an older
+     * build simply omits the key, and such a session must not be treated as unlinked. */
+    const isLinked = hasName && user?.templeId !== ''
+
+    const temple = isLinked
+        ? records.find((record) => record.name === (templeName || linkedName)) ?? null
+        : null
 
     const isFamily = role === 'family'
 
@@ -79,13 +94,20 @@ export const MyTemplePage = () => {
         }))
 
     if (!temple) {
+        /*
+         * Two different situations, two different sentences: the account has no temple at all (the
+         * usual case for a provider sign-up that skipped the profile form, and something only a Temple
+         * Admin can fix), or it is linked to a temple this browser could not load.
+         */
         return (
             <AppShell>
                 <div className="card mx-auto max-w-160 p-8 text-center">
                     <CircleAlert className="mx-auto text-status-amber"/>
-                    <h1 className="mt-2 font-temple text-[1.3rem] text-ink">{t('temple.noTempleLinked')}</h1>
+                    <h1 className="mt-2 font-temple text-[1.3rem] text-ink">
+                        {t(isLinked ? 'temple.recordUnavailable' : 'temple.noTempleLinked')}
+                    </h1>
                     <p className="mt-1 text-[0.98rem] text-ink-soft">
-                        {t('temple.noTempleHelp')}
+                        {t(isLinked ? 'temple.recordUnavailableHelp' : 'temple.noTempleHelp')}
                     </p>
                 </div>
             </AppShell>

@@ -1,6 +1,6 @@
 import {createContext, type ReactNode, useContext, useEffect, useMemo, useState} from 'react'
 import {authService, type LoginCredentials} from '../services/authService'
-import type {ApiUser} from '../services/authApi'
+import type {ApiUser, SocialProviderKey} from '../services/authApi'
 import {clearDraft} from '../data/profileCompletion'
 import type {DemoUser} from '../data/demoUsers'
 
@@ -13,6 +13,12 @@ type AuthContextValue = {
     /** A Temple Admin signs in before approval; every operation is refused until it comes. */
     pendingApproval: boolean
     signIn: (credentials: LoginCredentials) => Promise<DemoUser>
+    /**
+     * Finishes a Google or Facebook sign-in with the callback's one-time code.
+     *
+     * It produces the same session as `signIn`: the screens and guards cannot tell the two apart.
+     */
+    signInWithProvider: (provider: SocialProviderKey, code: string) => Promise<DemoUser>
     signOut: () => void
     /** Replaces the session user after the Settings page saves a new name or phone number. */
     applyProfile: (profile: ApiUser) => void
@@ -54,6 +60,18 @@ export const AuthProvider = ({children}: { children: ReactNode }) => {
             try {
                 /* Throws an ApiRequestError when the API refuses - the screen shows its message. */
                 const signedIn = await authService.login(credentials)
+                setUser(signedIn)
+                setToken(authService.token())
+                setPendingApproval(authService.pendingApproval())
+                return signedIn
+            } finally {
+                setIsSigningIn(false)
+            }
+        },
+        signInWithProvider: async (provider, code) => {
+            setIsSigningIn(true)
+            try {
+                const signedIn = await authService.socialSignIn(provider, code)
                 setUser(signedIn)
                 setToken(authService.token())
                 setPendingApproval(authService.pendingApproval())

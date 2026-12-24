@@ -6,7 +6,7 @@ import {LotusMark} from '../../components/AuthIcons'
 import {LanguageToggle} from '../../components/LanguageToggle'
 import {SelectField} from '../../components/SelectField'
 import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
-import {districtOptions, findTempleByCode, TEMPLES} from '../../data/temples'
+import {districtOptions, TEMPLES} from '../../data/temples'
 import {
     type CompletionField,
     type CompletionRole,
@@ -18,7 +18,7 @@ import {useAuth} from '../../context/AuthContext'
 import {authRoutes} from '../../routes/authRoutes'
 
 /*
- * Profile completion portal - the step after "Continue with Google / Facebook".
+ * Profile completion portal - the step after "Continue with Google".
  *
  * A provider gives back a name and an email address and nothing else. The temple account still needs
  * a phone number, a temple, an address and so on, so this screen asks for exactly those fields:
@@ -31,7 +31,9 @@ import {authRoutes} from '../../routes/authRoutes'
  * reminding them, and the screens that cannot work without the details send them back here with
  * "fill this in to continue".
  *
- * Nothing is sent to the server - the draft lives in localStorage (see data/profileCompletion.ts).
+ * Every answer is saved against the account (`PUT /api/auth/profile-completion`), so the state follows
+ * the person to another device instead of living in one browser's localStorage. The name and the email
+ * shown at the top are the ones Google verified and cannot be edited here.
  */
 
 const CARD =
@@ -69,7 +71,7 @@ export const CompleteProfilePage = () => {
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const {user} = useAuth()
-    const {draft, status, missing, save, skip, patch} = useProfileCompletion()
+    const {draft, status, missing, save, skip, patch, loading, error} = useProfileCompletion()
 
     const reason = params.get('reason') ?? 'welcome'
     const returnTo = params.get('returnTo') || (user ? homeFor(user.role) : '/dashboard')
@@ -77,12 +79,29 @@ export const CompleteProfilePage = () => {
 
     const [errors, setErrors] = useState<Errors>({})
     const [flash, setFlash] = useState('')
+    const [saving, setSaving] = useState(false)
 
     const districts = useMemo(() => districtOptions('en'), [])
     const templeCodes = useMemo(() => TEMPLES.map((temple) => temple.code), [])
 
-    /* No social sign-up in progress - the visitor typed the URL or cleared the browser data. */
-    if (!draft) {
+    /* Reading the account. */
+    if (loading && !draft) {
+        return (
+            <AuthShell variant="signup">
+                <div className={CARD}>
+                    <header className="text-center">
+                        <LotusMark width={168} className="mx-auto mb-1"/>
+                        <h1 className={AUTH_HEADING}>{t('complete.loadingTitle')}</h1>
+                        <p className={AUTH_SUBTITLE} role="status">{t('complete.loadingBody')}</p>
+                    </header>
+                </div>
+            </AuthShell>
+        )
+    }
+
+    /* The read failed, or this account did not come from a provider - either way there is nothing
+       to complete here, and guessing would be worse than saying so. */
+    if (!draft || !draft.provider) {
         return (
             <AuthShell variant="signup">
                 <div className={CARD}>
@@ -90,7 +109,7 @@ export const CompleteProfilePage = () => {
                     <header className="text-center">
                         <LotusMark width={168} className="mx-auto mb-1"/>
                         <h1 className={AUTH_HEADING}>{t('complete.emptyTitle')}</h1>
-                        <p className={AUTH_SUBTITLE}>{t('complete.emptyBody')}</p>
+                        <p className={AUTH_SUBTITLE}>{error || t('complete.emptyBody')}</p>
                     </header>
                     <Link className={`${PRIMARY} mt-6`} to={authRoutes.login}>{t('complete.emptyAction')}</Link>
                 </div>
@@ -117,8 +136,8 @@ export const CompleteProfilePage = () => {
         if (!draft.designation.trim()) next.designation = t('complete.errRequired')
 
         if (role !== 'temple-admin') {
+            /* The API decides whether the code exists; this screen only checks that one was typed. */
             if (!draft.templeCode.trim()) next.templeCode = t('complete.errRequired')
-            else if (!findTempleByCode(draft.templeCode.trim())) next.templeCodeUnknown = t('complete.errTempleUnknown')
             if (!draft.village.trim()) next.village = t('complete.errRequired')
             if (!draft.district.trim()) next.district = t('complete.errRequired')
         }
@@ -135,7 +154,7 @@ export const CompleteProfilePage = () => {
         return next
     }
 
-    const onSave = (event: FormEvent) => {
+    const onSave = async (event: FormEvent) => {
         event.preventDefault()
         const found = validate()
         setErrors(found)
@@ -144,10 +163,26 @@ export const CompleteProfilePage = () => {
             return
         }
 
-        const result = save()
-        if (result.missing.length === 0) {
-            if (reason === 'blocked') setFlash(t('complete.savedContinue'))
-            navigate(returnTo, {replace: true})
+        setSaving(true)
+        try {
+            const result = await save()
+
+            /* Anything the API refused comes back keyed exactly like these fields. */
+            if (Object.keys(result.errors).length > 0) {
+                setErrors(result.errors as Errors)
+                setFlash(result.message ?? t('complete.saveFailed'))
+                return
+            }
+
+            if (result.missing.length === 0) {
+                if (reason === 'blocked') setFlash(t('complete.savedContinue'))
+                navigate(returnTo, {replace: true})
+                return
+            }
+
+            setFlash(result.message ?? t('complete.saveIncomplete', {count: result.missing.length}))
+        } finally {
+            setSaving(false)
         }
     }
 
@@ -157,6 +192,8 @@ export const CompleteProfilePage = () => {
     }
 
     const role = draft.role
+    /* Google sent one word, so the surname has to be asked for (see the field below). */
+    const needsLastName = draft.providerName.trim().split(/\s+/).length < 2
     const showTemple = role !== '' && role !== 'temple-admin'
     const showFamily = role === 'family-user'
     const showCommittee = role === 'committee-member'
@@ -221,6 +258,23 @@ export const CompleteProfilePage = () => {
                 </div>
 
                 <form className="mt-5 space-y-4" onSubmit={onSave} noValidate>
+                    {/*
+                      Google allows a single-word display name, but a temple account keeps a first and a
+                      last name. It is the one part of the name nobody else can supply, so it is asked
+                      for - and only then; every other name field is read-only above.
+                    */}
+                    {needsLastName && (
+                        <div>
+                            <label className={LABEL} htmlFor="cp-last-name">{t('complete.fieldLastName')}</label>
+                            <div className={FIELD}>
+                                <input id="cp-last-name" className={INPUT} autoComplete="family-name"
+                                       value={draft.lastName}
+                                       onChange={(event) => set('lastName', event.target.value)}/>
+                            </div>
+                            <p className="mt-1 text-[0.76rem] text-[#5b7285]">{t('complete.hintLastName')}</p>
+                            {errors.lastName && <p className={ERROR} role="alert">{errors.lastName}</p>}
+                        </div>
+                    )}
                     {/* Role decides which of the fields below are needed. */}
                     <fieldset>
                         <legend className={LABEL}>{t('complete.fieldRole')}</legend>
@@ -368,7 +422,31 @@ export const CompleteProfilePage = () => {
                         <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-sage-600"
                                checked={draft.agreedToTerms}
                                onChange={(event) => set('agreedToTerms', event.target.checked)}/>
-                        <span>{t('complete.terms')}</span>
+                        {/*
+                         * The sentence used to be one string, so "terms of use" and "privacy policy" sat in the
+                         * text as words that led nowhere. They are the project's own public pages
+                         * (/terms and /privacy, the same two links the register form draws), opened in a new
+                         * tab so a half-filled portal is never thrown away by reading them.
+                         */}
+                        <span>
+                            {t('complete.termsPrefix')}{' '}
+                            <Link
+                                to={authRoutes.terms}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-bold text-[#1d5b78] underline underline-offset-2 hover:text-sage-700">
+                                {t('complete.termsLink')}
+                            </Link>{' '}
+                            {t('complete.termsAnd')}{' '}
+                            <Link
+                                to={authRoutes.privacy}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-bold text-[#1d5b78] underline underline-offset-2 hover:text-sage-700">
+                                {t('complete.privacyLink')}
+                            </Link>
+                            {t('complete.termsSuffix')}
+                        </span>
                     </label>
                     {errors.agreedToTerms && <p className={ERROR} role="alert">{errors.agreedToTerms}</p>}
 
@@ -377,7 +455,9 @@ export const CompleteProfilePage = () => {
                            role="status">{flash}</p>
                     )}
 
-                    <button type="submit" className={PRIMARY}>{t('complete.saveAction')}</button>
+                    <button type="submit" className={PRIMARY} disabled={saving}>
+                        {saving ? t('complete.savingAction') : t('complete.saveAction')}
+                    </button>
                     <button type="button" className={SECONDARY} onClick={onSkip}>{t('complete.skipAction')}</button>
 
                     <p className="text-center text-[0.78rem] leading-relaxed text-[#5b7285]">

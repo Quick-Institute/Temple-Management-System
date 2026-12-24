@@ -333,7 +333,7 @@ function UsersByRole({counts}: { counts?: SuperAdminDashboardData['roles'] }) {
 }
 
 function RecentRegistrations({rows}: { rows: SuperAdminDashboardData['registrations'] }) {
-    const registrations = rows.map(row => ({...row, date: shortDate(row.date), location: row.location || '—'}));
+    const registrations = rows.map(row => ({...row, date: shortDate(row.date), location: row.location || '-'}));
     const cell = 'px-3 py-2.5 align-middle @max-[29rem]:px-2';
     const compactHidden = '@max-[29rem]:hidden';
     return (

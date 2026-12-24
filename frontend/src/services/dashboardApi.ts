@@ -90,7 +90,7 @@ export const dashboardApi = {
 
 /** "14:30" -> "02:30 PM". */
 export const clock = (time: string | null | undefined): string => {
-    if (!time) return '—';
+    if (!time) return '-';
     const [hour, minute] = time.split(':').map(Number);
     return `${String(hour % 12 || 12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 };

@@ -1,9 +1,11 @@
-import {useState} from 'react'
-import {Link, Navigate, useNavigate} from 'react-router-dom'
+import {useEffect, useState} from 'react'
+import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
 import {useAuth} from '../../context/AuthContext'
 import {homeFor} from '../../data/demoUsers'
-import {ApiRequestError, authApi} from '../../services/authApi'
+import {ApiRequestError, authApi, type SocialProviderKey} from '../../services/authApi'
 import {authService} from '../../services/authService'
+import {SocialIcon} from '../../components/SocialIcons'
+import {SOCIAL_PROVIDERS} from '../../data/socialProviders'
 import {useTranslation} from 'react-i18next'
 import {LotusMark} from '../../components/AuthIcons'
 import {AUTH_HEADING, AUTH_SUBTITLE, AuthShell} from '../../layouts/AuthShell'
@@ -45,27 +47,6 @@ const LoginIcon = ({name, size = 24, strokeWidth = 1.8}: LoginIconProps) => {
                 aria-hidden="true">{paths[name]}</svg>
 }
 
-const GoogleIcon = () => (
-    <svg className="h-7 w-7" viewBox="0 0 24 24" aria-hidden="true">
-        <path fill="#4285F4"
-              d="M21.35 12.24c0-.71-.06-1.39-.18-2.04H12v3.86h5.24a4.48 4.48 0 0 1-1.94 2.94v2.5h3.14c1.84-1.7 2.91-4.2 2.91-7.26Z"/>
-        <path fill="#34A853"
-              d="M12 21.75c2.63 0 4.84-.87 6.45-2.36L15.3 16.9c-.87.59-1.98.94-3.3.94-2.54 0-4.69-1.72-5.46-4.03H3.3v2.58A9.75 9.75 0 0 0 12 21.75Z"/>
-        <path fill="#FBBC05"
-              d="M6.54 13.81A5.86 5.86 0 0 1 6.24 12c0-.63.11-1.24.3-1.81V7.61H3.3A9.75 9.75 0 0 0 2.25 12c0 1.58.38 3.08 1.05 4.39l3.24-2.58Z"/>
-        <path fill="#EA4335"
-              d="M12 6.16c1.43 0 2.71.49 3.72 1.45l2.79-2.79C16.84 3.27 14.63 2.25 12 2.25a9.75 9.75 0 0 0-8.7 5.36l3.24 2.58C7.31 7.88 9.46 6.16 12 6.16Z"/>
-    </svg>
-)
-
-const FacebookIcon = () => (
-    <svg className="h-7 w-7" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" fill="#1877F2"/>
-        <path fill="#fff"
-              d="M13.28 19v-6.1h2.05l.31-2.37h-2.36V9.02c0-.69.19-1.16 1.18-1.16h1.26V5.74a16.91 16.91 0 0 0-1.84-.1c-1.82 0-3.07 1.11-3.07 3.15v1.74H8.75v2.37h2.06V19h2.47Z"/>
-    </svg>
-)
-
 export const AuthLoginPage = () => {
     const {t} = useTranslation()
     const {isSigningIn, signIn, user} = useAuth()
@@ -82,12 +63,54 @@ export const AuthLoginPage = () => {
     const [resending, setResending] = useState(false)
     const [resent, setResent] = useState('')
 
+    /*
+     * `?link=google` or `?link=facebook` arrives from that provider's callback when the address already
+     * had an account: signing in here proves the account is theirs, and the link is then attached. It
+     * is a request, not a grant - the link still has to go through the provider and be verified again.
+     */
+    const [params] = useSearchParams()
+    const linkParam = params.get('link')
+    const linkProvider = SOCIAL_PROVIDERS.find((provider) => provider.key === linkParam)?.key ?? null
+
+    /*
+     * Only the providers this deployment is configured for get a button: the API answers with the
+     * enabled ones, so a missing GOOGLE_CLIENT_ID or FACEBOOK_APP_ID means no button rather than one
+     * that always fails. A failed read means "no provider buttons" - the password form is right there.
+     */
+    const [providers, setProviders] = useState<SocialProviderKey[]>([])
+    useEffect(() => {
+        let live = true
+        authApi
+            .socialProviders()
+            .then((answer) => {
+                if (live) setProviders(answer.providers.filter((entry) => entry.enabled).map((entry) => entry.key))
+            })
+            .catch(() => {
+                /* Leave the list empty. */
+            })
+        return () => {
+            live = false
+        }
+    }, [])
+
     const handleSubmit = async () => {
         setError('')
         setNeedsVerification(false)
         setResent('')
         try {
             const user = await signIn({identifier, password, remember: rememberMe})
+
+            /*
+             * Arrived here from "this address already has an account - sign in to connect it". Now that
+             * they have proved it is their account, the link finishes in the same visit.
+             */
+            if (linkProvider) {
+                const token = authService.token()
+                const {authorizationUrl} = await authApi.socialStart(linkProvider, {mode: 'link', token})
+                window.location.assign(authorizationUrl)
+                return
+            }
+
             /* Each user type lands on its own home screen. */
             navigate(homeFor(user.role))
         } catch (signInError) {
@@ -168,7 +191,7 @@ export const AuthLoginPage = () => {
 
                     {/*
                       * The API's answer sits under the field it is about - the password and the email - not
-                      * under the Google / Facebook buttons, where it read like a comment on those.
+                      * under the social button, where it read like a comment on it.
                       * Centred, because these are one-line sentences rather than field-level hints.
                       */}
                     {error && (
@@ -190,6 +213,16 @@ export const AuthLoginPage = () => {
                         </div>
                     )}
 
+                    {linkProvider && (
+                        <div
+                            className="mt-3 rounded-[10px] border border-[#bcd9ea] bg-white/80 px-3.5 py-3 text-[0.85rem] leading-relaxed text-[#33566c]"
+                            role="status">
+                            {t('auth.socialLinkNotice', {
+                                provider: SOCIAL_PROVIDERS.find((entry) => entry.key === linkProvider)?.label,
+                            })}
+                        </div>
+                    )}
+
                     <div
                         className="-mt-1 mb-8 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[.85rem] lg:mb-10">
                         <label className="inline-flex cursor-pointer items-center gap-2.5 text-[#222]"><input
@@ -206,16 +239,20 @@ export const AuthLoginPage = () => {
                         type="submit" disabled={isSigningIn}>
                         <span>{isSigningIn ? t('auth.signingIn') : t('auth.signIn')}</span>{!isSigningIn &&
                         <LoginIcon name="arrow" size={25} strokeWidth={2}/>}</button>
-                    <div className="mt-4 flex gap-3 sm:block sm:space-y-4">
-                        <Link
-                            className="flex min-h-13 flex-1 items-center justify-center gap-0 rounded-[10px] border border-[#9dc2d6] bg-white text-base font-bold text-ink shadow-sm transition hover:-translate-y-px hover:border-sage-600 hover:bg-cream sm:min-h-12.75 sm:w-full sm:gap-4"
-                            to={authRoutes.google}><GoogleIcon/><span
-                            className="sr-only sm:not-sr-only">{t('auth.continueGoogle')}</span></Link>
-                        <Link
-                            className="flex min-h-13 flex-1 items-center justify-center gap-0 rounded-[10px] border border-[#dce5ef] bg-white text-base font-bold text-[#2c5468] shadow-sm transition hover:-translate-y-px hover:border-[#1877f2] hover:bg-[#f8fbff] hover:text-[#1877f2] sm:min-h-12.75 sm:w-full sm:gap-4 sm:border-[#9dc2d6] sm:shadow-none"
-                            to={authRoutes.facebook}><FacebookIcon/><span
-                            className="sr-only sm:not-sr-only">{t('auth.continueFacebook')}</span></Link>
-                    </div>
+                    {providers.length > 0 && (
+                        <div className="mt-4 space-y-2.5">
+                            {/* A real hand-off: the launcher asks the API for the provider's own address. */}
+                            {providers.map((provider) => (
+                                <Link
+                                    key={provider}
+                                    className="flex min-h-13 w-full items-center justify-center gap-3 rounded-[10px] border border-[#9dc2d6] bg-white text-base font-bold text-ink shadow-sm transition hover:-translate-y-px hover:border-sage-600 hover:bg-cream sm:min-h-12.75"
+                                    to={`${authRoutes[provider]}?remember=${rememberMe ? '1' : '0'}`}>
+                                    <SocialIcon provider={provider} className="h-7 w-7"/>
+                                    <span>{t('auth.continueWith', {provider: SOCIAL_PROVIDERS.find((entry) => entry.key === provider)?.label})}</span>
+                                </Link>
+                            ))}
+                        </div>
+                    )}
                     <div
                         className="my-6 text-center text-[.84rem] font-bold text-[#656565] sm:my-8">{t('common.or')}</div>
                     <Link

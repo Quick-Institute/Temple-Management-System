@@ -1,5 +1,4 @@
-
-import { randomUUID } from "node:crypto";
+import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
 
@@ -56,24 +55,29 @@ export async function findActiveFamilyByEmail(
     }
 
     const result = await pool.query<DanaFamily>(
-        `SELECT
-            "id",
-            "templeId",
-            "name",
-            "phone",
-            "email",
-            "status"
+        `SELECT "id",
+                "templeId",
+                "name",
+                "phone",
+                "email",
+                "status"
          FROM public.families
          WHERE LOWER(BTRIM("email")) = $1`,
         [cleanEmail]
     );
 
+    /*
+     * These three are ordinary answers, not crashes: an account can sign in without a family record
+     * (the demo family user did), two families can share an address, a family can be deactivated.
+     * Thrown as plain Errors they reached the handler as 500 "Unhandled error" - they now carry the
+     * status the family screens already know how to show.
+     */
     if (result.rows.length === 0) {
-        throw new Error("No family record is linked to this account.");
+        throw ApiError.notFound("No family record is linked to this account.");
     }
 
     if (result.rows.length > 1) {
-        throw new Error(
+        throw ApiError.conflict(
             "Multiple family records use this email. Please contact the temple administrator."
         );
     }
@@ -81,7 +85,7 @@ export async function findActiveFamilyByEmail(
     const family = result.rows[0];
 
     if (family.status.trim().toLowerCase() !== "active") {
-        throw new Error("Your family account is not active.");
+        throw ApiError.conflict("Your family account is not active.");
     }
 
     return family;
@@ -137,18 +141,15 @@ export async function getDanaAvailability(
         startTime: string;
         endTime: string;
     }>(
-        `SELECT
-            settings.capacity,
-            (
-                SELECT COUNT(*)::INTEGER
-                FROM public.dana_bookings AS bookings
-                WHERE bookings."templeId" = settings."templeId"
-                  AND bookings."bookingDate" = settings."slotDate"
-                  AND bookings."danaType" = settings."danaType"
-                  AND bookings.status = ANY($3::TEXT[])
-            ) AS booked,
-            settings."startTime" AS "startTime",
-            settings."endTime" AS "endTime"
+        `SELECT settings.capacity,
+                (SELECT COUNT(*)::INTEGER
+                 FROM public.dana_bookings AS bookings
+                 WHERE bookings."templeId" = settings."templeId"
+                   AND bookings."bookingDate" = settings."slotDate"
+                   AND bookings."danaType" = settings."danaType"
+                   AND bookings.status = ANY ($3::TEXT[])) AS booked,
+                settings."startTime"                       AS "startTime",
+                settings."endTime"                         AS "endTime"
          FROM public.dana_slot_settings AS settings
          WHERE settings."templeId" = $1
            AND settings."slotDate" = $2::DATE
@@ -279,9 +280,9 @@ export async function createDanaBooking(
         // for this family are processed one at a time.
         await client.query(
             `SELECT id
-         FROM public.families
-         WHERE id = $1
-         FOR UPDATE`,
+             FROM public.families
+             WHERE id = $1
+                 FOR UPDATE`,
             [family.id]
         );
 
@@ -289,11 +290,11 @@ export async function createDanaBooking(
         // Dana separately on the same date.
         const existingBookingResult = await client.query(
             `SELECT id, "danaType", status
-         FROM public.dana_bookings
-         WHERE "familyId" = $1
-           AND "bookingDate" = $2::DATE
-           AND status = ANY($3::TEXT[])
-         LIMIT 1`,
+             FROM public.dana_bookings
+             WHERE "familyId" = $1
+               AND "bookingDate" = $2::DATE
+               AND status = ANY ($3::TEXT[])
+             LIMIT 1`,
             [
                 family.id,
                 bookingDate,
@@ -320,7 +321,7 @@ export async function createDanaBooking(
                AND "slotDate" = $2::DATE
                AND "danaType" = $3
                AND status = 'Open'
-             FOR UPDATE`,
+                 FOR UPDATE`,
             [family.templeId, bookingDate, danaType]
         );
 
@@ -339,7 +340,7 @@ export async function createDanaBooking(
              WHERE "templeId" = $1
                AND "bookingDate" = $2::DATE
                AND "danaType" = $3
-               AND status = ANY($4::TEXT[])`,
+               AND status = ANY ($4::TEXT[])`,
             [
                 family.templeId,
                 bookingDate,
@@ -362,36 +363,32 @@ export async function createDanaBooking(
             .toUpperCase()}`;
 
         const insertResult = await client.query<CreatedDanaBooking>(
-            `INSERT INTO public.dana_bookings (
-                id,
-                reference,
-                "templeId",
-                "familyId",
-                "bookingDate",
-                "danaType",
-                participants,
-                notes,
-                contact,
-                "bookingSource",
-                status,
-                "createdAt",
-                "updatedAt"
-            )
-            VALUES (
-                $1, $2, $3, $4, $5::DATE, $6, $7, $8, $9,
-                'family', 'Pending', NOW(), NOW()
-            )
-            RETURNING
-                id,
-                reference,
-                "templeId" AS "templeId",
-                "familyId" AS "familyId",
-                "bookingDate"::TEXT AS "bookingDate",
-                "danaType" AS "danaType",
-                participants,
-                notes,
-                contact,
-                status`,
+            `INSERT INTO public.dana_bookings (id,
+                                               reference,
+                                               "templeId",
+                                               "familyId",
+                                               "bookingDate",
+                                               "danaType",
+                                               participants,
+                                               notes,
+                                               contact,
+                                               "bookingSource",
+                                               status,
+                                               "createdAt",
+                                               "updatedAt")
+             VALUES ($1, $2, $3, $4, $5::DATE, $6, $7, $8, $9,
+                     'family', 'Pending', NOW(), NOW())
+             RETURNING
+                 id,
+                 reference,
+                 "templeId" AS "templeId",
+                 "familyId" AS "familyId",
+                 "bookingDate"::TEXT AS "bookingDate",
+                 "danaType" AS "danaType",
+                 participants,
+                 notes,
+                 contact,
+                 status`,
             [
                 id,
                 reference,
@@ -415,32 +412,32 @@ export async function createDanaBooking(
         client.release();
     }
 }
+
 export async function getFamilyDanaBookings(
     email: string
 ): Promise<FamilyDanaBooking[]> {
     const family = await findActiveFamilyByEmail(email);
 
     const result = await pool.query<FamilyDanaBooking>(
-        `SELECT
-            b.id,
-            b.reference,
-            b."templeId" AS "templeId",
-            b."familyId" AS "familyId",
-            b."bookingDate"::TEXT AS "bookingDate",
-            b."danaType" AS "danaType",
-            b.participants,
-            b.notes,
-            b.status,
-            t.name AS "templeName",
-            s."startTime" AS "startTime",
-            s."endTime" AS "endTime"
+        `SELECT b.id,
+                b.reference,
+                b."templeId"          AS "templeId",
+                b."familyId"          AS "familyId",
+                b."bookingDate"::TEXT AS "bookingDate",
+                b."danaType"          AS "danaType",
+                b.participants,
+                b.notes,
+                b.status,
+                t.name                AS "templeName",
+                s."startTime"         AS "startTime",
+                s."endTime"           AS "endTime"
          FROM public.dana_bookings b
-         INNER JOIN public.temples t
-            ON t.id = b."templeId"
-         INNER JOIN public.dana_slot_settings s
-            ON s."templeId" = b."templeId"
-           AND s."danaType" = b."danaType"
-           AND s."slotDate" = b."bookingDate"
+                  INNER JOIN public.temples t
+                             ON t.id = b."templeId"
+                  INNER JOIN public.dana_slot_settings s
+                             ON s."templeId" = b."templeId"
+                                 AND s."danaType" = b."danaType"
+                                 AND s."slotDate" = b."bookingDate"
          WHERE b."familyId" = $1
          ORDER BY b."bookingDate" DESC, b."createdAt" DESC`,
         [family.id]
@@ -448,6 +445,7 @@ export async function getFamilyDanaBookings(
 
     return result.rows;
 }
+
 /**
  * Cancels a Pending Dana booking belonging to the authenticated family.
  */
@@ -460,23 +458,22 @@ export async function cancelFamilyDanaBooking(
 
     const result = await pool.query<CreatedDanaBooking>(
         `UPDATE public.dana_bookings
-         SET
-            status = 'Cancelled',
-            "cancelledAt" = NOW(),
-            "updatedAt" = NOW()
+         SET status        = 'Cancelled',
+             "cancelledAt" = NOW(),
+             "updatedAt"   = NOW()
          WHERE id = $1
            AND "familyId" = $2
            AND status = 'Pending'
          RETURNING
-            id,
-            reference,
-            "templeId" AS "templeId",
-            "familyId" AS "familyId",
-            "bookingDate"::TEXT AS "bookingDate",
-            "danaType" AS "danaType",
-            participants,
-            notes,
-            status`,
+             id,
+             reference,
+             "templeId" AS "templeId",
+             "familyId" AS "familyId",
+             "bookingDate"::TEXT AS "bookingDate",
+             "danaType" AS "danaType",
+             participants,
+             notes,
+             status`,
         [bookingId, family.id]
     );
 

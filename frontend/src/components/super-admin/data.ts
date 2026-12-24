@@ -1,7 +1,7 @@
 // Card definitions for the Super Administrator. The values come from GET /api/dashboard/super-admin.
 import type {FeedItem, SuperAdminDashboardData} from '../../services/dashboardApi';
 
-const number = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString('en-US');
+const number = (value: number | undefined) => value === undefined ? '-' : value.toLocaleString('en-US');
 
 export const summaryCards = (data?: SuperAdminDashboardData) => ([
     {title: 'Total Temples', counted: data?.summary.temples, icon: 'landmark-dome', tone: 'blue', to: '/temple'},

@@ -81,7 +81,7 @@ const ALIASES = {
         password: en['auth.password'], passwordPlaceholder: en['auth.passwordPlaceholder'],
         remember: en['auth.remember'], forgot: en['auth.forgot'],
         signIn: en['auth.signIn'], signingIn: en['auth.signingIn'],
-        continueGoogle: en['auth.continueGoogle'], continueFacebook: en['auth.continueFacebook'],
+        continueGoogle: en['auth.continueWith'],
         createAccount: en['auth.createAccount'],
     },
     si: {
@@ -90,7 +90,7 @@ const ALIASES = {
         password: si['auth.password'], passwordPlaceholder: si['auth.passwordPlaceholder'],
         remember: si['auth.remember'], forgot: si['auth.forgot'],
         signIn: si['auth.signIn'], signingIn: si['auth.signingIn'],
-        continueGoogle: si['auth.continueGoogle'], continueFacebook: si['auth.continueFacebook'],
+        continueGoogle: si['auth.continueWith'],
         createAccount: si['auth.createAccount'],
     },
 };
@@ -131,6 +131,15 @@ i18n.use(initReactI18next).init({
     lng: readLanguage(),
     fallbackLng: 'en',
     interpolation: {escapeValue: false},
+    /*
+     * A key with no entry is drawn as the key itself, which is how the notifications screen shipped
+     * reading "communications.notifications.adminEyebrow". Nothing is missing now, but the next page
+     * that forgets a key will say so in the console during development instead of in a screenshot.
+     */
+    saveMissing: import.meta.env.DEV,
+    missingKeyHandler: (languages: readonly string[], _namespace: string, key: string) => {
+        if (import.meta.env.DEV) console.warn(`[i18n] no translation for "${key}" (${languages.join(', ')})`);
+    },
 });
 
 applyLanguage(i18n.language);

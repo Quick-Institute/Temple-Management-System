@@ -264,26 +264,62 @@ Re-running `npm run seed` resets that password and puts the account back to `act
 The admin module shares the same app and port and owns the rest of the surface - `/api/health`,
 `/api/users`, `/api/families`, `/api/audit-logs` - backed by the `public` schema.
 
-| Method & path                                   | Purpose                                                                                     |
-|-------------------------------------------------|---------------------------------------------------------------------------------------------|
-| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)   |
-| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator) |
-| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                             |
-| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                              |
-| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)        |
-| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                           |
-| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                     |
-| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                              |
-| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                  |
-| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries      |
-| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                  |
-| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                      |
-| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                    |
-| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                      |
-| `GET /api/temples`                              | Seeded temples + codes                                                                      |
-| `GET /api/temples/:code`                        | One temple by code                                                                          |
-| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples             |
-| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                     |
+| Method & path                                   | Purpose                                                                                             |
+|-------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)           |
+| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator)         |
+| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                                     |
+| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                                      |
+| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)                |
+| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                                   |
+| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                             |
+| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                                      |
+| `GET /api/auth/social/providers`                | Which sign-in providers this deployment is configured for - the buttons are drawn from this         |
+| `GET /api/auth/:provider/status`                | The same for one provider (`google` \| `facebook`): is its button worth drawing?                    |
+| `GET /api/auth/:provider/start`                 | Begin the hand-off: `state` (+ `nonce` and PKCE for Google), redirect out (`?mode=link` to connect) |
+| `GET /api/auth/:provider/callback`              | The provider's answer: verify the identity, decide the account, hand back a one-time code           |
+| `POST /api/auth/:provider/exchange`             | Turn that code into a normal session token (single use, two minutes)                                |
+| `GET` / `DELETE /api/auth/:provider/link`       | Is it connected to this account? / disconnect it (refused if it is the only way in)                 |
+| `GET` / `PUT /api/auth/profile-completion`      | Read / save the details a Google account still owes, against the account itself                     |
+| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                          |
+| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries              |
+| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                          |
+| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                              |
+| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                            |
+| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                              |
+| `GET /api/temples`                              | Seeded temples + codes                                                                              |
+| `GET /api/temples/:code`                        | One temple by code                                                                                  |
+| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples                     |
+| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                             |
+
+### Signing in with Google or Facebook
+
+Both providers are supported, and each one is **off until configured** - independent of the other:
+
+| Provider | Flag                    | Credentials                                                       |
+|----------|-------------------------|-------------------------------------------------------------------|
+| Google   | `GOOGLE_AUTH_ENABLED`   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
+| Facebook | `FACEBOOK_AUTH_ENABLED` | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` |
+
+A provider with any of its values missing behaves exactly like one whose flag is off: `enabled: false`,
+`503 OAUTH_DISABLED` on `/start`, and **no button on any screen**. Ship with Google only, Facebook only,
+both, or neither.
+
+Both use the authorisation-code flow. The API verifies the identity itself - Google's signed ID token (signature,
+issuer, audience, expiry, nonce, verified email) or Facebook's inspected access token plus
+profile - and keeps the provider's stable id (`sub`, or the app-scoped `id`) as the account's identity,
+never the email address. It then issues the application's own session: a provider's token is never used
+as the session, and a browser-supplied profile is never accepted as proof of identity.
+
+A first sign-in creates a devotee account with a name and a confirmed email address only; the rest is
+asked on the profile-completion screen and saved server-side. An address that already has an account is **not** linked
+silently: the person signs in with their own password once and connects the provider from *Settings*. Privileged roles
+are never granted this way, and a Temple Admin applicant still goes through
+the office's approval.
+
+Read [backend/SOCIAL-SIGN-IN.md](backend/SOCIAL-SIGN-IN.md) for the setup steps (Google Cloud and Meta
+consoles, redirect URIs, the `email` permission, HTTPS), the rules table, and the checks worth repeating
+before switching a provider on.
 
 Owned by the admin module and documented by its authors (not part of registration testing):
 `GET /api/health`, `/api/users` (CRUD), `/api/families`, `/api/audit-logs` - all mounted on the same
@@ -291,6 +327,9 @@ app in `backend/src/app.ts`.
 
 **Guides**
 
+- **[backend/SOCIAL-SIGN-IN.md](backend/SOCIAL-SIGN-IN.md)** - enabling **Continue with Google** and **Continue with
+  Facebook**: consent screens, credentials, redirect URIs, HTTPS, what each account outcome
+  is, and how to verify it.
 - **[PGADMIN.md](PGADMIN.md)** - how to set up the database, written in plain words: install PostgreSQL, connect
   **pgAdmin 4** or **JetBrains DataGrip** (both shown at every step), create `temple_management`, create the tables,
   point `backend/.env` at it, look at the rows, copy-ready queries, reset, and a table of common errors.

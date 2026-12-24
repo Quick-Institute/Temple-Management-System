@@ -26,9 +26,10 @@ import AdminNavigationScrollbar from './temple-admin/AdminNavigationScrollbar'
 import {usePermissions} from '../hooks/usePermissions'
 import {useTranslation} from 'react-i18next'
 import {LanguageToggle} from './LanguageToggle'
-import {type IconKey, NAV_BY_ROLE, type NavItemDef, navLabel, SUBNAV_BY_ROLE} from '../data/navigation'
+import {type IconKey, navForRole, type NavItemDef, navLabel, SUBNAV_BY_ROLE} from '../data/navigation'
 import {type RoleKey, roleShortLabels} from '../data/permissions'
 import {useAuth} from '../context/AuthContext'
+import {isRoleUnconfirmed, useProfileCompletion} from '../data/profileCompletion'
 import {SUB_ICONS} from './navIcons'
 
 /* Thin line icons, matching the reference sidebar: one glyph per menu row. */
@@ -139,12 +140,19 @@ function Sidebar({
     const {t} = useTranslation()
     const activeRole: RoleKey = role ?? permissions.role
 
-    const navItems = NAV_BY_ROLE[activeRole].filter((item) => {
+    /*
+     * An account that has not finished the profile portal has not chosen a role, so it is shown the
+     * short menu only - Dashboard and Settings - instead of the screens of a role it never picked.
+     */
+    const {draft} = useProfileCompletion()
+    const profilePending = isRoleUnconfirmed(draft)
+
+    const navItems = navForRole(activeRole, profilePending).filter((item) => {
         const roleOk = !item.roles || item.roles.includes(activeRole)
         const permissionOk = !item.permission || permissions.can(item.permission)
         return roleOk && permissionOk
     })
-    const subnav = SUBNAV_BY_ROLE[activeRole]
+    const subnav = profilePending ? {} : SUBNAV_BY_ROLE[activeRole]
 
     const isRowActive = (item: NavItemDef) => {
         const prefixes = PARENT_PREFIXES[item.label]
@@ -206,7 +214,7 @@ function Sidebar({
                             {t('nav.brandLine')}
                         </p>
                         <p className="mt-1 inline-block rounded-full border border-sky-300/40 px-2 py-0.5 text-[0.62rem] font-semibold tracking-[0.12em] text-sky-300 uppercase">
-                            {user?.roleLabel ?? roleShortLabels[activeRole]}
+                            {profilePending ? t('shell.profilePending') : user?.roleLabel ?? roleShortLabels[activeRole]}
                         </p>
                     </div>
                 )}

@@ -7,8 +7,8 @@ import type {LegalDocSet} from './types'
 export const termsDoc: LegalDocSet = {
     en: {
         title: 'Terms and Conditions',
-        subtitle: 'The agreement for using the Temple Management System - temple registration and approval, roles, QR-based family registration, temple transfers, Dana bookings, online donations and the records each temple keeps.',
-        updated: '26 October 2026',
+        subtitle: 'The agreement for using the Temple Management System - temple registration and approval, roles, QR-based family registration, temple transfer requests, Dana bookings, donation records and the records each temple keeps, in the shared deployment running today and in the per-temple deployments planned for release.',
+        updated: '17 November 2026',
         sections: [
             {
                 id: 'agreement',
@@ -20,7 +20,11 @@ export const termsDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'Each temple receives the System as its own installation on its own domain, with its own records, users and administration. The temple is operated under the responsibility of its Temple Admin, under platform-level oversight by the Super Administrator.',
+                        text: 'In the intended production model, each temple receives the System as its own installation on its own domain, with its own records, users and administration - each operated under the responsibility of its Temple Admin, under platform-level oversight by the Super Administrator.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'The System you are using today is a **single, shared demonstration deployment**: every temple in it works on one domain and its records sit in one database, and the boundary between temples is enforced by the System\u2019s own role and temple checks on every request rather than by separate servers. Separate installations and separate domains are part of the release plan; they are not a feature of the demonstration, and nothing on this page should be read as one.',
                     },
                     {
                         kind: 'p',
@@ -37,10 +41,11 @@ export const termsDoc: LegalDocSet = {
                         items: [
                             '**Super Administrator** - the platform-level role held within Quick Solutions, responsible for temple registration oversight and platform settings. It is separate from every temple-level role.',
                             '**Temple Admin** - the Chief Incumbent Monk of a temple, or the authorised religious representative acting for that temple, holding full administrative rights within that temple.',
-                            '**Co-Administrator** - a person appointed by the Temple Admin to assist with temple-level administration within assigned permissions.',
+                            '**Co-Administrator** - a person appointed by the Temple Admin to assist with temple-level administration, **only within the permissions the Temple Admin has actually assigned**.',
                             '**Temple User** - an authorised religious representative, committee or donor-council representative, or other approved temple user.',
                             '**Family User** - a registered family or community member associated with one temple.',
-                            '**Temple Instance** - the temple\u2019s own deployment of the System, on its own domain, with its own separated data.',
+                            '**Temple Instance** - a temple\u2019s own deployment of the System, on its own domain, with its own separated data. This is the arrangement planned for release.',
+                            '**Demonstration deployment** - the single, shared deployment in use today: one domain, one database, with the separation between temples enforced by server-side role and temple checks rather than by separate installations.',
                             '**Dana Slot** - a dated morning or afternoon almsgiving session published by a temple, with a defined capacity and status.',
                         ],
                     },
@@ -130,7 +135,11 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'A registered Family User may change their registered temple through self-service - by selecting the destination temple or scanning its QR code - without requiring approval from a Temple Admin or Co-Administrator. The System validates the destination temple, updates the temple association, keeps the existing account and its history, and records the change for audit.',
+                        text: 'A registered Family User who needs to move to another temple asks for a transfer from Temple Information, by choosing the destination temple from the list. The request goes to the family\u2019s current temple, where the **Temple Admin - or a Co-Administrator holding the transfer permission - approves or rejects it**.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'Until the request is approved, the family stays with its current temple and keeps the access it already has. The family can follow the state of its own request (pending, approved or rejected); a second account is never needed. When a request is approved, the System updates the temple association, keeps the account and its history, and records the change in the audit history.',
                     },
                     {
                         kind: 'p',
@@ -158,15 +167,19 @@ export const termsDoc: LegalDocSet = {
             },
             {
                 id: 'donations',
-                title: 'Online donations',
+                title: 'Donations',
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'Where a temple enables online donations, payments are processed by an approved payment gateway. The System records the transaction reference, date, amount and status, and a donation is confirmed only on **server-side verification** by the provider - a success message in the browser alone does not confirm a donation.',
+                        text: '**The System does not take online payments and is not connected to a payment gateway.** It collects no card or bank details, and no transaction is processed, verified or confirmed by the System.',
                     },
                     {
                         kind: 'p',
-                        text: 'Financial records are retained according to the approved financial record-retention policy. Donation acknowledgements issued by the temple must match the records in the System.',
+                        text: 'The donation page records a donation that has already been handed to the temple - a cash offering - from the details entered: donor name, phone number, amount, purpose and message. That entry is a record in the temple\u2019s books; it is not a receipt for a payment taken here.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'If a payment gateway is added later, these terms will be updated **before** it is enabled, and the Privacy Policy will state which provider processes the payment, what information it receives, and how a donation is verified.',
                     },
                 ],
             },
@@ -190,11 +203,15 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'The System sends notifications by **email, SMS and mobile push or browser notification**, according to the channels your temple has configured and the consent you have given. **No WhatsApp messages are sent by the System**.',
+                        text: 'Notifications appear in the **in-app bell** inside the System. Where the deployment has outgoing email configured and your email address is verified, some notices - an event reminder, for example - are also sent to that address.',
                     },
                     {
                         kind: 'p',
-                        text: 'Notifications about bookings, approvals and changes contain only the information appropriate for the recipient. Delivery depends on third-party services and may occasionally be delayed or fail; failures are logged and handled under the agreed retry policy.',
+                        text: '**The System sends no SMS, no WhatsApp message, and no mobile or browser push notification.** It asks for no permission to send them, and it does not pass your mobile number to a messaging provider.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'Notices about bookings, approvals, events and announcements contain only what the recipient needs to know. Email leaves the System through a third-party mail service and may occasionally be delayed or fail; failures are logged and retried under the deployment\u2019s retry policy.',
                     },
                 ],
             },
@@ -257,7 +274,7 @@ export const termsDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'Each temple is responsible for the ownership, renewal and cost of its own domain and hosting, unless a separate written arrangement says otherwise.',
+                        text: 'In the planned per-temple model, each temple is responsible for the ownership, renewal and cost of its own domain and hosting, unless a separate written arrangement says otherwise. In the shared demonstration deployment in use today, hosting is provided centrally by Quick Solutions.',
                     },
                 ],
             },
@@ -267,7 +284,7 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'We aim to keep each temple instance available at all times, but maintenance, updates, third-party service outages or faults may interrupt access. Backups, recovery and monitoring arrangements apply as agreed for the temple.',
+                        text: 'We aim to keep the System available, but maintenance, updates, third-party service outages or faults may interrupt access. In the shared demonstration deployment, backup, recovery and monitoring are carried out centrally as part of that single deployment.',
                     },
                     {
                         kind: 'p',
@@ -322,8 +339,8 @@ export const termsDoc: LegalDocSet = {
 
     si: {
         title: 'නියම සහ කොන්දේසි',
-        subtitle: 'විහාර කළමනාකරණ පද්ධතිය භාවිත කිරීමේ ගිවිසුම - විහාර ලියාපදිංචිය සහ අනුමැතිය, භූමිකා, QR මගින් පවුල් ලියාපදිංචිය, විහාර මාරු කිරීම්, දාන වෙන් කිරීම්, අන්තර්ජාල පරිත්‍යාග සහ සෑම විහාරයක්ම තබා ගන්නා වාර්තා.',
-        updated: '2026 ඔක්තෝබර් 26',
+        subtitle: 'විහාර කළමනාකරණ පද්ධතිය භාවිත කිරීමේ ගිවිසුම - විහාර ලියාපදිංචිය සහ අනුමැතිය, භූමිකා, QR මගින් පවුල් ලියාපදිංචිය, විහාර මාරු කිරීමේ ඉල්ලීම්, දාන වෙන් කිරීම්, පරිත්‍යාග වාර්තා සහ සෑම විහාරයක්ම තබා ගන්නා වාර්තා - අද භාවිතයේ ඇති පොදු ස්ථාපනය සහ නිකුතුවේදී සැලසුම් කර ඇති විහාරයට-විහාරය ස්ථාපන.',
+        updated: '2026 නොවැම්බර් 17',
         sections: [
             {
                 id: 'agreement',
@@ -335,7 +352,11 @@ export const termsDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'සෑම විහාරයක්ම පද්ධතිය ලබා ගන්නේ තමන්ගේම වෙබ් ලිපිනයක් මත, තමන්ගේම වාර්තා, පරිශීලකයින් සහ පරිපාලනය සහිත, තමන්ටම වෙන් වූ ස්ථාපනයක් ලෙසය. විහාරය ක්‍රියාත්මක වන්නේ ප්‍රධාන පරිපාලකගේ වේදිකා මට්ටමේ අධීක්ෂණය යටතේ, එහි විහාර පාලකගේ වගකීම මතය.',
+                        text: 'සැලසුම් කර ඇති නිෂ්පාදන ආකෘතියේදී, සෑම විහාරයක්ම පද්ධතිය ලබා ගන්නේ තමන්ගේම වෙබ් ලිපිනයක් මත, තමන්ගේම වාර්තා, පරිශීලකයින් සහ පරිපාලනය සහිත, තමන්ටම වෙන් වූ ස්ථාපනයක් ලෙසය. සෑම විහාරයක්ම ක්‍රියාත්මක වන්නේ ප්‍රධාන පරිපාලකගේ වේදිකා මට්ටමේ අධීක්ෂණය යටතේ, එහි විහාර පාලකගේ වගකීම මතය.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'අද ඔබ භාවිත කරන පද්ධතිය **එක් පොදු ආදර්ශන ස්ථාපනයක්** පමණි: එහි සෑම විහාරයක්ම එකම වෙබ් ලිපිනයක් මත ක්‍රියා කරන අතර ඒවායේ වාර්තා එකම දත්ත සමුදායක පවතී; විහාර අතර මායිම ආරක්ෂා වන්නේ වෙන වෙනම සේවාදායක මගින් නොව, සෑම ඉල්ලීමකදීම පද්ධතියේ භූමිකා සහ විහාර පරීක්ෂා මගිනි. වෙන වෙනම ස්ථාපන සහ වෙන වෙනම වෙබ් ලිපින නිකුතු සැලසුමේ කොටසකි; ඒවා ආදර්ශනයේ විශේෂාංගයක් නොවේ.',
                     },
                     {
                         kind: 'p',
@@ -352,10 +373,11 @@ export const termsDoc: LegalDocSet = {
                         items: [
                             '**ප්‍රධාන පරිපාලක** - Quick Solutions තුළ දරන වේදිකා මට්ටමේ භූමිකාව; විහාර ලියාපදිංචියේ අධීක්ෂණය සහ වේදිකා සැකසුම් සඳහා වගකිව යුතුය. එය සෑම විහාර මට්ටමේ භූමිකාවකින්ම වෙන් වේ.',
                             '**විහාර පාලක** - විහාරයක ප්‍රධාන සංඝනායක හිමියන්, නැතහොත් එම විහාරය වෙනුවෙන් ක්‍රියා කරන බලයලත් ආගමික නියෝජිතයා; එම විහාරය තුළ සම්පූර්ණ පරිපාලන අයිතිවාසිකම් දරයි.',
-                            '**සහ-පරිපාලක** - විහාර පාලක විසින් පත් කරන, පවරා ඇති අවසර සීමා තුළ විහාර මට්ටමේ පරිපාලනයට සහාය වන පුද්ගලයා.',
+                            '**සහ-පරිපාලක** - විහාර පාලක විසින් පත් කරන, විහාර මට්ටමේ පරිපාලනයට සහාය වන පුද්ගලයා; ඔහුට ඇත්තේ **විහාර පාලක ඇත්ත වශයෙන්ම පවරා ඇති අවසර පමණි**.',
                             '**විහාර පරිශීලක** - බලයලත් ආගමික නියෝජිතයෙකු, කාරක සභා හෝ දායක සභා නියෝජිතයෙකු, නැතහොත් අනුමත වෙනත් විහාර පරිශීලකයෙකු.',
                             '**පවුල් පරිශීලක** - එක් විහාරයක් සමඟ සම්බන්ධ වී ඇති ලියාපදිංචි පවුල් හෝ ප්‍රජා සාමාජිකයෙකු.',
-                            '**විහාර අවස්ථාපනය** - විහාරයේම වෙබ් ලිපිනය මත, වෙන් වූ දත්ත සහිතව එම විහාරයට අයත් පද්ධති ස්ථාපනය.',
+                            '**විහාර අවස්ථාපනය** - විහාරයේම වෙබ් ලිපිනය මත, වෙන් වූ දත්ත සහිතව එම විහාරයට අයත් පද්ධති ස්ථාපනය. මෙය නිකුතුවේදී සැලසුම් කර ඇති ආකෘතියයි.',
+                            '**ආදර්ශන ස්ථාපනය** - අද භාවිතයේ ඇති එකම පොදු ස්ථාපනය: එක් වෙබ් ලිපිනයක්, එක් දත්ත සමුදායක්; විහාර අතර වෙන්වීම වෙන වෙනම ස්ථාපන මගින් නොව සේවාදායකයේ භූමිකා සහ විහාර පරීක්ෂා මගින් ආරක්ෂා කෙරේ.',
                             '**දාන වේලාව** - විහාරයක් විසින් ප්‍රකාශ කරන, නිශ්චිත ධාරිතාවක් සහ තත්ත්වයක් සහිත, දින වකවානුවක් සහිත උදෑසන හෝ සවස දාන වැඩසටහනක්.',
                         ],
                     },
@@ -445,11 +467,15 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'ලියාපදිංචි පවුල් පරිශීලකයෙකුට විහාර පාලක හෝ සහ-පරිපාලක අනුමැතියක් අවශ්‍ය නොවී, ස්වයං සේවාව හරහා - ගමනාන්ත විහාරය තෝරාගැනීමෙන් හෝ එහි QR කේතය ස්කෑන් කිරීමෙන් - තම ලියාපදිංචි විහාරය වෙනස් කළ හැක. පද්ධතිය ගමනාන්ත විහාරය තහවුරු කර, විහාර සම්බන්ධතාව යාවත්කාලීන කර, පවතින ගිණුම සහ එහි ඉතිහාසය රඳවා ගෙන, වෙනස විගණනය සඳහා සටහන් කරයි.',
+                        text: 'ලියාපදිංචි පවුල් පරිශීලකයෙකුට වෙනත් විහාරයකට මාරු වීමට අවශ්‍ය නම්, විහාර තොරතුරු පිටුවෙන් ගමනාන්ත විහාරය ලැයිස්තුවෙන් තෝරාගැනීමෙන් **ඉල්ලීමක්** කරයි. එම ඉල්ලීම පවුලේ වර්තමාන විහාරයට යයි; එය **විහාර පාලක හෝ මාරු කිරීමේ අවසර ඇති සහ-පරිපාලක** විසින් අනුමත කරයි හෝ ප්‍රතික්ෂේප කරයි.',
                     },
                     {
                         kind: 'p',
-                        text: 'පවුල පදිංචිය මාරු කිරීම නිසා පමණක් පවුල් ගිණුමක් අක්‍රීය **නොවේ**, එම පවුල සඳහා නව ගිණුමක් නිර්මාණය නොකළ යුතුය.',
+                        text: 'ඉල්ලීම අනුමත වන තෙක් පවුල තම වර්තමාන විහාරයේම රැඳෙන අතර දැනටමත් ඇති ප්‍රවේශය රඳවා ගනී. පවුලට තම ඉල්ලීමේ තත්ත්වය (බලාපොරොත්තුවෙන්, අනුමත, ප්‍රතික්ෂේප) බැලිය හැක; දෙවන ගිණුමක් කිසි විටෙකත් අවශ්‍ය නොවේ. ඉල්ලීම අනුමත වූ පසු පද්ධතිය විහාර සම්බන්ධතාව යාවත්කාලීන කරයි, ගිණුම සහ එහි ඉතිහාසය රඳවා ගනියි, වෙනස්කම විගණන ඉතිහාසයේ සටහන් කරයි.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'පවුල පදිංචිය මාරු කරන නිසා පමණක් පවුල් ගිණුමක් අක්‍රීය නොකෙරේ, එම පවුල සඳහා නව ගිණුමක් සෑදිය යුතු නොවේ.',
                     },
                 ],
             },
@@ -473,15 +499,19 @@ export const termsDoc: LegalDocSet = {
             },
             {
                 id: 'donations',
-                title: 'අන්තර්ජාල පරිත්‍යාග',
+                title: 'පරිත්‍යාග',
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'විහාරයක් අන්තර්ජාල පරිත්‍යාග සක්‍රීය කර ඇත්නම්, ගෙවීම් සකසන්නේ අනුමත ගෙවීම් ද්වාරයක් මගිනි. පද්ධතිය ගනුදෙනු යොමු අංකය, දිනය, මුදල සහ තත්ත්වය සටහන් කරන අතර පරිත්‍යාගයක් තහවුරු වන්නේ සපයන්නා විසින් **සේවාදායකය මට්ටමින් තහවුරු කිරීමෙන්** පසුව පමණි - බ්‍රව්සරයේ පෙන්වන සාර්ථක පණිවිඩයක් පමණක් පරිත්‍යාගයක් තහවුරු නොකරයි.',
+                        text: '**පද්ධතිය අන්තර්ජාලයෙන් ගෙවීම් ලබා නොගනී; එය ගෙවීම් ද්වාරයකට සම්බන්ධ නැත.** එය කාඩ්පත් හෝ බැංකු විස්තර රැස් නොකරයි; කිසිදු ගනුදෙනුවක් පද්ධතිය විසින් සකසන්නේ, තහවුරු කරන්නේ හෝ අනුමත කරන්නේ නැත.',
                     },
                     {
                         kind: 'p',
-                        text: 'මූල්‍ය වාර්තා අනුමත මූල්‍ය වාර්තා රඳවා ගැනීමේ ප්‍රතිපත්තිය අනුව රඳවා ගැනේ. විහාරය විසින් නිකුත් කරන පරිත්‍යාග තහවුරු කිරීම් පද්ධතියේ වාර්තා සමඟ ගැළපිය යුතුය.',
+                        text: 'පරිත්‍යාග පිටුව සටහන් කරන්නේ විහාරයට දැනටමත් පිරිනමා ඇති පරිත්‍යාගයක් - මුදල් පිරිනැමීමක් - ඇතුළත් කරන තොරතුරු මත: පිරිනමන්නාගේ නම, දුරකථන අංකය, මුදල, අරමුණ සහ පණිවිඩය. එය විහාරයේ ලේඛනයේ සටහනක් මිස මෙහි ගෙවීමක් සිදු වූ බවට රිසිට්පතක් නොවේ.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'පසුව ගෙවීම් ද්වාරයක් එකතු කරන්නේ නම්, එය සක්‍රීය කිරීමට **පෙර** මෙම නියම යාවත්කාලීන කරනු ඇත; ගෙවීම සකසන සපයන්නා කවුද, ඔහුට ලැබෙන තොරතුරු මොනවාද, පරිත්‍යාගය තහවුරු කරන ආකාරය කුමක්ද යන්න පෞද්ගලිකත්ව ප්‍රතිපත්තියේ සඳහන් වේ.',
                     },
                 ],
             },
@@ -505,11 +535,15 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'පද්ධතිය දැනුම්දීම් යවන්නේ **ඊමේල්, කෙටි පණිවිඩ (SMS) සහ ජංගම push හෝ බ්‍රව්සර් දැනුම්දීම්** මගින්, ඔබේ විහාරය වින්‍යාස කර ඇති නාලිකා සහ ඔබ දී ඇති අවසරය අනුවය. **පද්ධතිය WhatsApp පණිවිඩ නොයවයි**.',
+                        text: 'දැනුම්දීම් පද්ධතිය තුළ **ඇප්-ඇතුළත සීනුවේ** දිස්වේ. ස්ථාපනයට පිටතට ඊමේල් යැවීම සකසා ඇති අතර ඔබේ ඊමේල් ලිපිනය තහවුරු කර ඇත්නම්, සමහර දැනුම්දීම් - උදාහරණයක් ලෙස උත්සව සිහිකැඳවීමක් - එම ලිපිනයටත් යවනු ලැබේ.',
                     },
                     {
                         kind: 'p',
-                        text: 'වෙන් කිරීම්, අනුමැතීන් සහ වෙනස්කම් පිළිබඳ දැනුම්දීම් වල ඇතුළත් වන්නේ ලබන්නාට සුදුසු තොරතුරු පමණි. බෙදාහැරීම තෙවන පාර්ශව සේවා මත රඳා පවතින අතර සමහර විට ප්‍රමාද වීම හෝ අසාර්ථක වීම සිදු විය හැක; අසාර්ථක වීම් ලඝු වන අතර එකඟ වූ නැවත උත්සාහ ප්‍රතිපත්තිය යටතේ හසුරුවනු ලැබේ.',
+                        text: '**පද්ධතිය SMS, WhatsApp පණිවිඩ හෝ ජංගම/බ්‍රව්සර් push දැනුම්දීම් නොයවයි.** ඒවා සඳහා කිසිදු අවසරයක් ඉල්ලන්නේ නැත, ඔබේ දුරකථන අංකය පණිවිඩ සේවා සපයන්නෙකුට ලබා නොදේ.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'වෙන් කිරීම්, අනුමැතීන්, උත්සව සහ නිවේදන පිළිබඳ දැනුම්දීම්වල අඩංගු වන්නේ ලබන්නා දැනගත යුතු තොරතුරු පමණි. ඊමේල් පද්ධතියෙන් පිටව යන්නේ තෙවන පාර්ශවීය තැපැල් සේවාවක් හරහා බැවින් එය සමහර විට ප්‍රමාද විය හැක හෝ අසාර්ථක විය හැක; අසාර්ථක වීම් සටහන් වන අතර ස්ථාපනයේ නැවත-උත්සාහ ප්‍රතිපත්තිය යටතේ නැවත උත්සාහ කෙරේ.',
                     },
                 ],
             },
@@ -568,11 +602,11 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'විහාරයක අවස්ථාපනය තුළ නිර්මාණය වන වාර්තා එම විහාරයට අයත් වේ. භාරදීමෙන් පසු විහාරයක සංවේදී තොරතුරු සඳහා Quick Solutions හි ප්‍රවේශය අවම වරප්‍රසාද මූලධර්මය අනුව ක්‍රියා කරන අතර අනුමත සහාය කටයුතු වලට පමණක් සීමා වේ; සපයන්නාට විහාර වාර්තා සඳහා දෛනික අසීමිත ප්‍රවේශයක් නොමැත. ඒ ලෙසම ප්‍රධාන පරිපාලකගේ පෞද්ගලික පවුල්, පරිත්‍යාග හෝ විහාර වාර්තා සඳහා ප්‍රවේශය පැහැදිලිව බලයලත් ක්‍රියාකාරී අවශ්‍යතා වලට පමණක් සීමා වන අතර එය විගණන ඉතිහාසයේ සටහන් වේ.',
+                        text: 'විහාරයක ස්ථාපනය තුළ නිර්මාණය වන වාර්තා අයත් වන්නේ එම විහාරයටය. භාරදීමෙන් පසු, විහාරයක සංවේදී තොරතුරු වෙත Quick Solutions හි ප්‍රවේශය අවම වරප්‍රසාද මූලධර්මය අනුගමනය කරන අතර අනුමත ආධාරක කටයුතුවලට පමණක් සීමා වේ; සපයන්නාට විහාර වාර්තා වෙත නිදහස් නිතර ප්‍රවේශයක් නොමැත. පෞද්ගලික පවුල්, පරිත්‍යාග හෝ විහාර වාර්තා වෙත ප්‍රධාන පරිපාලකගේ ප්‍රවේශයද පැහැදිලිව බලයලත් මෙහෙයුම් අවශ්‍යතාවලට පමණක් සීමා වන අතර විගණන ඉතිහාසයේ සටහන් වේ.',
                     },
                     {
                         kind: 'p',
-                        text: 'වෙනත් ලිඛිත විධිවිධානයක් නොමැති නම්, සෑම විහාරයකම වෙබ් ලිපිනයේ සහ සත්කාරකත්වයේ හිමිකාරිත්වය, අලුත් කිරීම සහ වියදම එම විහාරයේ වගකීමකි.',
+                        text: 'සැලසුම් කර ඇති විහාරයට-විහාරය ආකෘතියේදී, වෙනත් ලිඛිත එකඟතාවක් නොමැති නම්, තමන්ගේම වෙබ් ලිපිනය සහ සත්කාරක සේවාවේ හිමිකාරිත්වය, අලුත් කිරීම සහ වියදම එම විහාරයේ වගකීමයි. අද භාවිතයේ ඇති පොදු ආදර්ශන ස්ථාපනයේදී සත්කාරක සේවාව මධ්‍යගතව Quick Solutions විසින් සපයනු ලැබේ.',
                     },
                 ],
             },
@@ -582,11 +616,11 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'අපි අපේක්ෂා කරන්නේ සෑම විහාර අවස්ථාපනයක්ම සෑම වේලාවකම ලබා ගත හැකිව තබා ගැනීමටය, නමුත් නඩත්තු කටයුතු, යාවත්කාලීන කිරීම්, තෙවන පාර්ශව සේවා ඇණහිටීම් හෝ දෝෂ නිසා ප්‍රවේශයට බාධා විය හැක. විහාරය සමඟ එකඟ වූ පරිදි උපස්ථ, ප්‍රතිසාධන සහ අධීක්ෂණ විධිවිධාන ක්‍රියාත්මක වේ.',
+                        text: 'අපි පද්ධතිය සැමවිටම ලබා දීමට උත්සාහ කරමු, නමුත් නඩත්තු කිරීම්, යාවත්කාලීන කිරීම්, තෙවන පාර්ශවීය සේවා බාධා හෝ දෝෂ නිසා ප්‍රවේශයට බාධා විය හැක. පොදු ආදර්ශන ස්ථාපනයේදී උපස්ථ, ප්‍රතිසාධනය සහ අධීක්ෂණය එම එකම ස්ථාපනයේ කොටසක් ලෙස මධ්‍යගතව සිදු කෙරේ.',
                     },
                     {
                         kind: 'p',
-                        text: 'භාරදීමෙන් පසු සහාය සහ නඩත්තුව, එමෙන්ම කාර්ය සාධන ඉලක්ක, පාලනය වන්නේ විහාරය සමඟ එකඟ වූ සහාය විධිවිධානය මගිනි. පද්ධතිය දිගටම සංවර්ධනය වේ; මෙම නියම වල සැලකිය යුතු වෙනස්කම් උපකරණ පුවරුවේ නිවේදනය කර ඉහත බලපැවැත්වීමේ දිනයේ පිළිබිඹු වේ.',
+                        text: 'භාරදීමෙන් පසු සහාය සහ නඩත්තු කිරීම්, කාර්ය සාධන ඉලක්ක සමඟ, විහාරය සමඟ එකඟ වූ සහාය එකඟතාව මගින් පාලනය වේ. පද්ධතිය දිගටම වර්ධනය වේ; මෙම නියමවලට සිදුවන වැදගත් වෙනස්කම් උපකරණ පුවරුවේ දැනුම් දී ඉහත බලපැවැත්වීමේ දිනයේ පිළිබිඹු වේ.',
                     },
                 ],
             },
@@ -624,11 +658,11 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'මෙම නියම පාලනය වන්නේ ශ්‍රී ලංකාවේ නීතිය මගිනි, ඒවායින් පැන නගින ඕනෑම ආරවුලක් සඳහා ශ්‍රී ලංකාවේ අධිකරණ වලට අධිකරණ බලය ඇත.',
+                        text: 'මෙම නියම පාලනය වන්නේ ශ්‍රී ලංකාවේ නීතිය මගින් වන අතර, ඒවායින් පැන නගින ඕනෑම ආරවුලක් සම්බන්ධයෙන් ශ්‍රී ලංකාවේ අධිකරණවලට අධිකරණ බලය ඇත.',
                     },
                     {
                         kind: 'p',
-                        text: 'මෙම නියම පිළිබඳ ප්‍රශ්න පළමුව යොමු කළ යුත්තේ ඔබේ විහාරයේ විහාර පාලක හෝ සහ-පරිපාලක වෙතය. වේදිකා මට්ටමේ කරුණු Quick Solutions (PVT) Ltd වෙත යොමු කළ හැක - `contact@inquicksolutions.com`, `+94 11 727 5300`, `www.quicksolution.lk`.',
+                        text: 'මෙම නියම පිළිබඳ ප්‍රශ්න මුලින්ම ඔබේ විහාරයේ විහාර පාලක හෝ සහ-පරිපාලක වෙත යොමු කළ යුතුය. වේදිකා මට්ටමේ කරුණු Quick Solutions (PVT) Ltd වෙත ඉදිරිපත් කළ හැක - `contact@inquicksolutions.com`, `+94 11 727 5300`, `www.quicksolution.lk`.',
                     },
                 ],
             },
