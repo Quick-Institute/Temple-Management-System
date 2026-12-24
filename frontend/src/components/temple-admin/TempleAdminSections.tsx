@@ -6,11 +6,14 @@ import {Icon} from '@iconify/react';
 import {ArrowUp, Heart, Megaphone, MoreHorizontal} from 'lucide-react';
 import {icons} from '../dashboard/icons';
 import '../dashboard/dashboard-fonts.css';
-import {actions, bookings, notifications, schedule, summary, temple} from './data';
-import {coAdminActions, coAdminSchedule} from './coAdminData';
+import {actions, feedStyle, scheduleDots, summaryCards} from './data';
+import {coAdminActions} from './coAdminData';
+import {clock, dashboardApi, shortDate, type TempleDashboardData, when} from '../../services/dashboardApi';
+import {useDashboard} from '../../hooks/useDashboard';
 import {useActiveTemple} from '../../hooks/useActiveTemple';
 import './coAdminFonts.css';
 
+const emptyText = 'py-4 text-xs text-[#285d78]';
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#248fb6]';
 const tones = {
     blue: {
@@ -78,14 +81,14 @@ function Panel({title, icon, to, linkLabel = 'View All', children, className = '
 }
 
 function Badge({children, className = 'min-w-[58px] px-2'}: { children: ReactNode; className?: string }) {
-    const color = children === 'Pending' ? 'bg-[#d9f5ff] text-[#168ab4]' : children === 'Rejected' ? 'bg-[#FFE3E4] text-[#C82731]' : children === 'Event' ? 'bg-[#EEE6FF] text-[#792ADD]' : 'bg-[#E0F7E5] text-[#086431]';
+    const color = children === 'Pending' ? 'bg-[#d9f5ff] text-[#168ab4]' : children === 'Rejected' || children === 'Cancelled' ? 'bg-[#FFE3E4] text-[#C82731]' : children === 'Event' ? 'bg-[#EEE6FF] text-[#792ADD]' : 'bg-[#E0F7E5] text-[#086431]';
     return <span
         className={`inline-block max-w-full rounded-md py-1 text-center text-[10px] leading-4 font-semibold whitespace-nowrap ${className} ${color}`}>{children}</span>;
 }
 
-function Summary({basePath}) {
+function Summary({basePath, data}: { basePath: string; data?: TempleDashboardData }) {
     return <section aria-label="Temple administration summary"
-                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summary.map(item => <Link
+                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summaryCards(data).map(item => <Link
         key={item.title} to={dashboardLink(basePath, item.to)}
         className={`flex min-h-[104px] min-w-0 items-center gap-3 rounded-lg border p-3 ${tones[item.tone].surface} ${focus}`}>
         <span
@@ -101,28 +104,27 @@ function Summary({basePath}) {
     </Link>)}</section>;
 }
 
-function TempleInformation({basePath, user, role}: {
+function TempleInformation({basePath, user, role, data}: {
+    data?: TempleDashboardData;
     basePath: string;
     user?: AppUser;
     role: 'templeAdmin' | 'coAdmin'
 }) {
-    /* Show the temple this account is actually working on (a Co-Administrator's assigned temple),
-       falling back to the sample record only when no temple is linked yet. */
-    const {temple: active} = useActiveTemple();
-    const name = active?.name ?? (typeof user?.templeName === 'string' ? user.templeName : temple.name);
-    const location = active ? `${active.village}, ${active.district}` : temple.location;
-    const registrationId = active?.registrationId ?? temple.registrationId;
-    const status = active?.status ?? temple.status;
-    const chiefIncumbent = active?.chiefIncumbent || temple.chiefIncumbent;
-    const contact = active?.phone || temple.contact;
+    const info = data?.temple;
+    const name = info?.name ?? user?.templeName ?? '—';
+    const location = info?.location || '—';
+    const registrationId = info?.registrationId || '—';
+    const status = info?.status ?? '—';
+    const chiefIncumbent = info?.chiefIncumbent || '—';
+    const contact = info?.contact || '—';
     const details: [string, ReactNode][] = [['Temple Name', name], ['Location', location], ['Registration ID', registrationId], ['Status',
         <Badge
-            key="status">{status}</Badge>], ['Chief Incumbent', chiefIncumbent], ...(role === 'coAdmin' ? [['Co-Administrator', user?.name || 'Nimal Perera'] as [string, ReactNode]] : []), ['Contact', contact]];
+            key="status">{status}</Badge>], ['Chief Incumbent', chiefIncumbent], ...(role === 'coAdmin' ? [['Co-Administrator', user?.name || '—'] as [string, ReactNode]] : []), ['Contact', contact]];
     return <Panel title="Temple Information" className="flex flex-col" icon="landmark-dome"
                   to={dashboardLink(basePath, '/temple-information')} linkLabel="View Details">
         <div
             className="flex min-h-[170px] flex-1 flex-col gap-4 rounded-lg border border-[#dae4e7] p-2 sm:flex-row sm:items-center">
-            <img src="/temple-info.png" alt="Stupa at Kataragama Temple"
+            <img src="/temple-info.png" alt="Temple stupa"
                  className={`aspect-square h-auto w-full max-w-[170px] shrink-0 self-center rounded-lg object-contain sm:w-[28%] sm:max-w-none ${role === 'coAdmin' ? 'lg:relative lg:left-2 lg:scale-[1.08] min-[1700px]:scale-100' : ''}`}/>
             <dl className={`grid min-w-0 flex-1 grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)] content-center gap-x-3 gap-y-1.5 py-1 text-xs leading-[17px] ${role === 'coAdmin' ? 'lg:relative lg:left-2 lg:gap-y-[9px]' : ''}`}>{details.map(([label, value]) =>
                 <div key={label} className="contents">
@@ -134,9 +136,18 @@ function TempleInformation({basePath, user, role}: {
     </Panel>;
 }
 
-function Schedule({basePath, items = schedule}) {
+function Schedule({basePath, data, loading}: { basePath: string; data?: TempleDashboardData; loading: boolean }) {
+    const items = (data?.schedule ?? []).map(entry => ({
+        id: entry.id,
+        time: entry.time === '00:00' ? 'All day' : clock(entry.time),
+        title: entry.title,
+        location: entry.location,
+        badge: entry.kind === 'event' ? 'Event' : `${entry.bookings} ${entry.bookings === 1 ? 'Booking' : 'Bookings'}`,
+        dot: scheduleDots[entry.type] ?? scheduleDots.event
+    }));
     return <Panel title="Today’s Schedule" icon="calendar-check" to={dashboardLink(basePath, '/dana-management')}>
-        <ol className="rounded-lg border border-[#dae4e7] px-2 py-1">{items.map((item, index) => <li key={item.time}
+        <ol className="rounded-lg border border-[#dae4e7] px-2 py-1">{items.length === 0 &&
+            <li className={emptyText}>{loading ? 'Loading…' : 'No Dana or events scheduled for today.'}</li>}{items.map((item, index) => <li key={item.id}
                                                                                                      className="grid grid-cols-[66px_12px_minmax(0,1fr)] gap-x-2 sm:grid-cols-[60px_12px_minmax(0,1fr)_76px]">
             <time className="pt-2 text-xs leading-4 font-medium">{item.time}</time>
             <span className="relative flex justify-center">
@@ -155,8 +166,14 @@ function Schedule({basePath, items = schedule}) {
     </Panel>;
 }
 
-function Bookings({basePath}) {
+function Bookings({basePath, data, loading}: { basePath: string; data?: TempleDashboardData; loading: boolean }) {
     const cell = 'px-1 py-1.5 align-middle';
+    const bookings = (data?.bookings ?? []).map(row => ({
+        ...row,
+        date: shortDate(row.date),
+        type: row.type === 'morning' ? 'Morning Dana' : 'Midday Dana',
+        time: clock(row.startTime)
+    }));
     return <Panel title="Recent Dana Bookings" iconClassName="h-6 w-6 scale-[1.1667]" icon="ph:flower-lotus-light"
                   to={dashboardLink(basePath, '/dana-management')}>
         <div className="overflow-x-auto rounded-lg border border-[#dae4e7]" tabIndex={0}
@@ -168,7 +185,8 @@ function Bookings({basePath}) {
                 <tr>{['Date', 'Family Name', 'Dana Type', 'Time', 'Status', 'Actions'].map(t => <th key={t} scope="col"
                                                                                                     className={`px-1 py-2 align-middle font-semibold whitespace-nowrap text-[#17273C] ${t === 'Actions' ? 'text-center' : ''}`}>{t}</th>)}</tr>
                 </thead>
-                <tbody>{bookings.map(row => <tr key={row.id} className="border-t border-[#F0F1F4]">
+                <tbody>{bookings.length === 0 &&
+                <tr><td colSpan={6} className={`${emptyText} px-2`}>{loading ? 'Loading…' : 'No Dana bookings yet.'}</td></tr>}{bookings.map(row => <tr key={row.id} className="border-t border-[#F0F1F4]">
                     <td className={`${cell} whitespace-nowrap`}>{row.date}</td>
                     <td className={`${cell} font-semibold text-balance`}>{row.family}</td>
                     <td className={`${cell} text-balance`}>{row.type}</td>
@@ -197,10 +215,13 @@ function QuickActions({basePath, items = actions}) {
     </Panel>;
 }
 
-function Notifications({basePath}) {
-    return <Panel title="Latest Notifications" icon="bell" to={`${basePath}/notifications`}>
-        <ul className="divide-y divide-[#e9f3fa] rounded-lg border border-[#dae4e7] px-2">{notifications.map(item => <li
-            key={item.id}><Link to={`${basePath}/notifications?notification=${item.id}`}
+function Notifications({data, loading}: { data?: TempleDashboardData; loading: boolean }) {
+    const notifications = (data?.notifications ?? []).map(item =>
+        ({...item, ...feedStyle[item.kind], time: when(item.at)}));
+    return <Panel title="Latest Notifications" icon="bell" to={adminRoutes.notifications}>
+        <ul className="divide-y divide-[#e9f3fa] rounded-lg border border-[#dae4e7] px-2">{notifications.length === 0 &&
+            <li className={emptyText}>{loading ? 'Loading…' : 'No notifications yet.'}</li>}{notifications.map(item => <li
+            key={item.id}><Link to={adminRoutes.notifications}
                                 className={`flex items-center gap-2 py-2 ${focus}`}><span
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tones[item.tone].soft} ${tones[item.tone].ink}`}><Glyph
             name={item.icon} className="h-4 w-4"/></span><span className="min-w-0 flex-1"><span
@@ -211,17 +232,25 @@ function Notifications({basePath}) {
 }
 
 export default function TempleAdminSections({basePath = '', user, role = 'templeAdmin'}: TempleDashboardProps) {
+    /* Follow the top bar's temple switcher. Until /temple-records/mine answers,
+       the API picks the account's own temple. */
+    const {temple: active, live} = useActiveTemple();
+    const templeId = live === 'ready' ? active?.id : undefined;
+    const {data, error, loading} = useDashboard(signal => dashboardApi.temple(templeId, signal), templeId ?? '');
     return <div className="-mt-2 grid gap-2.5 font-lora text-[#17273C]"
-                style={role === 'coAdmin' ? {fontFamily: 'Lora, Georgia, serif'} : undefined}><Summary
-        basePath={basePath}/>
+                style={role === 'coAdmin' ? {fontFamily: 'Lora, Georgia, serif'} : undefined}>
+        {error && <p role="alert" className="text-xs text-[#C82731]">{error}</p>}
+        <Summary basePath={basePath} data={data}/>
         <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]"><TempleInformation
-            basePath={basePath} user={user} role={role}/><Schedule basePath={basePath}
-                                                                   items={role === 'coAdmin' ? coAdminSchedule : schedule}/>
+            basePath={basePath} user={user} role={role} data={data}/><Schedule basePath={basePath} data={data}
+                                                                              loading={loading}/>
         </div>
         <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1.38fr)]">
-            <div className="min-w-0 md:col-span-2 xl:col-span-1 [&>section]:h-full"><Bookings basePath={basePath}/>
+            <div className="min-w-0 md:col-span-2 xl:col-span-1 [&>section]:h-full"><Bookings basePath={basePath}
+                                                                                            data={data}
+                                                                                            loading={loading}/>
             </div>
             <QuickActions basePath={basePath} items={role === 'coAdmin' ? coAdminActions : actions}/><Notifications
-            basePath={basePath}/></div>
+            data={data} loading={loading}/></div>
     </div>;
 }

@@ -7,6 +7,7 @@ import * as templeRecordsController from "../controllers/templeRecords.js";
 import * as approvalsController from "../controllers/templeAdminApprovals.js";
 import profileRoutes from "./profile.routes.js";
 import {auth} from "../middleware/auth.js";
+import * as dashboardController from "../controllers/dashboard.controller.js";
 import * as danaController from "../controllers/dana.controller.js";
 import * as danaAdminController from "../controllers/danaAdmin.controller.js";
 
@@ -250,6 +251,11 @@ r.patch(
     auth,
     danaAdminController.updateBookingStatus
 );
+
+/* ----------------------------- dashboards ----------------------------- */
+r.get("/dashboard/family", readLimit, auth, dashboardController.family);
+r.get("/dashboard/temple", readLimit, auth, dashboardController.temple);
+r.get("/dashboard/super-admin", readLimit, auth, dashboardController.superAdmin);
 
 /* --------------------------- registration ----------------------------- */
 r.get("/registration/options", readLimit, registrationController.options);
