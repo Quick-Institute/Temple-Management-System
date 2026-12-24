@@ -1,12 +1,12 @@
 import type {Request, Response} from "express";
 import * as Temple from "../models/Temple.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 import {
     ADMIN_DESIGNATIONS,
     COMMITTEE_DESIGNATIONS,
     COMMITTEES,
     DISTRICTS,
     OTHER,
-    PASSWORD_POLICY,
     REGISTRATION_ROLES,
     ROLE_FIELDS,
     ROLE_PATHS,
@@ -39,7 +39,8 @@ export const options = async (_req: Request, res: Response) => {
         },
         committees: [...COMMITTEES, OTHER],
         districts: DISTRICTS,
-        passwordPolicy: PASSWORD_POLICY,
+        /* The live policy, so the form's checklist and the server agree on the minimum length. */
+        passwordPolicy: await PlatformSettings.passwordPolicy(),
         temples: temples.map(Temple.publicTemple),
     });
 };

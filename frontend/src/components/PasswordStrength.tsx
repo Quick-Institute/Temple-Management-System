@@ -1,5 +1,5 @@
 import {useTranslation} from 'react-i18next'
-import {PASSWORD_RULES, passwordStrength, withLimits} from './PasswordRules'
+import {passwordRules, passwordStrength, withLimits} from './PasswordRules'
 
 const TONE = {
     idle: {text: 'text-[#8ba3b0]', icon: 'text-[#b9cdd8]'},
@@ -45,7 +45,8 @@ export const PasswordStrength = ({
     const {t} = useTranslation()
     const level = passwordStrength(value)
 
-    const rows: Row[] = PASSWORD_RULES.map((rule) => ({
+    /* Only the rules this platform requires - a switch turned off upstream drops its row. */
+    const rows: Row[] = passwordRules().map((rule) => ({
         label: withLimits(t(rule.labelKey)),
         met: rule.met(value),
         showUnmet: touched,

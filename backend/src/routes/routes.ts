@@ -1,12 +1,14 @@
 import {Router} from "express";
 import {rateLimit} from "express-rate-limit";
 import * as authController from "../controllers/auth.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 import * as socialAuthController from "../controllers/socialAuth.js";
 import * as templesController from "../controllers/temples.js";
 import * as registrationController from "../controllers/registration.js";
 import * as templeRecordsController from "../controllers/templeRecords.js";
 import * as approvalsController from "../controllers/templeAdminApprovals.js";
 import profileRoutes from "./profile.routes.js";
+import platformSettingsRoutes from "./platformSettings.routes.js";
 import {auth, identify} from "../middleware/auth.js";
 import * as dashboardController from "../controllers/dashboard.controller.js";
 import * as danaController from "../controllers/dana.controller.js";
@@ -61,11 +63,22 @@ const resendLimit = limiter(
  * an ordinary refresh, or a second tab, into 429s. Four a second still stops a scraper; it no longer
  * punishes the app for behaving normally. Override with READ_RATE_LIMIT_MAX when tuning a deployment.
  */
-const readLimit = limiter(
-    Number(process.env.READ_RATE_LIMIT_MAX ?? 240),
-    1,
-    "Too many requests. Please try again in a minute."
-);
+const readLimit = rateLimit({
+    windowMs: 60 * 1000,
+    /*
+     * The ceiling comes from the platform settings, so the Super Administrator can loosen it for a
+     * busy deployment without a restart. Env still wins when it is set: an operator debugging a
+     * rate-limit problem should not have to explain that to the database first.
+     */
+    limit: async () => {
+        const configured = Number(process.env.READ_RATE_LIMIT_MAX ?? "");
+        if (Number.isFinite(configured) && configured > 0) return configured;
+        return PlatformSettings.readRateLimitPerMinute();
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {success: false, message: "Too many requests. Please try again in a minute."},
+});
 const loginLimit = limiter(
     Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
     15,
@@ -136,6 +149,14 @@ r.put("/auth/profile-completion", writeLimit, auth, socialAuthController.savePro
 /* --------------------------- own settings ----------------------------- */
 /* The Settings page: profile, password and preferences for the account in the token. */
 r.use("/profile", profileRoutes);
+
+/* ------------------------- platform settings -------------------------- */
+/*
+ * The system as a whole, for the Super Administrator alone - a different screen from /settings,
+ * which is the signed-in person's own account. The controller refuses every role but super-admin;
+ * the rail row is only a courtesy.
+ */
+r.use("/platform-settings", readLimit, platformSettingsRoutes);
 
 /* ------------------------------ temples ------------------------------- */
 r.get("/temples", readLimit, templesController.list);

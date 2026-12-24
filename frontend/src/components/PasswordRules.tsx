@@ -1,5 +1,41 @@
-export const MIN_PASSWORD_LENGTH = 8
+/*
+ * The limits the checklist uses.
+ *
+ * They are mutable on purpose: `applyPasswordPolicy` is called once at start-up with the values
+ * from Platform Settings, so a Super Administrator who raises the minimum length changes what the
+ * register and reset screens ask for as well as what the server accepts. Until that call the file
+ * keeps the values the build shipped with, which is also what the server uses as its default.
+ */
+export let MIN_PASSWORD_LENGTH = 8
 export const MAX_PASSWORD_LENGTH = 64
+
+type Policy = {
+    minLength: number
+    requireUppercase: boolean
+    requireNumber: boolean
+    requireSymbol: boolean
+}
+
+let policy: Policy = {
+    minLength: MIN_PASSWORD_LENGTH,
+    requireUppercase: true,
+    requireNumber: true,
+    requireSymbol: true,
+}
+
+/** Called once from the app bootstrap with GET /api/platform-settings/public. */
+export const applyPasswordPolicy = (next: Policy): void => {
+    policy = next
+    MIN_PASSWORD_LENGTH = next.minLength
+}
+
+/** The rules described in the checklist: only the ones the platform actually requires. */
+const activeRules = (): PasswordRule[] => PASSWORD_RULES.filter((rule) => {
+    if (rule.labelKey === 'auth.pw.case') return policy.requireUppercase
+    if (rule.labelKey === 'auth.pw.number') return policy.requireNumber
+    if (rule.labelKey === 'auth.pw.symbol') return policy.requireSymbol
+    return true
+})
 
 /*
  * The rules are data, not markup, so they carry translation keys instead of finished sentences.
@@ -53,7 +89,7 @@ export const withLimits = (text: string) =>
 
 /** True when every rule is satisfied - shown as "Strong" and used to tint the panel. Never blocks. */
 export const passwordMeetsPolicy = (value: string) =>
-    PASSWORD_RULES.every((rule) => rule.met(value))
+    activeRules().every((rule) => rule.met(value))
 
 /**
  * The only hard check. Returns the translation key of the message to show under the field, or
@@ -67,7 +103,10 @@ export const passwordLengthError = (value: string): string | null => {
 
 /** The first rule that is not satisfied yet, or null when the password is acceptable. */
 export const firstUnmetRule = (value: string): PasswordRule | null =>
-    PASSWORD_RULES.find((rule) => !rule.met(value)) ?? null
+    activeRules().find((rule) => !rule.met(value)) ?? null
+
+/** The rules a screen should list right now, after `applyPasswordPolicy`. */
+export const passwordRules = (): PasswordRule[] => activeRules()
 
 /**
  * Advisory strength: how many rules are satisfied, plus a bonus for a long password.
@@ -79,10 +118,18 @@ export const passwordStrength = (value: string) => {
     const tooShort = value.length < MIN_PASSWORD_LENGTH
     if (tooShort) return {labelKey: 'auth.pw.tooShort', bars: 1, color: '#ad1c03', tone: 'weak' as const}
 
-    const passed = PASSWORD_RULES.filter((rule) => rule.met(value)).length
+    const rules = activeRules()
+    const passed = rules.filter((rule) => rule.met(value)).length
     const points = passed + (value.length >= 12 ? 1 : 0)
 
-    if (points <= 2) return {labelKey: 'auth.pw.weak', bars: 1, color: '#ad1c03', tone: 'weak' as const}
-    if (points <= 4) return {labelKey: 'auth.pw.medium', bars: 2, color: '#a26a0c', tone: 'medium' as const}
+    /*
+     * The bands scale with the number of rules the platform asks for: with three rules, five points
+     * is already everything there is to earn, so the old fixed thresholds would never say "strong".
+     */
+    const strong = rules.length + 1
+    if (points <= Math.ceil(strong / 2) - 1) {
+        return {labelKey: 'auth.pw.weak', bars: 1, color: '#ad1c03', tone: 'weak' as const}
+    }
+    if (points < strong) return {labelKey: 'auth.pw.medium', bars: 2, color: '#a26a0c', tone: 'medium' as const}
     return {labelKey: 'auth.pw.strong', bars: 3, color: '#0284c7', tone: 'strong' as const}
 }

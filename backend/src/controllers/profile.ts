@@ -5,6 +5,8 @@ import {comparePassword, hashPassword, validatePassword} from "../utils/password
 import {destroyFile, uploadFile} from "../services/uploads.js";
 import ApiError from "../utils/errors.js";
 import {normalisePhone, PHONE_MESSAGE} from "../utils/phone.js";
+import {readPreferencesPatch} from "../utils/notificationPreferences.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 
 /*
  * The Settings page - everything a signed-in person may change about themselves.
@@ -127,8 +129,8 @@ export const changePassword = async (req: AuthedRequest, res: Response) => {
     if (!newPassword) errors.newPassword = "Choose a new password.";
     if (Object.keys(errors).length > 0) throw ApiError.badRequest("Validation failed.", errors);
 
-    /* The policy from utils/password.ts, reported one rule per message. */
-    const rules = validatePassword(newPassword);
+    /* The policy the Super Administrator configured, reported one rule per message. */
+    const rules = validatePassword(newPassword, await PlatformSettings.passwordPolicy());
     if (rules.length > 0) throw ApiError.badRequest("Validation failed.", {newPassword: rules[0]});
 
     /*
@@ -161,27 +163,22 @@ export const changePassword = async (req: AuthedRequest, res: Response) => {
     res.json({success: true, message: "Password changed."});
 };
 
-/** PATCH /api/profile/preferences */
+/*
+ * PATCH /api/profile/preferences
+ *
+ * The language, and the notification matrix: four kinds of notice (`announcements`, `events`,
+ * `dana`, `account`) against the two channels the proposal allows (`bell`, `email`). Any subset may
+ * be sent - the page saves one switch at a time - and the validation lives in
+ * utils/notificationPreferences so the doc, the dispatcher and this endpoint read the same shape.
+ */
 export const updatePreferences = async (req: AuthedRequest, res: Response) => {
     const row = await load(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const errors: Record<string, string> = {};
-    const patch: Partial<User.Preferences> = {};
-
-    if ("language" in body) {
-        const language = text(body.language);
-        if (language !== "en" && language !== "si") errors.language = "Language must be en or si.";
-        else patch.language = language;
-    }
-    for (const key of ["emailUpdates", "danaReminders", "smsAlerts"] as const) {
-        if (!(key in body)) continue;
-        if (typeof body[key] !== "boolean") errors[key] = `${key} must be true or false.`;
-        else patch[key] = body[key] as boolean;
-    }
+    const {patch, errors} = readPreferencesPatch(body);
 
     if (Object.keys(errors).length > 0) throw ApiError.badRequest("Validation failed.", errors);
-    if (Object.keys(patch).length === 0) {
-        throw ApiError.badRequest("Nothing to save. Send at least one preference.");
+    if (!patch.language && !patch.notices) {
+        throw ApiError.badRequest("Nothing to save. Send the language or at least one switch.");
     }
 
     const preferences = await User.writePreferences(row.id, patch);

@@ -1,4 +1,11 @@
 import pool from "../config/database.js";
+import {
+    normalisePreferences,
+    NOTICE_TYPES,
+    type NoticeChannel,
+    type Preferences,
+    type PreferencesPatch,
+} from "../utils/notificationPreferences.js";
 
 /**
  * Everything that touches the `users` table.
@@ -389,23 +396,16 @@ export type ProfilePatch = {
     postal_code?: string | null;
 };
 
-/** The switches and the language the Settings page keeps for this account. */
-export type Preferences = {
-    language: "en" | "si";
-    /** An email when something on the temple happens. */
-    emailUpdates: boolean;
-    /** A reminder the day before a dana session the temple booked. */
-    danaReminders: boolean;
-    /** A text message for the same things, once a gateway is wired up. */
-    smsAlerts: boolean;
-};
-
-export const DEFAULT_PREFERENCES: Preferences = {
-    language: "en",
-    emailUpdates: true,
-    danaReminders: true,
-    smsAlerts: false,
-};
+/*
+ * The preferences document (`users.preferences`, JSONB) belongs to utils/notificationPreferences:
+ * the shape, the defaults, the translation of the older flat switches and the entity-type mapping
+ * all live there, so the Settings page, the dispatcher and the reminder sweep cannot disagree
+ * about what "off" means.
+ */
+export type {
+    Preferences, NoticePreference, NoticeType, NoticeChannel, PreferencesPatch
+} from "../utils/notificationPreferences.js";
+export {DEFAULT_PREFERENCES} from "../utils/notificationPreferences.js";
 
 /** True for "column does not exist" - a database created before `preferences` was added. */
 const missingColumn = (error: unknown): boolean =>
@@ -462,22 +462,38 @@ export const setPassword = async (id: string, passwordHash: string): Promise<voi
  */
 export const readPreferences = async (id: string): Promise<Preferences> => {
     try {
-        const {rows} = await pool.query<{ preferences: Partial<Preferences> | null }>(
+        const {rows} = await pool.query<{ preferences: unknown }>(
             `SELECT preferences
              FROM ${USERS_TABLE}
              WHERE id = $1`,
             [id]
         );
-        return {...DEFAULT_PREFERENCES, ...(rows[0]?.preferences ?? {})};
+        /* Whatever is stored - nothing, the old flat switches, half a matrix - becomes this shape. */
+        return normalisePreferences(rows[0]?.preferences);
     } catch (error) {
-        if (missingColumn(error)) return DEFAULT_PREFERENCES;
+        if (missingColumn(error)) return normalisePreferences(null);
         throw error;
     }
 };
 
-/** Merges a partial change into the document, so a half-sent payload keeps the other switches. */
-export const writePreferences = async (id: string, patch: Partial<Preferences>): Promise<Preferences> => {
-    const merged = {...(await readPreferences(id)), ...patch};
+/**
+ * Merges a partial change into the document, so a half-sent payload keeps the other switches.
+ *
+ * The matrix is merged a cell at a time: sending `{notices: {events: {bell: false}}}` leaves the
+ * email column for events - and every other row - exactly as it was.
+ */
+export const writePreferences = async (id: string, patch: PreferencesPatch): Promise<Preferences> => {
+    const current = await readPreferences(id);
+    const notices = {...current.notices};
+    for (const type of NOTICE_TYPES) {
+        const sent = patch.notices?.[type];
+        if (!sent) continue;
+        for (const channel of ["bell", "email"] as NoticeChannel[]) {
+            if (typeof sent[channel] !== "boolean") continue;
+            notices[type] = {...notices[type], [channel]: sent[channel] as boolean};
+        }
+    }
+    const merged: Preferences = {language: patch.language ?? current.language, notices};
     try {
         await pool.query(
             `UPDATE ${USERS_TABLE}

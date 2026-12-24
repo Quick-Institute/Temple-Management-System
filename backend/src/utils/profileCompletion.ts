@@ -70,6 +70,10 @@ export const validateProfileCompletion = (
         else lastName = submitted;
     }
 
+    /*
+     * The password here is generated, not chosen, so it is checked against the built-in policy: a
+     * platform that raised the minimum length must not stop a Google sign-up from completing.
+     */
     const password = randomPassword();
     const result = validateRegistration({
         role: body.role,

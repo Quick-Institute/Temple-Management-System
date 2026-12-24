@@ -61,7 +61,17 @@ export interface AuditLogInput {
     templeId?: string | null;
     adminName: string;
     adminRole: string;
-    targetType: "User" | "Family" | "Transfer" | "Role" | "Announcement" | "Event" | "Notification" | "Temple";
+    targetType:
+        | "User"
+        | "Family"
+        | "Transfer"
+        | "Role"
+        | "Announcement"
+        | "Event"
+        | "Notification"
+        | "Temple"
+        /* The deployment's own settings - changed on Platform Settings, by the Super Administrator. */
+        | "Platform Settings";
     targetName: string;
     targetId: string;
     action:

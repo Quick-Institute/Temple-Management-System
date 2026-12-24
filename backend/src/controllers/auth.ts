@@ -1,5 +1,6 @@
 import type {Request, Response} from "express";
 import * as User from "../models/User.js";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 import * as Temple from "../models/Temple.js";
 import * as Token from "../models/EmailVerificationToken.js";
 import * as ResetToken from "../models/PasswordResetToken.js";
@@ -78,7 +79,8 @@ const sendVerification = async (user: {
  * One endpoint for all three forms: temple-admin, committee-member, family-user.
  * ------------------------------------------------------------------------- */
 export const register = async (req: Request, res: Response) => {
-    const result = validateRegistration(req.body ?? {});
+    /* The policy the Super Administrator set, not the one baked into this file. */
+    const result = validateRegistration(req.body ?? {}, await PlatformSettings.passwordPolicy());
     if (!result.ok) {
         throw ApiError.badRequest("Validation failed.", result.errors);
     }
@@ -440,7 +442,7 @@ export const resetPassword = async (req: Request, res: Response) => {
     }
 
     const errors: Record<string, string> = {};
-    const passwordErrors = validatePassword(password);
+    const passwordErrors = validatePassword(password, await PlatformSettings.passwordPolicy());
     if (passwordErrors.length > 0) errors.password = passwordErrors.join(" ");
     if (!confirmPassword) errors.confirmPassword = "Please confirm your password.";
     else if (password !== confirmPassword)
