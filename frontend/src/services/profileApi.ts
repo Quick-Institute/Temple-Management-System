@@ -17,12 +17,27 @@ import {authService} from './authService'
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
-/** The switches kept with the account, so they follow the person to another browser. */
+/*
+ * The notification matrix kept with the account, so it follows the person to another browser.
+ *
+ * Four kinds of notice against the two channels the proposal allows - the in-app bell and email.
+ * There is no SMS column: the system sends no text messages, and a switch nothing can honour is a
+ * promise, not a setting. The shape matches backend/src/utils/notificationPreferences.ts, which is
+ * also what the dispatcher reads before it writes a notification or sends mail.
+ */
+export type NoticeType = 'announcements' | 'events' | 'dana' | 'account'
+export type NoticeChannel = 'bell' | 'email'
+export type NoticePreference = { bell: boolean; email: boolean }
+
 export type ProfilePreferences = {
     language: 'en' | 'si'
-    emailUpdates: boolean
-    danaReminders: boolean
-    smsAlerts: boolean
+    notices: Record<NoticeType, NoticePreference>
+}
+
+/** What may be saved: the language, and any subset of the matrix. */
+export type PreferencesPatch = {
+    language?: 'en' | 'si'
+    notices?: Partial<Record<NoticeType, Partial<NoticePreference>>>
 }
 
 /** The picture as the API stores it: a relative URL plus the file key used to delete it. */
@@ -220,7 +235,7 @@ export const profileApi = {
         request<{ success: true; message: string; profile: Profile }>('/profile/avatar', {method: 'DELETE'}),
 
     /** PATCH - one switch, or the language; the answer is the merged document. */
-    savePreferences: (patch: Partial<ProfilePreferences>) =>
+    savePreferences: (patch: PreferencesPatch) =>
         request<{ success: true; message: string; preferences: ProfilePreferences }>('/profile/preferences', {
             method: 'PATCH',
             body: patch,

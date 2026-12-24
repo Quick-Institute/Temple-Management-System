@@ -657,6 +657,33 @@ html[data-lang='si'] h2 {
 }
 
 /* ------------------------------------------------------------------
+   Settings - the toast that confirms a switch reached the server.
+   Rises into place on the way in; a person who asked their system
+   for less motion gets the same box without the movement.
+   ------------------------------------------------------------------ */
+@keyframes settingsToastIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.temple-portal .settings-toast {
+    animation: settingsToastIn 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .temple-portal .settings-toast {
+        animation: none;
+    }
+}
+
+/* ------------------------------------------------------------------
    Temple list - four surfaces that used to carry very long utility
    strings inline. Same utilities, applied once in CSS: the page markup
    keeps a short class name, the styling stays in one place.

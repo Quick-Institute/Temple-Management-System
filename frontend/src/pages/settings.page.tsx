@@ -2,8 +2,10 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next'
 import {
     BadgeCheck,
+    Bell,
     BellRing,
     Building2,
+    CalendarCheck,
     Camera,
     CircleAlert,
     CircleCheck,
@@ -11,9 +13,9 @@ import {
     Loader2,
     LogOut,
     Mail,
+    Megaphone,
     RefreshCw,
     ShieldCheck,
-    Smartphone,
     Trash2,
     Undo2,
     Unlink,
@@ -38,7 +40,14 @@ import {ApiRequestError, authApi, type SocialProviderKey} from '../services/auth
 import {SocialIcon} from '../components/SocialIcons'
 import {providerMeta} from '../data/socialProviders'
 import {authService} from '../services/authService'
-import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi'
+import {
+    type NoticeChannel,
+    type NoticeType,
+    type PreferencesPatch,
+    type Profile,
+    profileApi,
+    type ProfilePreferences,
+} from '../services/profileApi'
 import {UserAvatar} from '../components/UserAvatar'
 
 /*
@@ -66,16 +75,31 @@ const LANGUAGES: { key: 'en' | 'si'; label: string }[] = [
     {key: 'si', label: 'සිංහල'},
 ]
 
-/** The switches, in the order the card shows them. */
-const NOTICES: {
-    key: 'emailUpdates' | 'danaReminders' | 'smsAlerts';
-    labelKey: string;
-    hintKey: string;
-    icon: typeof Mail
-}[] = [
-    {key: 'emailUpdates', labelKey: 'settings.noticeEmail', hintKey: 'settings.noticeEmailHint', icon: Mail},
-    {key: 'danaReminders', labelKey: 'settings.noticeDana', hintKey: 'settings.noticeDanaHint', icon: BellRing},
-    {key: 'smsAlerts', labelKey: 'settings.noticeSms', hintKey: 'settings.noticeSmsHint', icon: Smartphone},
+/*
+ * The rows of the notification matrix, in the order the card shows them.
+ *
+ * The columns are fixed: the in-app bell and email - the two channels the proposal allows. The
+ * rows are the four kinds of notice the system actually sends, so every row means something:
+ * announcements and events are dispatched by services/announcementNotification, dana reminders by
+ * the reminder sweep, and account notices by the office acting on this account. `NoticeType` is
+ * shared with the API module, so a row cannot be renamed on one side only.
+ */
+const NOTICE_ROWS: { key: NoticeType; labelKey: string; hintKey: string; icon: typeof Mail }[] = [
+    {
+        key: 'announcements',
+        labelKey: 'settings.noticeAnnouncements',
+        hintKey: 'settings.noticeAnnouncementsHint',
+        icon: Megaphone
+    },
+    {key: 'events', labelKey: 'settings.noticeEvents', hintKey: 'settings.noticeEventsHint', icon: BellRing},
+    {key: 'dana', labelKey: 'settings.noticeDana', hintKey: 'settings.noticeDanaHint', icon: CalendarCheck},
+    {key: 'account', labelKey: 'settings.noticeAccount', hintKey: 'settings.noticeAccountHint', icon: ShieldCheck},
+]
+
+/** The two columns, with the icon the header shows. */
+const NOTICE_COLUMNS: { key: NoticeChannel; labelKey: string; icon: typeof Mail }[] = [
+    {key: 'bell', labelKey: 'settings.noticeColBell', icon: Bell},
+    {key: 'email', labelKey: 'settings.noticeColEmail', icon: Mail},
 ]
 
 type Errors = Record<string, string>
@@ -219,6 +243,26 @@ export const SettingsPage = () => {
     const [preferences, setPreferences] = useState<ProfilePreferences | null>(null)
     const [preferenceBusy, setPreferenceBusy] = useState<string | null>(null)
     const [preferenceError, setPreferenceError] = useState('')
+
+    /*
+     * A switch with no answer feels broken: the knob moves, the page says "saved instantly", and
+     * nothing confirms the setting reached the server. Every cell and the language save behind the
+     * click, so the toast is the only evidence a person gets - it names the switch that changed
+     * rather than saying "saved", and it lives long enough to be read without being in the way.
+     */
+    const [toast, setToast] = useState<{ title: string; desc: string } | null>(null)
+    const toastTimer = useRef<number | null>(null)
+
+    const showToast = (title: string, desc: string) => {
+        if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+        setToast({title, desc})
+        toastTimer.current = window.setTimeout(() => setToast(null), 3800)
+    }
+
+    /* One timer, cleared on unmount: leaving the page must not set state on a gone component. */
+    useEffect(() => () => {
+        if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    }, [])
 
     /* One read: the profile, the form copy and the switches all come from the same answer. */
     useEffect(() => {
@@ -466,13 +510,51 @@ export const SettingsPage = () => {
         }
     }
 
+    /** What a save actually changed, in the words the table uses - "Events - Email: off". */
+    const describePatch = (patch: PreferencesPatch): { title: string; desc: string } => {
+        if (patch.language) {
+            const label = LANGUAGES.find((option) => option.key === patch.language)?.label ?? patch.language
+            return {
+                title: t('settings.toastLanguageTitle'),
+                desc: t('settings.toastLanguageDesc', {language: label}),
+            }
+        }
+
+        const changes: string[] = []
+        for (const [type, cell] of Object.entries(patch.notices ?? {})) {
+            const row = NOTICE_ROWS.find((notice) => notice.key === type)
+            for (const [channel, on] of Object.entries(cell ?? {})) {
+                const column = NOTICE_COLUMNS.find((entry) => entry.key === channel)
+                if (!row || !column || typeof on !== 'boolean') continue
+                changes.push(t('settings.toastSwitch', {
+                    notice: t(row.labelKey),
+                    channel: t(column.labelKey),
+                    state: on ? t('settings.noticeOn') : t('settings.noticeOff'),
+                }))
+            }
+        }
+        return {title: t('settings.toastSavedTitle'), desc: changes.join(' · ')}
+    }
+
     /** A switch or the language: shown at once, saved behind, put back if the server refuses. */
-    const changePreferences = async (patch: Partial<ProfilePreferences>, key: string) => {
+    const changePreferences = async (patch: PreferencesPatch, key: string) => {
         if (!preferences || preferenceBusy) return
         const previous = preferences
         setPreferenceError('')
         setPreferenceBusy(key)
-        setPreferences({...preferences, ...patch})
+        /* One cell of the matrix changes; the other fifteen stay exactly as they are. */
+        setPreferences({
+            language: patch.language ?? preferences.language,
+            notices: {
+                ...preferences.notices,
+                ...Object.fromEntries(
+                    Object.entries(patch.notices ?? {}).map(([type, cell]) => [
+                        type,
+                        {...preferences.notices[type as NoticeType], ...cell},
+                    ]),
+                ),
+            },
+        })
 
         try {
             const answer = await profileApi.savePreferences(patch)
@@ -480,6 +562,9 @@ export const SettingsPage = () => {
             if (patch.language && patch.language !== i18n.resolvedLanguage) {
                 void i18n.changeLanguage(patch.language)
             }
+            /* Only after the server has answered: a toast on the optimistic state would lie. */
+            const {title, desc} = describePatch(patch)
+            showToast(title, desc)
         } catch (error) {
             setPreferences(previous)
             setPreferenceError(messageOf(error, t('settings.preferenceFailed')))
@@ -1026,30 +1111,81 @@ export const SettingsPage = () => {
                                 <p className="field-hint">{t('settings.languageHint')}</p>
                             </div>
 
-                            <ul className="flex list-none flex-col divide-y divide-line-soft border-t border-line-soft p-0">
-                                {NOTICES.map((notice) => {
-                                    const Icon = notice.icon
-                                    const on = preferences[notice.key]
-                                    return (
-                                        <li key={notice.key}
-                                            className="flex items-start gap-3 py-3">
-                                                    <span
-                                                        className="mt-0.5 grid h-9 w-9 flex-none place-items-center rounded-lg bg-cream text-sage-700">
-                                                        <Icon size={16}/>
-                                                    </span>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-[1rem] font-semibold text-ink">
-                                                    {t(notice.labelKey)}
-                                                </p>
-                                                <p className="text-[0.88rem] text-muted">{t(notice.hintKey)}</p>
-                                            </div>
-                                            <Toggle on={on} busy={preferenceBusy !== null}
-                                                    label={t(notice.labelKey)}
-                                                    onChange={(next) => changePreferences({[notice.key]: next}, notice.key)}/>
-                                        </li>
-                                    )
-                                })}
-                            </ul>
+                            {/*
+                              * The matrix the proposal describes: notification kinds as rows, the
+                              * in-app bell and email as columns, one switch per cell. Each cell saves
+                              * on its own, so a person never loses three settings to one failed
+                              * request, and the server merges a single cell into the document.
+                              */}
+                            <div className="overflow-hidden rounded-xl border border-line-soft">
+                                <table className="w-full table-fixed border-collapse text-left">
+                                    <caption className="sr-only">{t('settings.noticeTableCaption')}</caption>
+                                    <thead>
+                                    <tr className="bg-cream/70">
+                                        <th scope="col"
+                                            className="px-3 py-2.5 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-muted">
+                                            {t('settings.noticeKind')}
+                                        </th>
+                                        {NOTICE_COLUMNS.map((column) => {
+                                            const Icon = column.icon
+                                            return (
+                                                <th key={column.key} scope="col"
+                                                    className="w-[4.5rem] px-1 py-2.5 text-center text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-muted sm:w-24">
+                                                        <span className="flex flex-col items-center gap-1">
+                                                            <Icon size={15} aria-hidden="true"/>
+                                                            <span>{t(column.labelKey)}</span>
+                                                        </span>
+                                                </th>
+                                            )
+                                        })}
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {NOTICE_ROWS.map((notice) => {
+                                        const Icon = notice.icon
+                                        return (
+                                            <tr key={notice.key} className="border-t border-line-soft align-middle">
+                                                <th scope="row" className="px-3 py-3 text-left font-normal">
+                                                        <span className="flex items-start gap-2.5">
+                                                            <span
+                                                                className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-lg bg-cream text-sage-700">
+                                                                <Icon size={15} aria-hidden="true"/>
+                                                            </span>
+                                                            <span className="min-w-0">
+                                                                <span
+                                                                    className="block text-[0.98rem] font-semibold text-ink">
+                                                                    {t(notice.labelKey)}
+                                                                </span>
+                                                                <span
+                                                                    className="mt-0.5 hidden text-[0.84rem] leading-snug text-muted sm:block">
+                                                                    {t(notice.hintKey)}
+                                                                </span>
+                                                            </span>
+                                                        </span>
+                                                </th>
+                                                {NOTICE_COLUMNS.map((column) => {
+                                                    const on = preferences.notices[notice.key][column.key]
+                                                    const label = `${t(notice.labelKey)} - ${t(column.labelKey)}`
+                                                    return (
+                                                        <td key={column.key} className="px-1 py-3 text-center">
+                                                                <span className="inline-flex justify-center">
+                                                                    <Toggle on={on} busy={preferenceBusy !== null}
+                                                                            label={label}
+                                                                            onChange={(next) => changePreferences(
+                                                                                {notices: {[notice.key]: {[column.key]: next}}},
+                                                                                `${notice.key}.${column.key}`,
+                                                                            )}/>
+                                                                </span>
+                                                        </td>
+                                                    )
+                                                })}
+                                            </tr>
+                                        )
+                                    })}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p className="text-[0.84rem] text-muted">{t('settings.noticeFootnote')}</p>
                         </div>
                     </FormSection>
 
@@ -1142,6 +1278,39 @@ export const SettingsPage = () => {
             ) : null}
 
             <AuditFootnote note={t('settings.auditNote')} badge={t('users.addPage.encryptedBadge')}/>
+
+            {/*
+              * The confirmation for a switch. Bottom on a phone so it lands under the thumb that
+              * just tapped, bottom-right on a wide screen so it never covers the table it reports
+              * on; `role="status"` means a screen reader hears the change too, not just the click.
+              */}
+            {toast && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="settings-toast pointer-events-none fixed inset-x-4 bottom-4 z-100 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[22rem]">
+                    <div
+                        className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-sage-200 bg-white/97 p-3.5 shadow-[0_16px_36px_rgba(2,132,199,0.20)] backdrop-blur-md">
+                        <span
+                            className="mt-0.5 grid h-9 w-9 flex-none place-items-center rounded-xl bg-sage-800 text-white shadow-sm">
+                            <CircleCheck size={18} aria-hidden="true"/>
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <p className="text-[0.92rem] font-bold leading-tight text-ink">{toast.title}</p>
+                            {toast.desc && (
+                                <p className="mt-0.5 text-[0.82rem] leading-snug text-muted">{toast.desc}</p>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setToast(null)}
+                            aria-label={t('settings.toastDismiss')}
+                            className="-mr-1 -mt-1 rounded-lg p-1.5 text-muted transition hover:bg-cream hover:text-ink">
+                            <X size={15} aria-hidden="true"/>
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* The picture, full size. Clicking the square opens this; Escape, the close button or
                     the backdrop closes it. */}

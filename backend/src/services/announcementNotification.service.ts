@@ -2,12 +2,15 @@
 import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
 import {mail, mailConfigured} from "../utils/mailer.js";
+import {allowsNotice, normalisePreferences} from "../utils/notificationPreferences.js";
 
 type Recipient = {
     id: string;
     email: string;
     first_name: string;
     email_verified: boolean;
+    /** The JSONB document from utils/notificationPreferences - read, never assumed. */
+    preferences: unknown;
 };
 
 type DispatchInput = {
@@ -59,6 +62,9 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
     let eligibleRecipients = 0;
     let createdNotifications = 0;
     let duplicatesSkipped = 0;
+    /* How many notices a person's own switches kept back - the visible proof the page is wired. */
+    let bellSuppressed = 0;
+    let emailSuppressed = 0;
     const failedRecipients: string[] = [];
     try {
         const details = input.audienceDetails ?? {};
@@ -70,7 +76,7 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         const village = typeof details.village === "string" ? details.village.trim() : "";
 
         const {rows} = await pool.query<Recipient>(
-            `SELECT u.id, u.email, u.first_name, u.email_verified
+            `SELECT u.id, u.email, u.first_name, u.email_verified, u.preferences
              FROM public.users u
                       JOIN public."temples" rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
@@ -89,21 +95,41 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
 
         for (const recipient of rows) {
             try {
-                const created = await Notification.createOnce({
-                    templeId: input.templeId,
-                    recipientUserId: recipient.id,
-                    channel: "in_app",
-                    title: input.title,
-                    message: input.content,
-                    relatedEntityType: input.entityType,
-                    relatedEntityId: input.entityId,
-                    status: "sent",
-                });
-                if (created) createdNotifications += 1;
-                else duplicatesSkipped += 1;
-                // The current user schema has no announcement email preference/consent field.
-                // Keep the in-app notice and defer external email until consent can be represented.
-                if (input.entityType.startsWith("announcement")) continue;
+                /*
+                 * What this person asked for, read from their own document. Both columns are
+                 * checked before anything is written or sent: a switch the Settings page shows
+                 * must mean something here, or the page is decoration.
+                 */
+                const preferences = normalisePreferences(recipient.preferences);
+                const wantsBell = allowsNotice(preferences, input.entityType, "bell");
+                const wantsEmail = allowsNotice(preferences, input.entityType, "email");
+
+                if (wantsBell) {
+                    const created = await Notification.createOnce({
+                        templeId: input.templeId,
+                        recipientUserId: recipient.id,
+                        channel: "in_app",
+                        title: input.title,
+                        message: input.content,
+                        relatedEntityType: input.entityType,
+                        relatedEntityId: input.entityId,
+                        status: "sent",
+                    });
+                    if (created) createdNotifications += 1;
+                    else duplicatesSkipped += 1;
+                } else {
+                    bellSuppressed += 1;
+                }
+
+                /*
+                 * Mail needs the mail column on, a verified address and a configured SMTP server.
+                 * Announcements used to stop here because there was nothing to consult; there is
+                 * now, so they are sent like everything else.
+                 */
+                if (!wantsEmail) {
+                    emailSuppressed += 1;
+                    continue;
+                }
                 if (!mailConfigured() || !recipient.email_verified) continue;
 
                 const emailNotice = await Notification.claimEmailNotification({
@@ -122,6 +148,13 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             }
         }
         if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
+        if (bellSuppressed || emailSuppressed) {
+            console.info(
+                `[notifications] ${input.entityType} ${input.entityId}: ` +
+                `${eligibleRecipients} eligible, ${createdNotifications} in-app created, ` +
+                `${bellSuppressed} bell(s) off, ${emailSuppressed} email(s) off by preference.`
+            );
+        }
         await DispatchAttempt.finish(attempt.id, {
             status: "completed",
             eligibleRecipients,

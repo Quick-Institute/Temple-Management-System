@@ -129,7 +129,14 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
             roles: STAFF
         },
         {label: 'Profile', icon: 'profile', to: '/profile'},
-        {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
+        /*
+         * No permission on this row, on purpose. Settings is the person's own account - name,
+         * phone, password, language, notifications - and none of that is an optional module. It
+         * used to hang on `manageOptionalModules`, which meant a Religious Representative whose
+         * role did not include that function had no way to reach their own password, while the
+         * route and the profile API let them in anyway. Every signed-in person gets this row.
+         */
+        {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
     committeeRepresentative: [
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
