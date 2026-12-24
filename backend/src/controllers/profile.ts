@@ -131,6 +131,19 @@ export const changePassword = async (req: AuthedRequest, res: Response) => {
     const rules = validatePassword(newPassword);
     if (rules.length > 0) throw ApiError.badRequest("Validation failed.", {newPassword: rules[0]});
 
+    /*
+     * An account created by Google has no password at all. Asking for "the current one" would be a
+     * dead end, so it is sent to the reset link, which sets the first one. Only accounts that have a
+     * password reach the comparison below.
+     */
+    if (!row.password_hash) {
+        throw new ApiError(
+            409,
+            "This account signs in with Google and has no password yet. Use the password-reset link to set one, then change it here.",
+            {code: "PASSWORD_NOT_SET"}
+        );
+    }
+
     const correct = await comparePassword(currentPassword, row.password_hash);
     if (!correct) {
         throw new ApiError(400, "The current password is not right.", {

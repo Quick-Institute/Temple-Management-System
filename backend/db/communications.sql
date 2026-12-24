@@ -32,6 +32,45 @@ CREATE TABLE IF NOT EXISTS public.communication_events (
     CHECK ("endAt" IS NULL OR "endAt" > "startAt")
 );
 
+-- Additive lifecycle fields and workflow tables; existing communications records are preserved.
+ALTER TABLE public.communication_events DROP CONSTRAINT IF EXISTS communication_events_status_check;
+ALTER TABLE public.communication_events ADD CONSTRAINT communication_events_status_check
+    CHECK ("status" IN ('draft','pending_approval','approved','scheduled','published','cancelled','completed','rejected'));
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "publishAt" TIMESTAMPTZ;
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "cancellationReason" TEXT;
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "registrationRequired" BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "capacity" INTEGER CHECK ("capacity" IS NULL OR "capacity" > 0);
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "waitlistEnabled" BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.communication_events ADD COLUMN IF NOT EXISTS "registrationDeadline" TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS public.event_registrations (
+  "id" TEXT PRIMARY KEY, "templeId" TEXT NOT NULL REFERENCES public."temples"("id") ON DELETE CASCADE,
+  "eventId" TEXT NOT NULL REFERENCES public.communication_events("id") ON DELETE CASCADE,
+  "userId" TEXT NOT NULL, "status" VARCHAR(20) NOT NULL CHECK("status" IN ('registered','waitlisted','cancelled')),
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(), "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE("eventId","userId")
+);
+CREATE INDEX IF NOT EXISTS idx_event_registrations_event_status ON public.event_registrations("eventId","status","createdAt");
+CREATE TABLE IF NOT EXISTS public.event_reminders (
+  "id" TEXT PRIMARY KEY, "templeId" TEXT NOT NULL REFERENCES public."temples"("id") ON DELETE CASCADE,
+  "eventId" TEXT NOT NULL REFERENCES public.communication_events("id") ON DELETE CASCADE,
+  "userId" TEXT NOT NULL, "minutesBefore" INTEGER NOT NULL CHECK("minutesBefore" IN (0,15,60,1440,2880)),
+  "sentAt" TIMESTAMPTZ, "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE("eventId","userId")
+);
+ALTER TABLE public.event_reminders ADD COLUMN IF NOT EXISTS "lastError" TEXT;
+CREATE INDEX IF NOT EXISTS idx_event_reminders_due ON public.event_reminders("sentAt","eventId");
+CREATE TABLE IF NOT EXISTS public.event_history (
+  "id" TEXT PRIMARY KEY, "templeId" TEXT NOT NULL REFERENCES public."temples"("id") ON DELETE CASCADE,
+  "eventId" TEXT NOT NULL REFERENCES public.communication_events("id") ON DELETE CASCADE,
+  "userId" TEXT, "action" VARCHAR(50) NOT NULL, "changes" JSONB NOT NULL DEFAULT '{}'::jsonb,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Event history must survive an explicitly requested event deletion. Keep the event ID as
+-- historical text and retain the temple FK so tenant removal still cleans up its history.
+ALTER TABLE public.event_history
+    DROP CONSTRAINT IF EXISTS "event_history_eventId_fkey";
+
 CREATE INDEX IF NOT EXISTS idx_communication_events_temple
     ON public.communication_events ("templeId");
 

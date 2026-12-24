@@ -2,8 +2,9 @@ import {authService} from './authService'
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
-export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'published' | 'cancelled' | 'rejected'
-export type AudienceType = 'all_families' | 'committee' | 'village' | 'specific_families'
+export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'scheduled' | 'published' | 'cancelled' | 'completed' | 'rejected'
+export type AudienceType = 'public' | 'all_families' | 'committee' | 'village' | 'specific_families'
+export type EventAudience = {type: AudienceType; village?: string; userIds?: string[]}
 export type AnnouncementStatus = 'draft' | 'scheduled' | 'published' | 'archived' | 'cancelled'
 export type AnnouncementPriority = 'low' | 'normal' | 'high' | 'urgent'
 export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'whatsapp' | 'push'
@@ -20,13 +21,23 @@ export type CommunicationEvent = {
   endAt: string | null
   isRecurring: boolean
   recurrenceRule: Record<string, unknown>
-  audience: Record<string, unknown>
+  audience: EventAudience
   status: EventStatus
+  publishedAt?: string | null
+  cancellationReason?: string | null
+  publishAt?: string | null
+  registrationRequired: boolean
+  capacity: number | null
+  waitlistEnabled: boolean
+  registrationDeadline: string | null
   createdAt: string
   updatedAt: string
 }
 
-export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & {status?: EventStatus}
+export type PublicCommunicationEvent = Pick<CommunicationEvent, 'id' | 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'status' | 'publishedAt'>
+
+export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & Partial<Pick<CommunicationEvent, 'registrationRequired' | 'capacity' | 'waitlistEnabled' | 'registrationDeadline'>> & {status?: EventStatus; publishAt?: string | null}
+export type EventRegistration = {id: string; eventId: string; userId: string; status: 'registered' | 'waitlisted' | 'cancelled'; createdAt: string; participantName?: string | null; participantEmail?: string | null}
 
 export type AnnouncementRecipient = {id: string; name: string; village: string | null}
 
@@ -85,13 +96,16 @@ export type AnnouncementInput = Pick<CommunicationAnnouncement, 'title' | 'conte
 export type CommunicationNotification = {
   id: string
   templeId: string
-  recipientUserId: string | null
+  recipientUserId?: string | null
   recipientAddress: string | null
   channel: NotificationChannel
   title: string
   message: string
   relatedEntityType: string | null
   relatedEntityId: string | null
+  audienceType?: string | null
+  audienceVillage?: string | null
+  relatedSourceExists?: boolean
   status: NotificationStatus
   scheduledAt: string | null
   sentAt: string | null
@@ -103,11 +117,46 @@ export type CommunicationNotification = {
   deliveryAttempts?: number | null
 }
 
+export type NotificationDispatchAttempt = {
+  id: string; sourceType: 'announcement' | 'event'; sourceId: string; attemptNumber: number
+  status: 'processing' | 'completed' | 'failed'; eligibleRecipients: number
+  createdNotifications: number; duplicatesSkipped: number; failureReason: string | null
+  startedAt: string; completedAt: string | null
+}
+
 export type NotificationManagementSummary = {
-  totals: {all: number; unread: number; failed: number; delivered: number}
+  totals: {all: number; unread: number; read: number; readRate: number}
+  monitoring: {pendingDispatches: number; failedNotifications: number; failedDispatchAttempts: number; retryAttempts: number; lastFailure: null | {sourceType: string; sourceId: string; attemptNumber: number; failureReason: string | null; startedAt: string}}
   channels: Array<{channel: NotificationChannel; count: number; failed: number}>
   providers: {in_app: boolean; email: boolean; sms: boolean; whatsapp: boolean; push: boolean}
-  recent: Array<Omit<CommunicationNotification, 'recipientAddress'> & {recipientAddress?: never; deliveryProvider?: string | null; deliveryStatus?: string | null; deliveryError?: string | null; deliveryAttempts?: number | null}>
+  deliveryRecent: Array<Pick<CommunicationNotification, 'id' | 'channel' | 'title' | 'status' | 'createdAt' | 'deliveryProvider' | 'deliveryStatus' | 'deliveryError' | 'deliveryAttempts'>>
+  pagination: {page: number; pageSize: number; total: number; pageCount: number}
+  recent: Array<Omit<CommunicationNotification, 'recipientAddress' | 'recipientUserId'> & {recipientAddress?: never; recipientUserId?: never}>
+}
+
+export type NotificationCategoryAnalytics = {
+  announcements: {category:'announcements';sourceTotal:number;statuses:Record<string,number>;total:number;read:number;unread:number}
+  events: {category:'events';sourceTotal:number;statuses:Record<string,number>;total:number;read:number;unread:number}
+  dana: {category:'dana';integrationAvailable:boolean;total:number;read:number;unread:number}
+  system: {category:'system';total:number;read:number;unread:number}
+}
+
+export type NotificationRecipientReport = {
+  source: {id: string; title: string; category: string | null; status: string; sourceDate: string | null; type: 'announcement' | 'event'}
+  counts: {total: number; read: number; unread: number; readRate: number}
+  latestDispatchAttempt: {status: string; attemptNumber: number; eligibleRecipients: number; failureReason: string | null; startedAt: string} | null
+  recipients: {data: Array<{recipientName: string | null; readStatus: 'read' | 'unread'; readAt: string | null; createdAt: string}>; pagination: {page: number; pageSize: number; total: number; pageCount: number}}
+}
+
+export type NotificationManagementFilters = {
+  page: number
+  pageSize: number
+  search: string
+  category: string
+  status: string
+  from: string
+  to: string
+  sort: 'newest' | 'oldest'
 }
 
 type ApiEnvelope<T> = {success: boolean; message?: string; data: T; count?: number}
@@ -143,10 +192,23 @@ const json = (method: string, body?: unknown): RequestInit => ({method, ...(body
 
 export const communicationsApi = {
   events: {
+    publicList: async (templeId: string) => (await request<ApiEnvelope<PublicCommunicationEvent[]>>(`/public${templePath(templeId)}/events`)).data,
+    publicGet: async (templeId: string, id: string) => (await request<ApiEnvelope<PublicCommunicationEvent>>(`/public${templePath(templeId)}/events/${encodeURIComponent(id)}`)).data,
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationEvent[]>>(`${templePath(templeId)}/events`)).data,
     create: async (templeId: string, input: EventInput) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events`, json('POST', input))).data,
     update: async (templeId: string, id: string, input: Partial<EventInput> & {status?: EventStatus}) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('PATCH', input))).data,
     remove: (templeId: string, id: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('DELETE')),
+    registrations: async (templeId:string,id:string) => (await request<ApiEnvelope<EventRegistration[]>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`)).data,
+    register: async (templeId:string,id:string) => (await request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`,json('POST',{}))).data,
+    cancelRegistration: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations/me`,json('DELETE')),
+    reminder: async (templeId:string,id:string,minutesBefore:number) => request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('PUT',{minutesBefore})),
+    removeReminder: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('DELETE')),
+    history: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/history`)).data,
+    myActivity: async (templeId:string) => (await request<ApiEnvelope<{registrations:Array<Record<string,unknown>>;reminders:Array<Record<string,unknown>>}>>(`${templePath(templeId)}/events/my-activity`)).data,
+    reports: async (templeId:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/reports`)).data,
+    attendance: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<{id:string;participantUserId:string|null;participantName:string;status:string}>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`)).data,
+    createAttendance: async (templeId:string,id:string,input:{participantUserId?:string|null;participantName:string;participantEmail?:string|null}) => (await request<ApiEnvelope<{id:string;participantUserId:string|null;participantName:string;status:string}>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`,json('POST',input))).data,
+    updateAttendance: async (templeId:string,id:string,attendanceId:string,status:'attended'|'absent'|'registered') => request<ApiEnvelope<unknown>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance/${encodeURIComponent(attendanceId)}`,json('PATCH',{status})),
   },
   announcements: {
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationAnnouncement[]>>(`${templePath(templeId)}/announcements`)).data,
@@ -179,9 +241,28 @@ export const communicationsApi = {
     markRead: (templeId: string, id: string) => request<ApiEnvelope<{id: string; readAt: string}>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/read`, json('POST', {})),
   },
   notifications: {
-    mine: async (templeId: string) => (await request<ApiEnvelope<CommunicationNotification[]>>(`${templePath(templeId)}/notifications`)).data,
+    mine: async (templeId: string, filters: {page?:number; pageSize?:number; search?:string; status?:string; category?:string; sort?:'newest'|'oldest'} = {}) => {
+      const params = new URLSearchParams(Object.entries(filters).filter(([,v]) => v !== undefined).map(([k,v]) => [k,String(v)]))
+      return request<ApiEnvelope<CommunicationNotification[]> & {pagination:{page:number;pageSize:number;total:number;pageCount:number};unread:number;total:number}>(`${templePath(templeId)}/notifications?${params}`)
+    },
+    unreadCount: async (templeId: string) => (await request<ApiEnvelope<{count:number}>>(`${templePath(templeId)}/notifications/unread-count`)).data.count,
     markRead: async (templeId: string, id: string) => (await request<ApiEnvelope<CommunicationNotification>>(`${templePath(templeId)}/notifications/${encodeURIComponent(id)}/read`, json('PATCH', {}))).data,
-    management: async (templeId: string) => (await request<ApiEnvelope<NotificationManagementSummary>>(`${templePath(templeId)}/notifications/management`)).data,
+    markUnread: async (templeId: string, id: string) => (await request<ApiEnvelope<CommunicationNotification>>(`${templePath(templeId)}/notifications/${encodeURIComponent(id)}/unread`, json('PATCH', {}))).data,
+    markAllRead: async (templeId: string) => (await request<ApiEnvelope<CommunicationNotification[]> & {count: number}>(`${templePath(templeId)}/notifications/read-all`, json('PATCH', {}))),
+    management: async (templeId: string, filters: NotificationManagementFilters) => {
+      const params = new URLSearchParams({
+        page: String(filters.page), pageSize: String(filters.pageSize), search: filters.search,
+        category: filters.category, status: filters.status, from: filters.from, to: filters.to, sort: filters.sort,
+      })
+      return (await request<ApiEnvelope<NotificationManagementSummary>>(`${templePath(templeId)}/notifications/management?${params}`)).data
+    },
+    analytics: async (templeId: string) => (await request<ApiEnvelope<NotificationCategoryAnalytics>>(`${templePath(templeId)}/notifications/management/analytics`)).data,
+    dispatchAttempts: async (templeId: string, sourceType: 'announcement' | 'event', sourceId: string) =>
+      (await request<ApiEnvelope<NotificationDispatchAttempt[]>>(`${templePath(templeId)}/notifications/management/${sourceType}/${encodeURIComponent(sourceId)}/attempts`)).data,
+    recipients: async (templeId: string, sourceType: 'announcement' | 'event', sourceId: string, filters: {page:number;pageSize:number;search:string;status:'all'|'read'|'unread'}) => {
+      const params = new URLSearchParams({page:String(filters.page),pageSize:String(filters.pageSize),search:filters.search,status:filters.status})
+      return (await request<ApiEnvelope<NotificationRecipientReport>>(`${templePath(templeId)}/notifications/management/${sourceType}/${encodeURIComponent(sourceId)}/recipients?${params}`)).data
+    },
   },
   downloadAttachment: async (templeId: string, announcementId: string, attachmentId: string, fileName: string) => {
     const response = await fetch(`${BASE_URL}${templePath(templeId)}/announcements/${encodeURIComponent(announcementId)}/attachments/${encodeURIComponent(attachmentId)}/download`, {

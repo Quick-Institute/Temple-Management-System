@@ -5,7 +5,10 @@ import { isValidEmail } from "../utils/validation.js";
 import * as Event from "../models/Event.js";
 import * as Attendance from "../models/EventAttendance.js";
 import type { AttendanceStatus } from "../models/EventAttendance.js";
+import {randomUUID} from "node:crypto";
+import pool from "../config/database.js";
 import type { AuthedRequest } from "../middleware/auth.js";
+import {requireEventManage, resolveEventPermissions, recordPlatformEventAccess, type EventPermissionResult} from "../middleware/eventPermissions.js";
 
 const ATTENDANCE_STATUSES: AttendanceStatus[] = [
     "registered",
@@ -31,39 +34,11 @@ const getUser = (req: Request) => {
 
 const checkTempleAccess = async (
     templeId: string,
-    user: { id: string; email: string; role: string }
-): Promise<void> => {
-    if (user.role === "super-admin") return;
-
-    const { default: pool } = await import("../config/database.js");
-
-    const { rows } = await pool.query(
-        `SELECT
-            EXISTS (
-                SELECT 1
-                FROM public."temple_owners"
-                WHERE "templeId" = $1
-                  AND LOWER("email") = LOWER($2)
-            ) AS is_owner,
-            EXISTS (
-                SELECT 1
-                FROM public."temple_co_admins"
-                WHERE "templeId" = $1
-                  AND LOWER("email") = LOWER($2)
-                  AND "status" = 'Active'
-            ) AS is_active_co_admin`,
-        [templeId, user.email]
-    );
-
-    const access = rows[0];
-
-    if (!access || (!access.is_owner && !access.is_active_co_admin)) {
-        throw new ApiError(
-            403,
-            "You do not have permission to manage attendance for this temple.",
-            { code: "TEMPLE_ACCESS_DENIED" }
-        );
-    }
+    req: AuthedRequest
+): Promise<EventPermissionResult> => {
+    const permissions = await resolveEventPermissions(req, templeId);
+    requireEventManage(permissions);
+    return permissions;
 };
 
 const getEventOrThrow = async (
@@ -77,6 +52,12 @@ const getEventOrThrow = async (
     }
 
     return event;
+};
+
+const attendanceResponse = (record: Attendance.AttendanceRow, role: string) => {
+    if (role !== "superAdmin") return Attendance.publicAttendance(record);
+    // Platform oversight needs attendance state, not family contact information.
+    return {id: record.id, eventId: record.eventId, templeId: record.templeId, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt};
 };
 
 /**
@@ -96,15 +77,16 @@ export const listAttendance = async (
             throw ApiError.badRequest("Temple ID and Event ID are required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        const permissions = await checkTempleAccess(templeId, req as AuthedRequest);
         await getEventOrThrow(templeId, eventId);
+        await recordPlatformEventAccess(permissions, user.id, eventId, "platform_attendance_viewed");
 
         const records = await Attendance.listByEvent(templeId, eventId);
 
         res.status(200).json({
             success: true,
             count: records.length,
-            data: records.map(Attendance.publicAttendance),
+            data: records.map((record) => attendanceResponse(record, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser")),
         });
     } catch (error) {
         next(error);
@@ -128,7 +110,7 @@ export const createAttendance = async (
             throw ApiError.badRequest("Temple ID and Event ID are required.");
         }
 
-        await checkTempleAccess(templeId, user);
+        await checkTempleAccess(templeId, req as AuthedRequest);
         await getEventOrThrow(templeId, eventId);
 
         const body: unknown = req.body;
@@ -174,26 +156,28 @@ export const createAttendance = async (
             throw ApiError.badRequest("Participant user ID must be text or null.");
         }
 
-        const record = await Attendance.create({
-            eventId,
-            templeId,
-            participantName,
-            participantUserId:
-                typeof data.participantUserId === "string"
-                    ? data.participantUserId
-                    : null,
-            participantEmail:
-                typeof data.participantEmail === "string"
-                    ? data.participantEmail.trim().toLowerCase()
-                    : null,
-            status: "registered",
-            recordedByUserId: user.id,
-        });
+        const client = await pool.connect();
+        let record: Attendance.AttendanceRow;
+        try {
+            await client.query("BEGIN");
+            record = await Attendance.create({
+                eventId, templeId, participantName,
+                participantUserId: typeof data.participantUserId === "string" ? data.participantUserId : null,
+                participantEmail: typeof data.participantEmail === "string" ? data.participantEmail.trim().toLowerCase() : null,
+                status: "registered", recordedByUserId: user.id,
+            }, client);
+            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_created',$5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId: record.id, participantUserId: record.participantUserId, status: record.status})]);
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK").catch(() => undefined);
+            throw error;
+        } finally { client.release(); }
 
         res.status(201).json({
             success: true,
             message: "Participant registered successfully.",
-            data: Attendance.publicAttendance(record),
+            data: attendanceResponse(record, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser"),
         });
     } catch (error) {
         next(error);
@@ -220,7 +204,7 @@ export const updateAttendanceStatus = async (
             );
         }
 
-        await checkTempleAccess(templeId, user);
+        await checkTempleAccess(templeId, req as AuthedRequest);
         await getEventOrThrow(templeId, eventId);
 
         const body: unknown = req.body;
@@ -244,12 +228,21 @@ export const updateAttendanceStatus = async (
             });
         }
 
-        const updated = await Attendance.updateStatus(
-            templeId,
-            eventId,
-            attendanceId,
-            status as AttendanceStatus
-        );
+        const client = await pool.connect();
+        let updated: Attendance.AttendanceRow | null;
+        try {
+            await client.query("BEGIN");
+            const before = await Attendance.findById(templeId, eventId, attendanceId);
+            if (!before) throw ApiError.notFound("Attendance record not found.");
+            updated = await Attendance.updateStatus(templeId, eventId, attendanceId, status as AttendanceStatus, client);
+            if (!updated) throw ApiError.notFound("Attendance record not found.");
+            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_status_updated',$5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId, from: before.status, to: updated.status})]);
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK").catch(() => undefined);
+            throw error;
+        } finally { client.release(); }
 
         if (!updated) {
             throw ApiError.notFound("Attendance record not found.");
@@ -258,7 +251,7 @@ export const updateAttendanceStatus = async (
         res.status(200).json({
             success: true,
             message: "Attendance status updated successfully.",
-            data: Attendance.publicAttendance(updated),
+            data: attendanceResponse(updated, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser"),
         });
     } catch (error) {
         next(error);
@@ -285,14 +278,24 @@ export const deleteAttendance = async (
             );
         }
 
-        await checkTempleAccess(templeId, user);
+        await checkTempleAccess(templeId, req as AuthedRequest);
         await getEventOrThrow(templeId, eventId);
 
-        const deleted = await Attendance.remove(
-            templeId,
-            eventId,
-            attendanceId
-        );
+        const client = await pool.connect();
+        let deleted: boolean;
+        try {
+            await client.query("BEGIN");
+            const before = await Attendance.findById(templeId, eventId, attendanceId);
+            if (!before) throw ApiError.notFound("Attendance record not found.");
+            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_deleted',$5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId, participantUserId: before.participantUserId, status: before.status})]);
+            deleted = await Attendance.remove(templeId, eventId, attendanceId, client);
+            if (!deleted) throw ApiError.notFound("Attendance record not found.");
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK").catch(() => undefined);
+            throw error;
+        } finally { client.release(); }
 
         if (!deleted) {
             throw ApiError.notFound("Attendance record not found.");

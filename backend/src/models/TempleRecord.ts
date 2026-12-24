@@ -213,7 +213,7 @@ export type TempleSummary = {
     /**
      * The Temple Admin whose registration request this is - read through the owner email the
      * register keeps, so the office can see who asked before approving. Null when the record has no
-     * owner on file, or when the deployment has no registration schema (see hasRegistrationUsers).
+     * owner on file, or when the deployment has no users table yet (see hasUsersTable).
      */
     applicantName: string | null;
     applicantEmail: string | null;
@@ -222,21 +222,22 @@ export type TempleSummary = {
 };
 
 /**
- * Whether `users` exists. The temple register (db/schema.sql) and the registration
- * schema (script/schema.sql) are created separately, so a deployment can have one without the other.
- * The applicant columns are only selected when the table is there; otherwise they are nulls and the
- * list keeps working. Asked once per process.
+ * Whether `public.users` exists. The temple register and the user table are created by different
+ * files in db/, so a half-built deployment can have one without the other. The applicant columns are
+ * only selected when the table is there; otherwise they are nulls and the list keeps working.
+ * Asked once per process.
  */
-let registrationUsers: Promise<boolean> | null = null;
-const hasRegistrationUsers = (): Promise<boolean> => {
-    registrationUsers ??= pool
+let usersTable: Promise<boolean> | null = null;
+const hasUsersTable = (): Promise<boolean> => {
+    usersTable ??= pool
         .query<{ present: boolean }>("SELECT to_regclass('users') IS NOT NULL AS present")
         .then((result) => Boolean(result.rows[0]?.present))
         .catch(() => false);
-    return registrationUsers;
+    return usersTable;
 };
 
 export type ListOptions = {
+    id?: string;
     status?: string;
     search?: string;
     ownerEmail?: string;
@@ -330,6 +331,11 @@ const filters = (options: ListOptions) => {
     const where: string[] = [];
     const params: unknown[] = [];
 
+    if (options.id) {
+        params.push(options.id);
+        where.push(`t."id" = $${params.length}`);
+    }
+
     if (options.status && options.status !== "all") {
         params.push(options.status);
         where.push(`t."status" = $${params.length}`);
@@ -422,8 +428,8 @@ export const list = async (
     const page = Math.max(options.page ?? 1, 1);
     const paged = [...params, limit, (page - 1) * limit];
 
-    /* Who asked: the register keeps the owner's email, the registration schema keeps the person. */
-    const withApplicant = await hasRegistrationUsers();
+    /* Who asked: the register keeps the owner's email, public.users keeps the person. */
+    const withApplicant = await hasUsersTable();
     const applicantColumns = withApplicant
         ? `applicant."name"        AS "applicantName",
                 applicant."email"       AS "applicantEmail",
@@ -1144,8 +1150,27 @@ export const coAdminAssignment = async (
         `SELECT c."templeId", t."name" AS "templeName"
          FROM public."temple_co_admins" c
                   JOIN public."temples" t ON t."id" = c."templeId"
-         WHERE LOWER(c."email") = LOWER($1)`,
+         WHERE LOWER(c."email") = LOWER($1)
+           AND c."status" = 'Active'`,
         [email]
+    );
+    return rows[0];
+};
+
+/** Resolve a member account's assigned temple to the communication temple UUID. */
+export const memberTempleAssignment = async (
+    userId: string,
+    email: string
+): Promise<{ templeId: string } | undefined> => {
+    const {rows} = await pool.query<{ templeId: string }>(
+        `SELECT pt."id" AS "templeId"
+         FROM public.users u
+                  JOIN public."temples" rt ON rt.id = u.temple_id
+                  JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt.code)
+         WHERE u."id" = $1
+           AND LOWER(u."email") = LOWER($2)
+           AND u."status" = 'active' LIMIT 1`,
+        [userId, email]
     );
     return rows[0];
 };

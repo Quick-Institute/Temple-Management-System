@@ -3,7 +3,11 @@ import './dashboard-fonts.css';
 import {Icon} from '@iconify/react';
 import {Link} from 'react-router-dom';
 import {icons} from './icons';
-import {actions, booking, events, notifications, summaryCards} from './data';
+import {actions, eventImages, feedStyle, summaryCards} from './data';
+import {clock, dashboardApi, dateParts, type FamilyDashboardData, timeOfDay, when} from '../../services/dashboardApi';
+import {useDashboard} from '../../hooks/useDashboard';
+
+const emptyBox = 'rounded-xl border border-[#dae4e7] px-3 py-4 text-xs text-[#707D74]';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#248fb6]';
 const tones = {
@@ -74,9 +78,9 @@ function Panel({title, icon, lotus = false, to, children}: {
     </section>;
 }
 
-function SummaryCards() {
+function SummaryCards({data}: { data?: FamilyDashboardData }) {
     return <section className="grid auto-rows-fr grid-cols-1 gap-3.5 sm:grid-cols-2 min-[75rem]:grid-cols-4"
-                    aria-label="Dashboard summary">{summaryCards.map(card =>
+                    aria-label="Dashboard summary">{summaryCards(data).map(card =>
         <Link key={card.title} to={card.to}
               className={`family-summary-card flex min-h-26 min-w-0 items-center gap-2.5 rounded-[14px] border border-[#dbe5e8] bg-white px-2.5 py-3 hover:border-[#bfd0d9] ${focus}`}>
             <IconCircle icon={card.icon} tone={card.tone}/>
@@ -90,7 +94,23 @@ function SummaryCards() {
         </Link>)}</section>;
 }
 
-function DanaBooking() {
+function DanaBooking({data, loading}: { data?: FamilyDashboardData; loading: boolean }) {
+    const next = data?.nextBooking;
+    if (!next) {
+        return <Panel title="Upcoming Dana Booking" lotus to="/my-bookings">
+            <p className={emptyBox}>{loading ? 'Loading…' : 'No upcoming Dana booking.'}</p>
+        </Panel>;
+    }
+    const booking = {
+        ...dateParts(next.date),
+        title: next.type === 'morning' ? 'Morning Dana' : 'Midday Dana',
+        temple: next.templeName,
+        time: next.startTime ? `${clock(next.startTime)} - ${clock(next.endTime)}` : 'Time to be confirmed',
+        status: next.status,
+        message: next.status === 'Pending'
+            ? 'Your booking request has been submitted. You will be notified once it is approved.'
+            : 'Your booking has been approved.'
+    };
     return <Panel title="Upcoming Dana Booking" lotus to="/my-bookings">
         <div className="rounded-xl border border-[#dae4e7] px-3 pt-2.5 pb-4 max-[22.5rem]:px-2">
             <div
@@ -133,10 +153,21 @@ function QuickActions() {
     </Panel>;
 }
 
-function UpcomingEvents() {
-    return <Panel title="Upcoming Events" icon="calendar-days" to="/events">
-        <div className="grid gap-1.5">{events.map(event =>
-            <Link key={event.id} to="/events"
+function UpcomingEvents({data, loading}: { data?: FamilyDashboardData; loading: boolean }) {
+    const events = (data?.events ?? []).map((event, index) => ({
+        id: event.id,
+        title: event.title,
+        temple: event.templeName,
+        day: dateParts(event.startAt).day,
+        month: dateParts(event.startAt).month.toUpperCase(),
+        time: event.endAt ? `${timeOfDay(event.startAt)} - ${timeOfDay(event.endAt)}` : timeOfDay(event.startAt),
+        ...eventImages[index % eventImages.length],
+        status: 'Upcoming'
+    }));
+    return <Panel title="Upcoming Events" icon="calendar-days" to="/my-events">
+        <div className="grid gap-1.5">{events.length === 0 &&
+            <p className={emptyBox}>{loading ? 'Loading…' : 'No upcoming events.'}</p>}{events.map(event =>
+            <Link key={event.id} to="/my-events"
                   className={`grid min-h-18.75 min-w-0 grid-cols-[44px_55px_minmax(0,1fr)] items-center gap-2 rounded-xl border border-[#dae4e7] px-2.5 py-2 hover:border-[#bfd0d9] sm:flex sm:gap-2.5 min-[87.5rem]:gap-3 ${focus}`}
                   aria-label={`View ${event.title}`}>
                 <DateBlock {...event} /><img src={event.image} alt={event.alt}
@@ -152,9 +183,12 @@ function UpcomingEvents() {
     </Panel>;
 }
 
-function LatestNotifications() {
+function LatestNotifications({data, loading}: { data?: FamilyDashboardData; loading: boolean }) {
+    const notifications = (data?.notifications ?? []).map(item =>
+        ({...item, ...feedStyle[item.kind], time: when(item.at)}));
     return <Panel title="Latest Notifications" icon="bell" to="/notifications">
-        <ul className="divide-y rounded-xl border border-[#dae4e7] px-2 min-[87.5rem]:px-3">{notifications.map(item =>
+        <ul className="divide-y rounded-xl border border-[#dae4e7] px-2 min-[87.5rem]:px-3">{notifications.length === 0 &&
+            <li className="py-4 text-xs text-[#707D74]">{loading ? 'Loading…' : 'No notifications yet.'}</li>}{notifications.map(item =>
             <li key={item.id}
                 className="family-notification-row flex min-h-13 flex-wrap items-center gap-1.75 py-2.5 sm:flex-nowrap min-[87.5rem]:gap-2.5">
                 <IconCircle {...item} small/>
@@ -168,8 +202,12 @@ function LatestNotifications() {
 }
 
 export default function DashboardSections() {
-    return <div className="family-dashboard-sections -mt-2 grid gap-3 font-lora text-[#284553]"><SummaryCards/>
+    const {data, error, loading} = useDashboard(dashboardApi.family);
+    return <div className="family-dashboard-sections -mt-2 grid gap-3 font-lora text-[#284553]">
+        {error && <p role="alert" className="text-xs text-[#C82731]">{error}</p>}
+        <SummaryCards data={data}/>
         <div className="grid grid-cols-1 gap-3 min-[75rem]:grid-cols-[minmax(0,57fr)_minmax(0,43fr)]">
-            <DanaBooking/><QuickActions/><UpcomingEvents/><LatestNotifications/></div>
+            <DanaBooking data={data} loading={loading}/><QuickActions/>
+            <UpcomingEvents data={data} loading={loading}/><LatestNotifications data={data} loading={loading}/></div>
     </div>;
 }

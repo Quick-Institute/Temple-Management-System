@@ -1,10 +1,13 @@
 import * as Announcement from "../models/Announcement.js";
+import * as Event from "../models/Event.js";
 import {
     notifyCancelledAnnouncement,
+    notifyCommunicationAudience,
     notifyPublishedAnnouncement,
-    retryFailedCommunicationEmails
 } from "./announcementNotification.service.js";
 import {logSystemCommunicationAudit} from "./communicationAudit.service.js";
+import {randomUUID} from "node:crypto";
+import pool from "../config/database.js";
 
 let running = false;
 
@@ -23,6 +26,15 @@ const sweepScheduledAnnouncements = async (): Promise<void> => {
     if (running || pausedForSchema) return;
     running = true;
     try {
+        await Event.publishDue();
+        await Event.completeDue();
+        const dueReminders=await pool.query<{id:string;templeId:string;eventId:string;userId:string;minutesBefore:number;title:string;venue:string;startAt:Date}>(`SELECT r."id",r."templeId",r."eventId",r."userId",r."minutesBefore",e."title",e."venue",e."startAt" FROM public.event_reminders r JOIN public.communication_events e ON e."id"=r."eventId" AND e."templeId"=r."templeId" JOIN public.event_registrations g ON g."eventId"=e."id" AND g."userId"=r."userId" AND g."status"='registered' WHERE r."sentAt" IS NULL AND e."status"='published' AND e."startAt" - make_interval(mins => r."minutesBefore") <= NOW() AND e."startAt" > NOW() ORDER BY e."startAt" LIMIT 100`);
+        for(const reminder of dueReminders.rows){
+            try{
+                const inserted=await pool.query(`INSERT INTO public.communication_notifications("id","templeId","recipientUserId","channel","title","message","relatedEntityType","relatedEntityId","status") VALUES($1,$2,$3,'in_app',$4,$5,'event_reminder',$6,'sent') ON CONFLICT DO NOTHING RETURNING "id"`,[randomUUID(),reminder.templeId,reminder.userId,`Reminder: ${reminder.title}`,`${reminder.title} begins soon at ${reminder.venue||"the temple"}.`,reminder.eventId]);
+                if(inserted.rowCount) await pool.query(`UPDATE public.event_reminders SET "sentAt"=NOW(),"lastError"=NULL WHERE "id"=$1 AND "sentAt" IS NULL`,[reminder.id]);
+            }catch(error){await pool.query(`UPDATE public.event_reminders SET "lastError"=$2 WHERE "id"=$1`,[reminder.id,(error as Error).message]).catch(()=>{});console.error(`Event reminder ${reminder.id} delivery failed`,error);}
+        }
         const pendingDispatch = await Announcement.listPendingDispatch();
         const pendingCancellationDispatch = await Announcement.listPendingCancellationDispatch();
         const due = await Announcement.publishDue();
@@ -50,11 +62,14 @@ const sweepScheduledAnnouncements = async (): Promise<void> => {
         }
         for (const announcement of pendingDispatch) {
             try {
-                await notifyPublishedAnnouncement({
+                const dispatchType = announcement.notificationDispatchType ?? "announcement";
+                const isUpdate = dispatchType.startsWith("announcement_update:");
+                await notifyCommunicationAudience({
                     templeId: announcement.templeId,
-                    announcementId: announcement.id,
-                    title: announcement.title,
-                    content: announcement.content,
+                    entityType: dispatchType,
+                    entityId: announcement.id,
+                    title: isUpdate ? `Announcement updated: ${announcement.title}` : announcement.title,
+                    content: isUpdate ? "This announcement has been updated. Open it to see the current details." : announcement.content,
                     audienceType: announcement.audienceType,
                     audienceDetails: announcement.audienceDetails,
                 });
@@ -78,6 +93,26 @@ const sweepScheduledAnnouncements = async (): Promise<void> => {
                 console.error(`Cancellation notification dispatch recovery failed for announcement ${announcement.id}:`, error);
             }
         }
+        const pendingEvents = await Event.listPendingNotificationDispatch();
+        for (const event of pendingEvents) {
+            const cancelled = event.status === "cancelled";
+            try {
+                await notifyCommunicationAudience({
+                    templeId: event.templeId,
+                    entityType: event.notificationDispatchType ?? (cancelled ? "event_cancelled" : "event"),
+                    entityId: event.id,
+                    title: cancelled ? `Activity cancelled: ${event.title}` : event.title,
+                    content: cancelled
+                        ? `The temple has cancelled this activity. ${event.title}`
+                        : event.description ?? `A new temple activity is scheduled for ${event.startAt.toISOString()}.`,
+                    audienceType: typeof event.audience.type === "string" ? event.audience.type : "all_families",
+                    audienceDetails: event.audience,
+                });
+                await Event.markNotificationDispatchCompleted(event.templeId, event.id);
+            } catch (error) {
+                console.error(`Notification dispatch recovery failed for event ${event.id}:`, error);
+            }
+        }
         const expired = await Announcement.archiveExpired();
         for (const announcement of expired) {
             await logSystemCommunicationAudit({
@@ -88,7 +123,6 @@ const sweepScheduledAnnouncements = async (): Promise<void> => {
                 status: "archived",
             });
         }
-        await retryFailedCommunicationEmails();
     } catch (error) {
         const code = (error as { code?: string }).code ?? "";
         if (SCHEMA_BEHIND_CODES.has(code)) {

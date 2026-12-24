@@ -6,7 +6,7 @@ import {authRoutes} from './authRoutes'
 /*
  * Wraps the screens that cannot run without the details a social provider does not supply.
  *
- * A visitor who registered with Google / Facebook and chose "skip for now" can move around the app,
+ * A visitor who registered with Google and chose "skip for now" can move around the app,
  * but the moment they try one of these operations they are sent back to the completion portal with
  * "fill this in to continue", and the screen they wanted is remembered in `returnTo` so they land
  * there as soon as the form is saved.

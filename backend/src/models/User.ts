@@ -12,7 +12,8 @@ export type UserRow = {
     last_name: string;
     email: string;
     phone: string;
-    password_hash: string;
+    /** NULL for an account created by Google: it signs in with the provider until a password is set. */
+    password_hash: string | null;
     temple_id: string | null;
     temple_name: string | null;
     temple_code: string | null;
@@ -30,18 +31,21 @@ export type UserRow = {
     avatar_public_id: string | null;
     email_verified: boolean;
     email_verified_at: Date | null;
+    /** False until the profile-completion portal has everything the chosen role needs. */
+    profile_completed: boolean;
+    profile_completed_at: Date | null;
     status: string;
     created_at: Date;
     updated_at: Date;
 };
 
 /*
- * The account table this build reads. `db/schema.sql` - the file `npm run seed` applies, and the one
- * every other model in this repository writes to - creates public.users, so that is what a fresh
- * database and every hosted deployment has. An earlier change pointed this and thirty other queries
- * at a `registration.users` table that lives in a different database: nothing in this repository
- * creates that schema, so on the hosted database every one of those queries failed, which is what
- * turned sign-in into a blanket 500.
+ * One schema, one user table.
+ *
+ * Accounts, families, committees and the modules all live in `public.users`; there is no second
+ * `registration` schema. A database that still has one is folded into this table once by
+ * `npm run migrate:unified` (script/migrate-unified-schema.ts), which copies the rows and drops the
+ * schema - the code never reads it.
  */
 const USERS_TABLE = "public.users";
 
@@ -55,7 +59,8 @@ const COLUMNS = `
     committee_name, custom_committee_name,
     nic, address, village, district, postal_code,
     avatar_url, avatar_public_id,
-    email_verified, email_verified_at, status, created_at, updated_at
+    email_verified, email_verified_at, profile_completed, profile_completed_at,
+    status, created_at, updated_at
 `;
 
 export const publicUser = (row: Partial<UserRow> | null | undefined) => {
@@ -84,6 +89,10 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
         avatarUrl: row.avatar_url ?? null,
         emailVerified: Boolean(row.email_verified),
         emailVerifiedAt: row.email_verified_at ?? null,
+        /* Whether the details this role needs are all stored - the portal and the banner both read it. */
+        profileCompleted: Boolean(row.profile_completed),
+        /* False for a Google account that has never set a password, so the UI can offer one. */
+        hasPassword: Boolean(row.password_hash),
         status: row.status,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -159,16 +168,15 @@ export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
         `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
                                      temple_id, temple_name, temple_code,
-                                     designation, designation_other, committee_name, custom_committee_name,
+                                     designation, designation_other, committee_name,
+                                     custom_committee_name,
                                      nic, address, village, district, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         VALUES ($1, $2, $3, $19, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
             user.lastName,
-            /* The module lists and prints the full name; one row, one name. */
-            `${user.firstName} ${user.lastName}`.trim(),
             user.email,
             user.phone,
             user.passwordHash,
@@ -184,6 +192,121 @@ export const create = async (user: NewUser): Promise<UserRow> => {
             user.village,
             user.district,
             user.postalCode,
+            /* public.users keeps a display name next to the parts; it is NOT NULL there. */
+            `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email,
+        ]
+    );
+    return rows[0];
+};
+
+/**
+ * Creates an account from a verified provider identity.
+ *
+ * No password is written - an account that signs in with Google has no password until its owner sets
+ * one - and the address counts as confirmed, because the provider confirmed it. `status` is left to
+ * the column default, exactly like the registration form, so a provider sign-up starts in the same
+ * state as every other one; a Temple Admin leaves it as `pending` until the office approves it
+ * (see utils/oauthRules.ts).
+ */
+export const createFromProvider = async (input: {
+    role: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    displayName: string;
+}): Promise<UserRow> => {
+    const {rows} = await pool.query<UserRow>(
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     email_verified, email_verified_at, profile_completed)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, TRUE, now(), FALSE)
+         RETURNING ${COLUMNS}`,
+        [
+            input.role,
+            input.firstName,
+            input.lastName,
+            input.displayName || `${input.firstName} ${input.lastName}`.trim() || input.email,
+            input.email.trim().toLowerCase(),
+        ]
+    );
+    return rows[0];
+};
+
+/** Everything the completion portal may write. Name and email are not in this list on purpose. */
+export type CompletionUpdate = {
+    role: string;
+    phone: string;
+    /** Only filled when Google returned no surname and the portal asked for one. */
+    lastName?: string;
+    templeId: string | null;
+    templeName: string | null;
+    templeCode: string | null;
+    designation: string | null;
+    designationOther: string | null;
+    committee: string | null;
+    committeeOther: string | null;
+    nic: string | null;
+    address: string | null;
+    village: string | null;
+    district: string | null;
+    postalCode: string | null;
+    /** Forced by the caller when the chosen role needs approval. */
+    status?: string;
+    profileCompleted: boolean;
+};
+
+/**
+ * Saves the completion portal's answers onto the account.
+ *
+ * `first_name` and `email` cannot appear here: they are what the provider verified, and the portal is
+ * not allowed to rewrite identity. Everything else is the person's own data.
+ */
+export const saveProfileCompletion = async (
+    id: string,
+    patch: CompletionUpdate
+): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET role                  = $2,
+             phone                 = $3,
+             last_name             = COALESCE($4, last_name),
+             name                  = TRIM(first_name || ' ' || COALESCE($4, last_name)),
+             temple_id             = $5,
+             temple_name           = $6,
+             temple_code           = $7,
+             designation           = $8,
+             designation_other     = $9,
+             committee_name        = $10,
+             custom_committee_name = $11,
+             nic                   = $12,
+             address               = $13,
+             village               = $14,
+             district              = $15,
+             postal_code           = $16,
+             status                = COALESCE($17, status),
+             profile_completed     = $18,
+             profile_completed_at  = CASE WHEN $18 THEN NOW() ELSE profile_completed_at END,
+             updated_at            = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [
+            id,
+            patch.role,
+            patch.phone,
+            patch.lastName ?? null,
+            patch.templeId,
+            patch.templeName,
+            patch.templeCode,
+            patch.designation,
+            patch.designationOther,
+            patch.committee,
+            patch.committeeOther,
+            patch.nic,
+            patch.address,
+            patch.village,
+            patch.district,
+            patch.postalCode,
+            patch.status ?? null,
+            patch.profileCompleted,
         ]
     );
     return rows[0];
@@ -228,8 +351,9 @@ export const upsertSuperAdmin = async (input: {
         `INSERT INTO ${USERS_TABLE}
          (role, first_name, last_name, name, email, phone, password_hash,
           email_verified, email_verified_at, status)
-         VALUES ('super-admin', $1, $2, $3, $4, $5, $6, TRUE, now(), 'active')
+         VALUES ('super-admin', $1, $2, $6, $3, $4, $5, TRUE, now(), 'active')
          ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
+                                           name              = EXCLUDED.name,
                                            password_hash     = EXCLUDED.password_hash,
                                            email_verified    = TRUE,
                                            email_verified_at = now(),
@@ -239,10 +363,10 @@ export const upsertSuperAdmin = async (input: {
         [
             input.firstName,
             input.lastName,
-            `${input.firstName} ${input.lastName}`.trim(),
             input.email,
             input.phone,
             input.passwordHash,
+            `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() || input.email,
         ]
     );
     return rows[0];

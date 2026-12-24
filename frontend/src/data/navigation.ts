@@ -61,11 +61,11 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         },
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr'},
+        {label: 'Activities & Events', icon: 'events', to: '/event-management', permission: 'manageEvents'},
         /*
          * No Dana Management row for Quick Solutions (PVT) Ltd.: dana sessions are booked and run by a
          * temple, and Quick Solutions (PVT) Ltd. has no temple of its own to schedule.
          */
-        {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations'},
@@ -77,12 +77,18 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dashboard', icon: 'home', to: '/temple-admin/dashboard'},
         {label: 'Temple Information', icon: 'temple', to: '/temple', permission: 'manageTempleInformation'},
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
-        {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageEvents'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr', roles: STAFF},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
-        {label: 'Suggestions', icon: 'announcements', to: '/suggestions-management', permission: 'manageSuggestions', roles: STAFF},
+        {
+            label: 'Suggestions',
+            icon: 'announcements',
+            to: '/suggestions-management',
+            permission: 'manageSuggestions',
+            roles: STAFF
+        },
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Reports', icon: 'reports', to: '/reports', permission: 'viewTempleAudit'},
         {label: 'Settings', icon: 'settings', to: '/settings'},
@@ -91,12 +97,18 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
         {label: 'Temple Information', icon: 'temple', to: '/temple', permission: 'manageTempleInformation'},
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
-        {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Event Management', icon: 'events', to: '/event-management', permission: 'manageEvents'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Family Members', icon: 'family', to: '/family-members', permission: 'registerFamilyQr', roles: STAFF},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
-        {label: 'Suggestions', icon: 'announcements', to: '/suggestions-management', permission: 'manageSuggestions', roles: STAFF},
+        {
+            label: 'Suggestions',
+            icon: 'announcements',
+            to: '/suggestions-management',
+            permission: 'manageSuggestions',
+            roles: STAFF
+        },
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         {label: 'Reports', icon: 'reports', to: '/reports', permission: 'viewTempleAudit'},
         {label: 'Settings', icon: 'settings', to: '/settings'},
@@ -105,11 +117,17 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
         {label: 'Temple Information', icon: 'temple', to: '/temple', permission: 'manageTempleInformation'},
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
-        {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Events', icon: 'events', to: '/my-events'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
-        {label: 'Suggestions', icon: 'announcements', to: '/suggestions-management', permission: 'manageSuggestions', roles: STAFF},
+        {
+            label: 'Suggestions',
+            icon: 'announcements',
+            to: '/suggestions-management',
+            permission: 'manageSuggestions',
+            roles: STAFF
+        },
         {label: 'Profile', icon: 'profile', to: '/profile'},
         {label: 'Settings', icon: 'settings', to: '/settings', permission: 'manageOptionalModules'},
     ],
@@ -117,11 +135,17 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'Dashboard', icon: 'home', to: '/co-admin/dashboard'},
         {label: 'Temple Information', icon: 'temple', to: '/temple', permission: 'manageTempleInformation'},
         {label: 'Dana Management', icon: 'dana', to: '/dana-management', permission: 'viewDanaSlots', roles: STAFF},
-        {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageEvents'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Donations', icon: 'donations', to: '/donations', permission: 'viewDonations', roles: STAFF},
-        {label: 'Suggestions', icon: 'announcements', to: '/suggestions-management', permission: 'manageSuggestions', roles: STAFF},
+        {
+            label: 'Suggestions',
+            icon: 'announcements',
+            to: '/suggestions-management',
+            permission: 'manageSuggestions',
+            roles: STAFF
+        },
         // Committee members manage their own committee here; the screen is read-only for them.
         {label: 'User Management', icon: 'users', to: '/user-management', permission: 'manageUserRoles'},
         // No Reports row: the matrix gives committee/donor representatives no audit-log access.
@@ -135,12 +159,28 @@ export const NAV_BY_ROLE: Record<RoleKey, NavItemDef[]> = {
         {label: 'My Bookings', icon: 'bookings', to: '/my-bookings', permission: 'viewOwnBookings'},
         {label: 'Donations', icon: 'donations', to: '/donation'},
         {label: 'Suggestions', icon: 'announcements', to: '/suggestions'},
-        {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageTempleRecords'},
+        {label: 'Events', icon: 'events', to: '/event-management', permission: 'manageEvents'},
         {label: 'Announcements', icon: 'announcements', to: '/announcements', permission: 'manageAnnouncements'},
         {label: 'Notifications', icon: 'notifications', to: '/notifications', permission: 'manageAnnouncements'},
         {label: 'Settings', icon: 'settings', to: '/settings'},
     ],
 }
+
+/*
+ * The menu an account gets before it has chosen a role.
+ *
+ * A provider sign-up that skipped the profile form is stored as family-user but has picked nothing,
+ * so none of that role's screens mean anything yet: they would open a dashboard for a temple the
+ * account does not belong to. Dashboard (to see the reminder) and Settings (to finish it) are the
+ * only two rows it needs. The full menu comes back the moment the portal is saved - nothing here is
+ * hidden for long, and no permission is taken away.
+ */
+const PENDING_PROFILE_LABELS = ['Dashboard', 'Settings']
+
+export const navForRole = (role: RoleKey, profilePending: boolean): NavItemDef[] =>
+    profilePending
+        ? NAV_BY_ROLE[role].filter((item) => PENDING_PROFILE_LABELS.includes(item.label))
+        : NAV_BY_ROLE[role]
 
 /** Sub-menus (Temple Information, Dana Management) per role. */
 export const SUBNAV_BY_ROLE: Record<RoleKey, Record<string, NavItemDef[]>> = {

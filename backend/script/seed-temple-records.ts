@@ -11,7 +11,7 @@ import * as TempleRecord from "../src/models/TempleRecord.js";
  *
  *   npm run seed:temples
  *
- * Run `npm run seed` first - that creates the registration schema. This script then applies
+ * Run `npm run seed` first - that creates the tables in db/. This script then applies
  * db/temple-records.sql (which extends public.temples) and upserts the five records.
  * Safe to run repeatedly: the SQL is IF NOT EXISTS and the upsert replaces each record.
  */

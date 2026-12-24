@@ -1,6 +1,9 @@
 
 import { randomUUID } from "node:crypto";
+import type {PoolClient} from "pg";
 import pool from "../config/database.js";
+
+type AttendanceQueryClient = PoolClient | typeof pool;
 
 export type AttendanceStatus =
     | "registered"
@@ -92,11 +95,12 @@ export const findById = async (
 };
 
 export const create = async (
-    input: CreateAttendanceInput
+    input: CreateAttendanceInput,
+    client: AttendanceQueryClient = pool
 ): Promise<AttendanceRow> => {
     const id = randomUUID();
 
-    const { rows } = await pool.query<AttendanceRow>(
+    const { rows } = await client.query<AttendanceRow>(
         `INSERT INTO public.event_attendance (
             "id",
             "eventId",
@@ -130,9 +134,10 @@ export const updateStatus = async (
     templeId: string,
     eventId: string,
     attendanceId: string,
-    status: AttendanceStatus
+    status: AttendanceStatus,
+    client: AttendanceQueryClient = pool
 ): Promise<AttendanceRow | null> => {
-    const { rows } = await pool.query<AttendanceRow>(
+    const { rows } = await client.query<AttendanceRow>(
         `UPDATE public.event_attendance
          SET "status" = $4,
              "updatedAt" = NOW()
@@ -149,9 +154,10 @@ export const updateStatus = async (
 export const remove = async (
     templeId: string,
     eventId: string,
-    attendanceId: string
+    attendanceId: string,
+    client: AttendanceQueryClient = pool
 ): Promise<boolean> => {
-    const result = await pool.query(
+    const result = await client.query(
         `DELETE FROM public.event_attendance
          WHERE "templeId" = $1
            AND "eventId" = $2

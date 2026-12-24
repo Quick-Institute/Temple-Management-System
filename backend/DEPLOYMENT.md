@@ -39,7 +39,7 @@ URL does not need `?sslmode=require` - adding it is harmless.
 
 ## 2. Build the tables in Supabase
 
-The same four files `npm run seed` applies are in `db`. Fastest path is to run the seed from
+The same files `npm run seed` applies are in `db`. Fastest path is to run the seed from
 your machine against Supabase - it creates every table **and** the Super Administrator.
 
 **PowerShell** (from ``):
@@ -49,19 +49,58 @@ $env:DATABASE_URL = "postgresql://postgres.<ref>:<PASSWORD>@aws-0-ap-south-1.poo
 npm run seed
 ```
 
-Note the port: **5432** (session mode) for this step, so one connection runs all four files in order.
+Note the port: **5432** (session mode) for this step, so one connection runs every file in order.
 It prints `Applying db/schema.sql … Done. temples: 15, users: 1`. Then, if you want the demo data:
 
 ```powershell
 npm run seed:demo; npm run seed:requests; npm run seed:temples; npm run seed:families; npm run seed:audit
 ```
 
-Prefer the dashboard? Run these four files, in this order, in the **SQL Editor**: `db/schema.sql`,
-`db/temple-records.sql`, `db/communications.sql`, `db/seed-temples.sql` - then `npm run seed:admin` for
-the Super Administrator.
+The seed applies, in this order:
 
-> Run the SQL files, **not** `db/database.sql` or the old `script/schema.sql`: `db/schema.sql` is the one
-> the app expects.
+```
+db/schema.sql                             module tables (public.users, public."temples", ...)
+db/oauth.sql                              Google sign-in: oauth_accounts, oauth_states, exchange codes,
+                                          plus profile_completed / profile_completed_at on public.users
+db/temple-records.sql                     temple record columns and the temple register
+db/communications.sql                     announcements, events, notifications
+db/announcement.cancellation.history.sql  cancellation history + dispatch retry columns
+db/20261216_notification_recovery.sql     notification recovery metadata
+db/20261217_notification_dispatch_attempts.sql  dispatch attempts table
+db/20261220_activities_schema_repair.sql  activity/event lifecycle columns
+db/seed-temples.sql                       the 15 temples
+```
+
+Prefer the dashboard? Run the same files, in that order, in the **SQL Editor** - then
+`npm run seed:admin` for the Super Administrator.
+
+### One schema: `public`
+
+Everything lives in `public` - `users`, `"temples"`, the token tables, the communications tables. There
+is no second `registration` schema, and the code does not read one.
+
+A database built by an earlier release may still carry that schema. Folding it in is a one-off copy;
+no row is dropped and no password changes:
+
+```powershell
+npm run migrate:unified
+```
+
+`script/migrate-unified-schema.ts` copies `registration.users` / `registration.temples` into
+`public.users` / `public."temples"` (matching temples by code so nobody loses a temple), moves the
+verification and reset tokens across, then drops the `registration` schema. It prints how many rows
+moved and which schemas remain - expect just `public`. Running it twice is a no-op.
+
+### Upgrading a database that predates the dated migrations
+
+Later releases select columns and a table that only the dated files in `db/` add. On a database built
+before they were part of the seed, that shows up as `500 Internal server error` on the notification or
+activity screens (`column ... does not exist`). `npm run seed` now applies them, and every statement is
+`IF NOT EXISTS`, so running it against a populated database adds only what is missing:
+
+```powershell
+npm run seed
+```
 
 ## 3. Deploy the API to Vercel
 
@@ -155,6 +194,14 @@ Production **and** Preview:
 | `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                                                                                                          |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                                                                                              |
 | `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                                                                                                       |
+| `GOOGLE_AUTH_ENABLED`                                                     | `false` until the credentials below are in place. `true` = **Continue with Google** is live. See [SOCIAL-SIGN-IN.md](SOCIAL-SIGN-IN.md).                                        |
+| `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`                                 | the Web application client from the Google Cloud console. The secret is used server-side only.                                                                                  |
+| `GOOGLE_REDIRECT_URI`                                                     | `https://<api-host>/api/auth/google/callback` - must match the console **exactly** (no trailing slash)                                                                          |
+| `FACEBOOK_AUTH_ENABLED`                                                   | `false` until the values below are in place. `true` = **Continue with Facebook** is live. Independent of Google.                                                                |
+| `FACEBOOK_APP_ID` `FACEBOOK_APP_SECRET`                                   | the Meta app's id and secret (Settings → Basic). The secret is used server-side only.                                                                                           |
+| `FACEBOOK_REDIRECT_URI`                                                   | `https://<api-host>/api/auth/facebook/callback` - must match the console **exactly**                                                                                            |
+| `FACEBOOK_GRAPH_VERSION`                                                  | optional, default `v27.0`. Meta retires a version about two years after the next ships.                                                                                         |
+| `OAUTH_RATE_LIMIT_MAX`                                                    | requests per window on the sign-in endpoints, shared by both providers. Default `30`                                                                                            |
 
 You do **not** need `PORT` (Vercel ignores it) or `UPLOAD_DIR` (it defaults to `/tmp/uploads` there).
 
@@ -174,6 +221,16 @@ curl -X POST https://temple-api.vercel.app/api/auth/login `
 `/api/health` answering **503** with *“The API cannot reach its database right now”* means Vercel
 cannot reach Supabase - almost always the direct `db.…supabase.co` host instead of the pooler, or a
 password with `@`/`#` in it that needs URL-encoding (`@` → `%40`).
+
+## Google and Facebook sign-in
+
+Both providers ship **off**, and each one can be turned on without the other. The steps are the same
+three: run `npm run seed` (adds `db/oauth.sql`), set that provider's flag plus its three credentials,
+and register its exact redirect URI in the provider's console (Google Cloud / Meta for Developers).
+Facebook also needs the `email` permission approved, or sign-in is refused with `OAUTH_NO_EMAIL`. Full
+instructions, including both consent screens and the acceptance checks:
+
+- [`backend/SOCIAL-SIGN-IN.md`](SOCIAL-SIGN-IN.md)
 
 ## Troubleshooting
 

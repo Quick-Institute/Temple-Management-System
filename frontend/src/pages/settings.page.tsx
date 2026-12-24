@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next'
 import {
     BadgeCheck,
@@ -16,6 +16,7 @@ import {
     Smartphone,
     Trash2,
     Undo2,
+    Unlink,
     X,
     ZoomIn,
 } from 'lucide-react'
@@ -33,7 +34,10 @@ import {
     StepRail,
 } from '../components/temple/FormPageKit'
 import {adminRoutes} from '../routes/adminRoutes'
-import {ApiRequestError} from '../services/authApi'
+import {ApiRequestError, authApi, type SocialProviderKey} from '../services/authApi'
+import {SocialIcon} from '../components/SocialIcons'
+import {providerMeta} from '../data/socialProviders'
+import {authService} from '../services/authService'
 import {type Profile, profileApi, type ProfilePreferences} from '../services/profileApi'
 import {UserAvatar} from '../components/UserAvatar'
 
@@ -144,6 +148,59 @@ export const SettingsPage = () => {
     const [passwordBusy, setPasswordBusy] = useState(false)
     const [passwordErrors, setPasswordErrors] = useState<Errors>({})
     const [passwordFlash, setPasswordFlash] = useState('')
+
+    /*
+     * The provider links live here rather than on the sign-in screen: connecting one is something you
+     * do to an account you are already signed in to, proved by the session token.
+     *
+     * `providers` is empty until the API says which are configured, so a deployment with no Google or
+     * Facebook credentials shows no section at all rather than a row that cannot work.
+     */
+    const [providers, setProviders] = useState<SocialProviderKey[]>([])
+    const [links, setLinks] = useState<Partial<Record<SocialProviderKey, {
+        linked: boolean;
+        providerEmail: string | null;
+        lastLoginAt: string | null
+    }>>>({})
+    const [linkBusy, setLinkBusy] = useState<SocialProviderKey | null>(null)
+    const [linkNote, setLinkNote] = useState('')
+    const [linkError, setLinkError] = useState('')
+
+    /* Read once: which providers are on for this deployment, and what each has attached. */
+    useEffect(() => {
+        let live = true
+        const token = authService.token()
+
+        authApi
+            .socialProviders()
+            .then(async (answer) => {
+                const keys = answer.providers.filter((entry) => entry.enabled).map((entry) => entry.key)
+                if (!live) return
+                setProviders(keys)
+                if (!token || keys.length === 0) return
+
+                const answers = await Promise.all(
+                    keys.map((key) =>
+                        authApi
+                            .socialLinkStatus(key, token)
+                            .then((link) => [key, {
+                                linked: link.linked,
+                                providerEmail: link.providerEmail ?? null,
+                                lastLoginAt: link.lastLoginAt ?? null
+                            }] as const)
+                            .catch(() => [key, {linked: false, providerEmail: null, lastLoginAt: null}] as const),
+                    ),
+                )
+                if (live) setLinks(Object.fromEntries(answers))
+            })
+            .catch(() => {
+                /* Silent: a deployment without any provider simply has no section to show. */
+            })
+
+        return () => {
+            live = false
+        }
+    }, [])
 
     /* The picture: chosen from a hidden file input, uploaded at once, removed on request. */
     const fileRef = useRef<HTMLInputElement>(null)
@@ -329,6 +386,52 @@ export const SettingsPage = () => {
             setAvatarError(messageOf(error, t('settings.avatarFailed')))
         } finally {
             setAvatarBusy(null)
+        }
+    }
+
+    /*
+     * Connecting goes through the provider: the backend mints a state bound to this account, the
+     * provider confirms the identity, and only then is the link written. Nothing about the provider
+     * account is taken from this page.
+     */
+    const connectProvider = async (provider: SocialProviderKey) => {
+        setLinkError('')
+        setLinkNote('')
+        setLinkBusy(provider)
+        try {
+            const token = authService.token()
+            const {authorizationUrl} = await authApi.socialStart(provider, {mode: 'link', token, returnTo: '/settings'})
+            window.location.assign(authorizationUrl)
+        } catch (error) {
+            setLinkError(messageOf(error, t('settings.socialFailed')))
+            setLinkBusy(null)
+        }
+    }
+
+    /*
+     * Disconnecting is refused when that provider is the only way in (`409 OAUTH_ONLY_LOGIN_METHOD`),
+     * and the server's own sentence is shown rather than a generic failure.
+     */
+    const disconnectProvider = async (provider: SocialProviderKey) => {
+        setLinkError('')
+        setLinkNote('')
+        setLinkBusy(provider)
+        try {
+            const token = authService.token() ?? ''
+            await authApi.socialUnlink(provider, token)
+            setLinks((current) => ({
+                ...current,
+                [provider]: {...(current[provider] ?? {lastLoginAt: null}), linked: false, providerEmail: null},
+            }))
+            setLinkNote(t('settings.socialDisconnected', {provider: providerMeta(provider).label}))
+        } catch (error) {
+            setLinkError(
+                error instanceof ApiRequestError && error.code === 'OAUTH_ONLY_LOGIN_METHOD'
+                    ? t('settings.socialOnlyMethod', {provider: providerMeta(provider).label})
+                    : messageOf(error, t('settings.socialFailed')),
+            )
+        } finally {
+            setLinkBusy(null)
         }
     }
 
@@ -949,6 +1052,75 @@ export const SettingsPage = () => {
                             </ul>
                         </div>
                     </FormSection>
+
+                    {/* ---------------------------------------------- 5. how this account signs in */}
+                    {providers.length > 0 && (
+                        <FormSection id="sec-signin" step={5} tone="sky" icon="link"
+                                     title={t('settings.socialTitle')} seal={t('settings.socialSeal')}
+                                     columns={1}>
+                            <p className="-mt-1 text-[12.5px] text-[#64748B]">{t('settings.socialLead')}</p>
+
+                            {linkError && (
+                                <p role="alert"
+                                   className="flex items-start gap-2 rounded-lg border border-status-rose/30 bg-lotus-50 px-3 py-2 text-[0.95rem] text-status-rose">
+                                    <CircleAlert size={16} className="mt-0.5 flex-none"/>
+                                    <span>{linkError}</span>
+                                </p>
+                            )}
+                            {linkNote && (
+                                <p role="status"
+                                   className="flex items-center gap-2 rounded-lg border border-accent-green/30 bg-accent-green-50 px-3 py-2 text-[0.95rem] text-accent-green">
+                                    <CircleCheck size={16}/> {linkNote}
+                                </p>
+                            )}
+
+                            {providers.map((provider) => {
+                                const label = providerMeta(provider).label
+                                const link = links[provider]
+                                const busy = linkBusy === provider
+
+                                return (
+                                    <div key={provider}
+                                         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-[#FBFBF9] px-3.5 py-3">
+                                        <div className="flex min-w-0 items-center gap-3">
+                                            <SocialIcon provider={provider} className="h-8 w-8 flex-none"/>
+                                            <div className="min-w-0">
+                                                <p className="flex items-center gap-2 text-[0.95rem] font-semibold text-ink">
+                                                    <BadgeCheck size={16}
+                                                                className={link?.linked ? 'text-accent-green' : 'text-muted'}/>
+                                                    {link?.linked
+                                                        ? t('settings.socialConnected', {provider: label})
+                                                        : t('settings.socialNotConnected', {provider: label})}
+                                                </p>
+                                                <p className="mt-0.5 truncate text-[12.5px] text-[#64748B]">
+                                                    {link?.linked
+                                                        ? (link.providerEmail || t('settings.socialConnectedNote', {provider: label}))
+                                                        : t('settings.socialNotConnectedNote', {provider: label})}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {link?.linked ? (
+                                            <button type="button" onClick={() => disconnectProvider(provider)}
+                                                    disabled={linkBusy !== null}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-[13px] font-semibold text-[#991B1B] transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60">
+                                                {busy ? <Loader2 size={16} className="animate-spin"/> :
+                                                    <Unlink size={16}/>} {t('settings.socialDisconnect')}
+                                            </button>
+                                        ) : (
+                                            <button type="button" onClick={() => connectProvider(provider)}
+                                                    disabled={linkBusy !== null}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-sage-300 bg-white px-3 py-2 text-[13px] font-semibold text-sage-800 transition hover:bg-sage-50 disabled:cursor-not-allowed disabled:opacity-60">
+                                                {busy ? <Loader2 size={16} className="animate-spin"/> :
+                                                    <KeyRound
+                                                        size={16}/>} {t('settings.socialConnect', {provider: label})}
+                                            </button>
+                                        )}
+                                    </div>
+                                )
+                            })}
+                        </FormSection>
+                    )}
 
                     <FormActions
                         cancel={

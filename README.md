@@ -30,11 +30,11 @@ The backend hosts two feature sets on one Express app and one port:
 - **admin module** - `src/app.ts` → `controllers/{user,family,audit}.controller.ts` → SQL over the
   `public` schema (`backend/db/schema.sql`).
 - **registration + email verification** - `routes/routes.ts` mounted at `/api` from `src/app.ts` →
-  `controllers/{auth,registration,temples}.ts` → SQL over the dedicated `registration` schema
-  (`backend/script/schema.sql`).
+  `controllers/{auth,registration,temples}.ts` → SQL over `public.users` and the two token tables
+  (`backend/db/schema.sql`).
 
-The two schemas keep `public.users` (admin records) and `registration.users` (self-registrations)
-apart, so neither module can overwrite the other's rows.
+Both feature sets read the one schema, `public`: accounts people register with and the records the
+admin screens edit are the same rows, so a temple admin who signs up shows up in the user list.
 
 ```text
 Temple-Management-System/
@@ -46,11 +46,13 @@ Temple-Management-System/
 │
 ├── backend/
 │   ├── db/
-│   │   └── schema.sql        admin module tables (public schema)
+│   │   ├── schema.sql        users, families, temples - the whole schema (public)
+│   │   ├── temple-records.sql temple record columns + child tables
+│   │   ├── communications.sql announcements, events, notifications
+│   │   └── seed-temples.sql  the 15 temples
 │   ├── script/
-│   │   ├── schema.sql        registration tables (registration schema) + 15 temples
-│   │   ├── seed.ts           npm run seed  - applies script/schema.sql
-│   │   └── reset.ts          npm run reset - drops the registration tables, then seeds
+│   │   ├── seed.ts           npm run seed  - applies every file in db/, in order
+│   │   └── reset.ts          npm run reset - drops the public tables, then seeds
 │   ├── src/
 │   │   ├── app.ts            express app, every route (admin + registration), error handler
 │   │   ├── server.ts         connectDB() + mail check, then listen
@@ -185,7 +187,7 @@ The backend should start at:
 
 ### 6. Create the database tables
 
-Apply the schema (creates `users` + `temples` and seeds the 15 temples used by the registration form):
+Apply the schema - every table in `public`, plus the 15 temples the sign-up form offers:
 
 ```bash
 cd backend
@@ -213,7 +215,7 @@ npm run seed:demo
 ```
 
 Six verified, active accounts - one per role the screens are built around - are written to
-`registration.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
+`public.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
 [login-credentials.md](login-credentials.md); the script prints the emails and roles only.
 Idempotent: run it again after changing a name or password and the rows are updated in place.
 
@@ -262,26 +264,62 @@ Re-running `npm run seed` resets that password and puts the account back to `act
 The admin module shares the same app and port and owns the rest of the surface - `/api/health`,
 `/api/users`, `/api/families`, `/api/audit-logs` - backed by the `public` schema.
 
-| Method & path                                   | Purpose                                                                                     |
-|-------------------------------------------------|---------------------------------------------------------------------------------------------|
-| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)   |
-| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator) |
-| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                             |
-| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                              |
-| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)        |
-| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                           |
-| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                     |
-| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                              |
-| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                  |
-| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries      |
-| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                  |
-| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                      |
-| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                    |
-| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                      |
-| `GET /api/temples`                              | Seeded temples + codes                                                                      |
-| `GET /api/temples/:code`                        | One temple by code                                                                          |
-| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples             |
-| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                     |
+| Method & path                                   | Purpose                                                                                             |
+|-------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)           |
+| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator)         |
+| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                                     |
+| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                                      |
+| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)                |
+| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                                   |
+| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                             |
+| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                                      |
+| `GET /api/auth/social/providers`                | Which sign-in providers this deployment is configured for - the buttons are drawn from this         |
+| `GET /api/auth/:provider/status`                | The same for one provider (`google` \| `facebook`): is its button worth drawing?                    |
+| `GET /api/auth/:provider/start`                 | Begin the hand-off: `state` (+ `nonce` and PKCE for Google), redirect out (`?mode=link` to connect) |
+| `GET /api/auth/:provider/callback`              | The provider's answer: verify the identity, decide the account, hand back a one-time code           |
+| `POST /api/auth/:provider/exchange`             | Turn that code into a normal session token (single use, two minutes)                                |
+| `GET` / `DELETE /api/auth/:provider/link`       | Is it connected to this account? / disconnect it (refused if it is the only way in)                 |
+| `GET` / `PUT /api/auth/profile-completion`      | Read / save the details a Google account still owes, against the account itself                     |
+| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                          |
+| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries              |
+| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                          |
+| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                              |
+| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                            |
+| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                              |
+| `GET /api/temples`                              | Seeded temples + codes                                                                              |
+| `GET /api/temples/:code`                        | One temple by code                                                                                  |
+| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples                     |
+| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                             |
+
+### Signing in with Google or Facebook
+
+Both providers are supported, and each one is **off until configured** - independent of the other:
+
+| Provider | Flag                    | Credentials                                                       |
+|----------|-------------------------|-------------------------------------------------------------------|
+| Google   | `GOOGLE_AUTH_ENABLED`   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
+| Facebook | `FACEBOOK_AUTH_ENABLED` | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` |
+
+A provider with any of its values missing behaves exactly like one whose flag is off: `enabled: false`,
+`503 OAUTH_DISABLED` on `/start`, and **no button on any screen**. Ship with Google only, Facebook only,
+both, or neither.
+
+Both use the authorisation-code flow. The API verifies the identity itself - Google's signed ID token (signature,
+issuer, audience, expiry, nonce, verified email) or Facebook's inspected access token plus
+profile - and keeps the provider's stable id (`sub`, or the app-scoped `id`) as the account's identity,
+never the email address. It then issues the application's own session: a provider's token is never used
+as the session, and a browser-supplied profile is never accepted as proof of identity.
+
+A first sign-in creates a devotee account with a name and a confirmed email address only; the rest is
+asked on the profile-completion screen and saved server-side. An address that already has an account is **not** linked
+silently: the person signs in with their own password once and connects the provider from *Settings*. Privileged roles
+are never granted this way, and a Temple Admin applicant still goes through
+the office's approval.
+
+Read [backend/SOCIAL-SIGN-IN.md](backend/SOCIAL-SIGN-IN.md) for the setup steps (Google Cloud and Meta
+consoles, redirect URIs, the `email` permission, HTTPS), the rules table, and the checks worth repeating
+before switching a provider on.
 
 Owned by the admin module and documented by its authors (not part of registration testing):
 `GET /api/health`, `/api/users` (CRUD), `/api/families`, `/api/audit-logs` - all mounted on the same
@@ -289,6 +327,9 @@ app in `backend/src/app.ts`.
 
 **Guides**
 
+- **[backend/SOCIAL-SIGN-IN.md](backend/SOCIAL-SIGN-IN.md)** - enabling **Continue with Google** and **Continue with
+  Facebook**: consent screens, credentials, redirect URIs, HTTPS, what each account outcome
+  is, and how to verify it.
 - **[PGADMIN.md](PGADMIN.md)** - how to set up the database, written in plain words: install PostgreSQL, connect
   **pgAdmin 4** or **JetBrains DataGrip** (both shown at every step), create `temple_management`, create the tables,
   point `backend/.env` at it, look at the rows, copy-ready queries, reset, and a table of common errors.
@@ -373,7 +414,7 @@ query string. The page posts the new password to `/api/auth/reset-password` and 
 - Limit: 10 reset emails per 15 minutes per IP (`RESET_RATE_LIMIT_MAX`). Testing without a mailbox:
   `EXPOSE_VERIFICATION_LINK=true` adds `reset.token` and `reset.resetUrl` to the response.
 - Code: `models/PasswordResetToken.ts`, `EmailTemplates/PasswordResetEmail.ts`,
-  `controllers/auth.ts` (`forgotPassword`, `resetPassword`), table `registration.password_reset_tokens`.
+  `controllers/auth.ts` (`forgotPassword`, `resetPassword`), table `public.password_reset_tokens`.
 
 ```env
 PASSWORD_RESET_TTL_MINUTES=30
@@ -445,14 +486,14 @@ Still on the local demo store (next to integrate): the family-transfer card.
 
 ### Database scripts
 
-| Script                  | What it does                                                                               |
-|-------------------------|--------------------------------------------------------------------------------------------|
-| `npm run seed`          | Apply `script/schema.sql` (the `registration` schema) and seed the 15 temples - idempotent |
-| `npm run seed:demo`     | Create the six demo sign-in accounts (verified + active) - idempotent                      |
-| `npm run seed:admin`    | Create or refresh the Super Administrator only - idempotent                                |
-| `npm run reset`         | Drop the four registration tables, then re-run `seed`                                      |
-| `backend/db/schema.sql` | Admin module tables in the `public` schema - apply once in pgAdmin (not idempotent)        |
-| `npm run dev`           | Start API with auto-reload (port 5000)                                                     |
+| Script                    | What it does                                                                       |
+|---------------------------|------------------------------------------------------------------------------------|
+| `npm run seed`            | Apply every file in `db/` - all tables in `public` and the 15 temples - idempotent |
+| `npm run seed:demo`       | Create the six demo sign-in accounts (verified + active) - idempotent              |
+| `npm run seed:admin`      | Create or refresh the Super Administrator only - idempotent                        |
+| `npm run reset`           | Drop the `public` tables, then re-run `seed`                                       |
+| `npm run migrate:unified` | One-off: copy an old `registration` schema into `public`, then drop it             |
+| `npm run dev`             | Start API with auto-reload (port 5000)                                             |
 
 The frontend is connected to the API: `frontend/src/services/authApi.ts` holds the calls,
 `authService.tsx` keeps the session and its JWT, and `src/context/AuthContext.tsx` exposes both to

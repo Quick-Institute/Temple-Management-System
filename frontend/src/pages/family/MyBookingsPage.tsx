@@ -21,7 +21,7 @@ function MyBookingsPage({user}) {
 
     useEffect(() => {
         let ignore = false;
-        getMyBookings({familyId: user?.id})
+        getMyBookings()
             .then((list) => {
                 if (!ignore) setBookings(list);
             })

@@ -12,7 +12,7 @@
  */
 
 import type {DemoRole, DemoUser} from '../data/demoUsers'
-import {type ApiUser, authApi} from './authApi'
+import {type ApiUser, authApi, type SocialProviderKey} from './authApi'
 
 export type LoginCredentials = {
     identifier: string
@@ -89,6 +89,8 @@ export const toSessionUser = (user: ApiUser): DemoUser => {
         /* Carried in the session so every avatar in every shell can draw the same picture at once. */
         avatarUrl: user.avatarUrl ?? null,
         templeName: user.templeName ?? 'Temple not set',
+        templeId: user.templeId ?? '',
+        templeCode: user.templeCode ?? '',
         contactNumber: user.phone ?? '',
     }
 }
@@ -199,6 +201,26 @@ export const authService = {
         writeSession(session, token, remember, {expiresAt, pendingApproval})
         /* The box keeps its last answer for the next visit. */
         writeRememberChoice(remember)
+        return session
+    },
+
+    /**
+     * Finishes a Google sign-in.
+     *
+     * The callback page holds a one-time code - not a Google token, and not the session - and swaps it
+     * here for exactly the same session a password sign-in produces. Everything after this call is
+     * unaware of which route the person came in by.
+     */
+    /**
+     * Finishes a provider sign-in with the callback's one-time code.
+     *
+     * Google and Facebook end here identically: the API has already verified who the person is and
+     * issued the application's own token, exactly as the password form does.
+     */
+    socialSignIn: async (provider: SocialProviderKey, code: string): Promise<DemoUser> => {
+        const {user, token, pendingApproval, expiresAt, rememberMe} = await authApi.socialExchange(provider, code)
+        const session = toSessionUser(user)
+        writeSession(session, token, Boolean(rememberMe), {expiresAt, pendingApproval})
         return session
     },
 

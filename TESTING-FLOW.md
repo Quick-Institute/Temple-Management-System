@@ -43,15 +43,16 @@ Expected output:
 
 ```text
 Dropping email_verification_tokens, users, temples ...
-Applying script/schema.sql ...
+Applying db/schema.sql ...
 Done. temples: 15, users: 1
 Super Administrator: superadmin@quicksolution.lk (password from SUPER_ADMIN_PASSWORD in backend/.env)
 ```
 
 - `temples: 15` - the 15 registration temples the sign-up form offers.
 - `users: 1` - only the Super Administrator.
-- `reset` only touches the `registration` schema. `public.temples` (the temple record pages) and the
-  family tables are left alone.
+- `reset` drops every table in `public` and re-creates them, so the temple records, families and
+  communications start empty too. That is why it is the "start again from zero" step - run it on a
+  test database, never on one holding real records.
 
 If the counts look different, somebody has registered since; re-run `npm run reset` and it is clean
 again.
@@ -176,10 +177,10 @@ There is no password in either. Sign out and both are gone.
 
 ```sql
 -- suspend / restore, e.g. for coadmin@temple.lk
-UPDATE registration.users
+UPDATE public.users
 SET status = 'suspended'
 WHERE email = 'coadmin@temple.lk';
-UPDATE registration.users
+UPDATE public.users
 SET status = 'active'
 WHERE email = 'coadmin@temple.lk';
 ```
@@ -293,9 +294,9 @@ Register an account, copy the `verifyUrl` from the `register` response (step 10.
 its token:
 
 ```sql
-UPDATE registration.email_verification_tokens
+UPDATE public.email_verification_tokens
 SET expires_at = now() - interval '2 hours'
-WHERE user_id = (SELECT id FROM registration.users WHERE email = 'smoke.admin@example.com');
+WHERE user_id = (SELECT id FROM public.users WHERE email = 'smoke.admin@example.com');
 ```
 
 Open the link again. Expected: **This link has lapsed** + the resend form; **Send a new link** gets a
@@ -394,9 +395,9 @@ can be learned from it, which is the point.
 Ask for a link for `monk@temple.lk`, then back-date it:
 
 ```sql
-UPDATE registration.password_reset_tokens
+UPDATE public.password_reset_tokens
 SET expires_at = now() - interval '2 hours'
-WHERE user_id = (SELECT id FROM registration.users WHERE email = 'monk@temple.lk');
+WHERE user_id = (SELECT id FROM public.users WHERE email = 'monk@temple.lk');
 ```
 
 Open the link. Expected, without typing anything: **This link has expired** - *Reset links can be
@@ -567,6 +568,68 @@ step 15 removes them.
 
 ---
 
+## 14b. Test I - signing in with Google or Facebook
+
+These sections need real credentials, so they only run when you have them. Put them in `backend/.env`
+(see [backend/SOCIAL-SIGN-IN.md](backend/SOCIAL-SIGN-IN.md) for both consoles), switch that provider's
+flag on, restart the API, then:
+
+```bat
+curl http://localhost:5000/api/auth/google/status
+```
+
+Expect `{"success":true,"enabled":true,...}`. With the flag off it answers `"enabled":false` and the
+sign-in screen shows no Google button - that is **14b.0**:
+
+| #      | Do this                                                                                   | Expect                                                                                                                        |
+|--------|-------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|
+| 14b.0  | Both flags off, open `/login`                                                             | No provider buttons at all; `/auth/google/start` and `/auth/facebook/start` answer `503 OAUTH_DISABLED`                       |
+| 14b.1  | Flag on, **Continue with Google**, use a Google address that has no account here          | Google's screen, then `/auth/complete-profile` asking for the rest; the name and email are shown but not editable             |
+| 14b.2  | Fill the form, save                                                                       | Saved without a reload error, then the devotee home screen; `GET /api/auth/profile-completion` shows `completed: true`        |
+| 14b.3  | Sign out, sign in with Google again                                                       | Straight to the home screen - no completion form a second time                                                                |
+| 14b.4  | **Continue with Google**, then close the Google window                                    | Back on `/login` saying you are signed out; `localStorage` holds no token; nothing changed on the account                     |
+| 14b.5  | Cancel at Google (*Cancel* / *Back*)                                                      | Same as 14b.4 - `OAUTH_CANCELLED` is explained in words, not as a code                                                        |
+| 14b.6  | Tamper with the callback: open `/api/auth/google/callback?code=x&state=nonsense`          | Redirect to `/auth/google/callback?error=OAUTH_STATE_INVALID`; no session, and Google is never called                         |
+| 14b.7  | Re-open the same callback URL a second time                                               | The state is spent - `OAUTH_STATE_INVALID` again                                                                              |
+| 14b.8  | Use a Google account whose email is **unverified** (a Workspace/admin can arrange it)     | `EMAIL_NOT_VERIFIED`; no account is created, no session                                                                       |
+| 14b.9  | Sign in with Google using an address that **already has a password account**              | `OAUTH_ACCOUNT_LINK_REQUIRED`: sent to `/login?link=google`, told to sign in with the password first                          |
+| 14b.10 | At that screen, sign in with the password                                                 | Google consent appears again; afterwards *Settings* shows Google connected, and signing in with Google opens the same account |
+| 14b.11 | Repeat 14b.9 with a **second** Google account                                             | Same refusal - one Google account per account, and no silent linking by email match                                           |
+| 14b.12 | Link Google to an account that already has a different Google account                     | `OAUTH_ACCOUNT_ALREADY_LINKED`; the first link stays as it was                                                                |
+| 14b.13 | Register a **Temple Admin** through Google (choose *Temple admin* on the completion form) | Signed in with the "waiting for approval" banner; `/api/temples/:id/announcements` answers `403 ACCOUNT_PENDING_APPROVAL`     |
+| 14b.14 | Approve that account as the Super Administrator, then reload                              | The banner goes and the dashboard works - no new sign-in needed                                                               |
+| 14b.15 | Set a Google-created account to `suspended` in the database, then try Google              | `ACCOUNT_SUSPENDED`; no session, and the browser is not signed in                                                             |
+| 14b.16 | Same with `rejected` / `deactivated`                                                      | The matching refusal, again with no session                                                                                   |
+| 14b.17 | *Settings* -> disconnect Google on an account with **no password**                        | Refused (`409 OAUTH_ONLY_LOGIN_METHOD`) - there would be no way back in                                                       |
+| 14b.18 | Set a password first, then disconnect                                                     | Allowed; the Google button then treats the address as an existing account (14b.9)                                             |
+| 14b.19 | View source of the built frontend (`frontend/dist`)                                       | No client secret or app secret, no demo password, no fictional provider profile: `grep -r "2026" dist/assets` finds nothing   |
+
+### 14b-F. The same run for Facebook
+
+Facebook has no ID token and no PKCE, so its hand-off is verified differently (an inspected access
+token plus `/me`). The behaviour a visitor sees is the same:
+
+| #       | Do this                                                                                             | Expect                                                                                                                                                                           |
+|---------|-----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 14bF.1  | Leave `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` empty, flag `true`                                  | `GET /api/auth/facebook/status` → `enabled: false`; no Facebook button on login, register or Settings; `/start` → `503 OAUTH_DISABLED`                                           |
+| 14bF.2  | Fill them in, restart                                                                               | Status `enabled: true`; the button appears next to Google's; the URL goes to `facebook.com/<version>/dialog/oauth` with `scope=email,public_profile` and **no** `code_challenge` |
+| 14bF.3  | Continue with Facebook, a Facebook account with no account here                                     | Consent screen, then `/auth/complete-profile`; name and email read-only, surname asked only if Facebook sent one word                                                            |
+| 14bF.4  | Save, sign out, sign in with Facebook again                                                         | Straight to the home screen                                                                                                                                                      |
+| 14bF.5  | Close the Facebook window mid-way                                                                   | Back on `/login` saying you are signed out; no token, nothing changed on the account                                                                                             |
+| 14bF.6  | Decline the **email** permission on Facebook's screen                                               | `OAUTH_NO_EMAIL` in words; no account is created                                                                                                                                 |
+| 14bF.7  | An address that already has a password account                                                      | `OAUTH_ACCOUNT_LINK_REQUIRED` → `/login?link=facebook`; after the password sign-in the Facebook consent appears again and the link is attached                                   |
+| 14bF.8  | Connect Facebook where Google is already connected                                                  | Both show as connected in Settings; either one signs in to the same account                                                                                                      |
+| 14bF.9  | Take a **Google** state from `/auth/google/start` and open `/api/auth/facebook/callback?state=<it>` | `OAUTH_STATE_INVALID` on the Facebook callback - a state cannot cross providers                                                                                                  |
+| 14bF.10 | Disconnect Facebook on an account with no password                                                  | `409 OAUTH_ONLY_LOGIN_METHOD`, worded with "Facebook" in the sentence                                                                                                            |
+| 14bF.11 | Turn `FACEBOOK_AUTH_ENABLED=false` and reload                                                       | The Facebook button and Settings row disappear; Google keeps working                                                                                                             |
+
+No unit test files are kept for the provider code. Everything in the matrix above is checked by
+hand; the requests worth repeating are listed in `backend/SOCIAL-SIGN-IN.md` section 8 (`/providers`,
+`/:provider/start`, `/:provider/status`, and the profile-completion endpoints), and they need the API
+running against a seeded database like every other check in this document.
+
+---
+
 ## 15. Clean up
 
 The accounts you made in step 8 are ordinary rows, so remove them by email:
@@ -574,28 +637,28 @@ The accounts you made in step 8 are ordinary rows, so remove them by email:
 ```sql
 -- the accounts you registered by hand
 DELETE
-FROM registration.password_reset_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'smoke.%@example.com');
+FROM public.password_reset_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'smoke.%@example.com');
 
 DELETE
-FROM registration.email_verification_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'smoke.%@example.com');
+FROM public.email_verification_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'smoke.%@example.com');
 
 DELETE
-FROM registration.users
+FROM public.users
 WHERE email LIKE 'smoke.%@example.com';
 
 -- the throw-away accounts made by npm test (step 13)
 DELETE
-FROM registration.password_reset_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'reset.%@example.com');
+FROM public.password_reset_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'reset.%@example.com');
 
 DELETE
-FROM registration.email_verification_tokens
-WHERE user_id IN (SELECT id FROM registration.users WHERE email LIKE 'reset.%@example.com');
+FROM public.email_verification_tokens
+WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'reset.%@example.com');
 
 DELETE
-FROM registration.users
+FROM public.users
 WHERE email LIKE 'reset.%@example.com';
 
 -- the temple records left behind by npm test (step 14)
@@ -626,7 +689,7 @@ WHERE name LIKE 'Sri Test Viharaya %'
    OR name LIKE 'Sri Login Test Viharaya %';
 ```
 
-After that `public.temples` is back to the 5 seeded records and `registration.users` holds only the
+After that `public.temples` is back to the seeded records and `public.users` holds only the
 Super Administrator plus the six demo accounts.
 
 …or start over with steps 1 and 3 (`npm run reset` + `npm run seed:demo`), which is the cleanest way
@@ -657,5 +720,5 @@ back to a known state for the registration side (`reset` does not touch `public.
 | Choosing **Other** as the temple type is refused        | `typeOther` is empty - the wording is required with Other                        | Type the wording in the *Other type* box, or pick a listed type                                                               |
 | The **Other type** box never appears                    | `frontend/dist` is stale, or the browser cached the old bundle                   | Restart `npm run dev` in `frontend` and hard-reload the page                                                                  |
 | New password refused                                    | Rules are 8+ characters, upper and lower case, a number and a symbol             | The message under the field says which rule broke                                                                             |
-| Registration answers **Temple code not found**          | Code not in `registration.temples`                                               | Use one from `GET /api/temples` (e.g. `SMB-VIH-0042`)                                                                         |
+| Registration answers **Temple code not found**          | Code not in `public.temples`                                                     | Use one from `GET /api/temples` (e.g. `SMB-VIH-0042`)                                                                         |
 | `/temple-records` is empty                              | Step 2 was skipped                                                               | Apply `db\schema.sql` + `db\temple-records.sql`, then `npm run seed:temples`                                                  |
