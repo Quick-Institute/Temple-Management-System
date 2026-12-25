@@ -227,13 +227,32 @@ export type TempleSummary = {
  * only selected when the table is there; otherwise they are nulls and the list keeps working.
  * Asked once per process.
  */
-let usersTable: Promise<boolean> | null = null;
-const hasUsersTable = (): Promise<boolean> => {
-    usersTable ??= pool
-        .query<{ present: boolean }>("SELECT to_regclass('users') IS NOT NULL AS present")
-        .then((result) => Boolean(result.rows[0]?.present))
-        .catch(() => false);
-    return usersTable;
+let publicUserColumns: Promise<ReadonlySet<string>> | null = null;
+const getPublicUserColumns = (): Promise<ReadonlySet<string>> => {
+    publicUserColumns ??= pool
+        .query<{ column_name: string }>(
+            `SELECT column_name
+             FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'users'`
+        )
+        .then((result) => new Set(result.rows.map((row) => row.column_name)))
+        .catch(() => new Set<string>());
+    return publicUserColumns;
+};
+
+/** Selects only known user columns, supporting both the current camelCase and legacy snake_case layouts. */
+export const applicantLookupSql = (columnNames: ReadonlySet<string>) => {
+    const field = (current: string, legacy: string): string => {
+        const selected = columnNames.has(current) ? current : columnNames.has(legacy) ? legacy : null;
+        return selected ? `u."${selected}"` : "NULL::text";
+    };
+    const hasEmail = columnNames.has("email");
+    return {
+        available: hasEmail,
+        name: `NULLIF(TRIM(CONCAT_WS(' ', ${field("firstName", "first_name")}, ${field("lastName", "last_name")})), '')`,
+        phone: field("phone", "phone"),
+        designation: field("designation", "designation"),
+    };
 };
 
 export type ListOptions = {
@@ -428,8 +447,9 @@ export const list = async (
     const page = Math.max(options.page ?? 1, 1);
     const paged = [...params, limit, (page - 1) * limit];
 
-    /* Who asked: the register keeps the owner's email, public.users keeps the person. */
-    const withApplicant = await hasUsersTable();
+    /* Who asked: the register keeps the owner's email; public.users columns vary by deployed schema version. */
+    const applicantLookup = applicantLookupSql(await getPublicUserColumns());
+    const withApplicant = applicantLookup.available;
     const applicantColumns = withApplicant
         ? `applicant."name"        AS "applicantName",
                 applicant."email"       AS "applicantEmail",
@@ -440,9 +460,9 @@ export const list = async (
     const applicantJoin = withApplicant
         ? `LEFT JOIN LATERAL (
                SELECT o."email"                                              AS "email",
-                      NULLIF(TRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "name",
-                      u."phone"                                              AS "phone",
-                      u."designation"                                        AS "designation"
+                      ${applicantLookup.name} AS "name",
+                      ${applicantLookup.phone} AS "phone",
+                      ${applicantLookup.designation} AS "designation"
                FROM public."temple_owners" o
                         LEFT JOIN public.users u ON LOWER(u."email") = LOWER(o."email")
                WHERE o."templeId" = t."id"
@@ -1162,16 +1182,28 @@ export const memberTempleAssignment = async (
     userId: string,
     email: string
 ): Promise<{ templeId: string } | undefined> => {
-    const {rows} = await pool.query<{ templeId: string }>(
-        `SELECT pt."id" AS "templeId"
-         FROM public.users u
-                  JOIN public."temples" rt ON rt.id = u.temple_id
-                  JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt.code)
-         WHERE u."id" = $1
-           AND LOWER(u."email") = LOWER($2)
-           AND u."status" = 'active' LIMIT 1`,
-        [userId, email]
-    );
+    const registrationId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId);
+    const publicId = /^\d+$/.test(userId);
+    if (!registrationId && !publicId) return undefined;
+
+    const query = registrationId
+        ? `SELECT pt."id" AS "templeId"
+           FROM registration.users u
+                    JOIN registration.temples rt ON rt.id = u.temple_id
+                    JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt.code)
+           WHERE u.id = $1::uuid
+             AND LOWER(u.email) = LOWER($2)
+             AND u.status = 'active'
+             AND u.email_verified = TRUE
+           LIMIT 1`
+        : `SELECT pt."id" AS "templeId"
+           FROM public.users u
+                    JOIN public."temples" pt ON pt."id" = u."templeId"
+           WHERE u."id" = $1::integer
+             AND LOWER(u."email") = LOWER($2)
+             AND u."status" = 'active'
+           LIMIT 1`;
+    const {rows} = await pool.query<{ templeId: string }>(query, [userId, email]);
     return rows[0];
 };
 

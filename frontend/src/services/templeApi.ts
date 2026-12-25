@@ -235,15 +235,18 @@ type RequestOptions = {
     body?: unknown
     /** Send the session's JWT - the write endpoints and /mine need one. */
     signedIn?: boolean
+    /** Prevent browsers from treating authenticated assignment responses as reusable public cache entries. */
+    cache?: RequestCache
 }
 
-async function request<T>(path: string, {method = 'GET', body, signedIn = false}: RequestOptions = {}): Promise<T> {
+async function request<T>(path: string, {method = 'GET', body, signedIn = false, cache}: RequestOptions = {}): Promise<T> {
     const token = signedIn ? authService.token() : null
 
     let response: Response
     try {
         response = await fetch(`${BASE_URL}${path}`, {
             method,
+            ...(cache ? {cache} : {}),
             headers: {
                 Accept: 'application/json',
                 ...(body === undefined ? {} : {'Content-Type': 'application/json'}),
@@ -310,7 +313,7 @@ export const templeApi = {
 
     /** GET /api/temple-records/mine - only the temples this account owns. Needs the JWT. */
     mine: (query: TempleListQuery = {}) =>
-        request<TempleListResult>(`/temple-records/mine${queryString(query)}`, {signedIn: true}),
+        request<TempleListResult>(`/temple-records/mine${queryString(query)}`, {signedIn: true, cache: 'no-store'}),
 
     /** DELETE /api/temple-records/:id - drops a request that was never approved. */
     drop: (id: string) =>
@@ -385,7 +388,7 @@ export const templeApi = {
 
     /** GET /api/temple-records/:id - one whole record, for the detail and edit screens. */
     get: (id: string) =>
-        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}`, {signedIn: true}),
+        request<TempleRecordResult>(`/temple-records/${encodeURIComponent(id)}`, {signedIn: true, cache: 'no-store'}),
 
     /** POST /api/temple-records - submits a new temple for approval. The caller becomes owner. */
     create: (payload: TempleWritePayload) =>

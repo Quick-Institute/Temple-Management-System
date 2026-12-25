@@ -441,13 +441,13 @@ export const templesApi = {
 
     /** Fetches a full temple record by record ID from /temple-records/:id (the caller JWT is attached by request()). */
     getById: (id: string) => {
-        return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`);
+        return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`, {cache: 'no-store'});
     },
 
     /** Fetches temples owned by the currently authenticated temple-admin user. */
     getMyTemples: async (): Promise<ApiTempleSummary[]> => {
         if (!authToken()) return [];
-        const firstPage = await request<TempleRecordsListResponse>('/temple-records/mine?limit=50&page=1');
+        const firstPage = await request<TempleRecordsListResponse>('/temple-records/mine?limit=50&page=1', {cache: 'no-store'});
         return firstPage.temples || [];
     },
 };

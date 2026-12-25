@@ -12,7 +12,7 @@
   outline-offset: 2px;
 }
 
-/* Activities & Events UI - shared administrator and family dashboards */
+/* Activities & Events UI — shared administrator and family dashboards */
 .communications-activities.activities-dashboard {
   --ui-ink:#17172f; --ui-muted:#70728c; --ui-line:#e8e8f3; --ui-purple:#5636e8;
   --ui-purple-dark:#4326c8; --ui-bg:#f7f7fd; --ui-white:#fff;
@@ -332,3 +332,45 @@
 .activities-family .family-cancellation-alert span,.activities-family .family-attendance-note,.activities-family .family-history-note { color:#6d6c80; font-size:11px; line-height:1.5; }
 .activities-family .family-attendance-note { display:flex; align-items:center; gap:7px; }
 @media(max-width:760px) { .activities-family .family-quick-actions { flex-wrap:wrap; justify-content:flex-start; } }
+
+
+/* Refined Create/Edit Event form — accessible, responsive and consistent with the TMS communications palette. */
+.activities-form-modal--refined { width:min(1120px,100%); max-height:min(94dvh,980px); overflow:auto; border:1px solid #dbe8ef; border-radius:22px; color:#17334a; background:#fff; box-shadow:0 28px 90px #0c294333; }
+.activities-form-modal--refined .activities-form-header { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:18px; padding:22px 28px; background:linear-gradient(105deg,#eef8fd,#e9fbfa); border-bottom:1px solid #dcebf0; }
+.activities-form-heading-icon { display:grid; place-items:center; flex:0 0 58px; width:58px; height:58px; border-radius:17px; color:#087ca7; background:#fff; border:1px solid #d9edf4; }
+.activities-form-heading-copy { min-width:0; flex:1; }
+.activities-form-modal--refined .activities-form-header .activities-eyebrow { color:#087da4; font-size:12px; font-weight:600; letter-spacing:.13em; }
+.activities-form-modal--refined .activities-form-header h2 { margin:3px 0 4px; color:#18334a; font-size:clamp(26px,3vw,34px); font-weight:650; letter-spacing:-.025em; }
+.activities-form-modal--refined .activities-form-header p { color:#62798a; font-size:15px; line-height:1.5; }
+.activities-form-modal--refined .activities-form-header>button { display:grid; place-items:center; width:42px; height:42px; border:1px solid #d4e4ec; border-radius:12px; background:#fff; color:#36566a; cursor:pointer; }
+.activities-form-content { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr); align-items:start; gap:20px; padding:22px 26px; background:#f8fbfd; }
+.activities-form-main,.activities-form-aside { display:grid; gap:18px; min-width:0; }
+.activities-form-section { min-width:0; overflow:hidden; border:1px solid #dce8ee; border-radius:16px; background:#fff; box-shadow:0 2px 8px #12344a08; }
+.activities-form-section-title { display:flex; align-items:center; gap:11px; padding:13px 17px; color:#087ba6; background:linear-gradient(90deg,#eaf6ff,#e9f8f7); border-bottom:1px solid #deebf0; }
+.activities-form-section-title h3 { margin:0; color:#193a52; font-size:18px; font-weight:650; }
+.activities-form-section-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:17px 18px; padding:19px; }
+.activities-form-section-body>label { display:flex; min-width:0; flex-direction:column; gap:8px; color:#314b5d; font-size:15px; font-weight:600; line-height:1.35; }
+.activities-form-section-body>label.wide { grid-column:1/-1; }
+.activities-form-section-body label>span[aria-hidden="true"],.activities-form-section-body legend span { color:#d63e4c; }
+.activities-form-section-body :is(input:not([type=checkbox]),select,textarea) { width:100%; min-width:0; min-height:48px; padding:11px 13px; border:1px solid #cbd9e3; border-radius:12px; color:#20384b; background:#fff; font:400 15px/1.4 Inter,ui-sans-serif,system-ui,sans-serif; transition:border-color .15s,box-shadow .15s; }
+.activities-form-section-body textarea { min-height:128px; resize:vertical; }
+.activities-form-section-body :is(input,select,textarea):focus { outline:none; border-color:#138bb4; box-shadow:0 0 0 3px #138bb41c; }
+.activities-form-section-body :is(input,select,textarea)::placeholder { color:#91a1ad; }
+.activities-form-section-body label>small { color:#7a8b98; font-size:12px; font-weight:400; }
+.activities-form-counter { text-align:right; }
+.activities-form-aside .activities-form-section-body { grid-template-columns:minmax(0,1fr); gap:15px; }
+.activities-form-aside .activities-form-section-body>label.wide { grid-column:auto; }
+.activities-form-section-body .activities-audience-family-picker { grid-column:1/-1; min-width:0; padding:12px; border:1px solid #dce8ee; border-radius:12px; }
+.activities-form-section-body .activities-audience-family-picker legend { padding:0 5px; color:#314b5d; font-size:14px; font-weight:600; }
+.activities-form-note { display:flex; align-items:flex-start; gap:10px; padding:15px; border:1px solid #d8eaf0; border-radius:14px; color:#087da4; background:#eef9fc; }
+.activities-form-note p { display:grid; gap:4px; margin:0; }
+.activities-form-note strong { color:#24485d; font-size:14px; font-weight:650; }
+.activities-form-note span { color:#647e8e; font-size:13px; line-height:1.45; }
+.activities-form-modal--refined .activities-form-footer { position:sticky; bottom:0; z-index:3; display:flex; align-items:center; gap:10px; padding:15px 26px; border-top:1px solid #dce8ee; background:#fff; }
+.activities-form-footer-spacer { flex:1; }
+.activities-form-modal--refined .activities-form-footer .activities-btn { min-height:46px; padding:0 20px; border-radius:12px; font-size:14px; font-weight:600; }
+.activities-form-modal--refined .activities-form-footer .activities-btn.primary { background:#087fa8; box-shadow:0 5px 14px #087fa822; }
+.activities-form-modal--refined .activities-form-footer .activities-btn.primary:hover { background:#066b90; }
+.activities-form-modal--refined .activities-form-footer .activities-btn.secondary { color:#315267; border-color:#d4e2e9; }
+@media(max-width:760px) { .activities-modal-backdrop { align-items:flex-end; padding:0; } .activities-form-modal--refined { width:100%; max-height:96dvh; border-radius:20px 20px 0 0; } .activities-form-modal--refined .activities-form-header { gap:12px; padding:17px 16px; } .activities-form-heading-icon { flex-basis:46px; width:46px; height:46px; } .activities-form-modal--refined .activities-form-header h2 { font-size:25px; } .activities-form-modal--refined .activities-form-header p { font-size:13px; } .activities-form-content { grid-template-columns:minmax(0,1fr); gap:14px; padding:14px; } .activities-form-section-body { grid-template-columns:minmax(0,1fr); gap:14px; padding:15px; } .activities-form-section-body>label.wide { grid-column:auto; } .activities-form-modal--refined .activities-form-footer { flex-wrap:wrap; padding:12px 14px max(12px,env(safe-area-inset-bottom)); } .activities-form-footer-spacer { display:none; } .activities-form-modal--refined .activities-form-footer .activities-btn { flex:1 1 calc(50% - 8px); min-width:0; padding:0 10px; } .activities-form-modal--refined .activities-form-footer .activities-draft-btn { order:3; } .activities-form-modal--refined .activities-form-footer .activities-publish-btn { order:4; } }
+@media(max-width:420px) { .activities-form-modal--refined .activities-form-header { align-items:flex-start; } .activities-form-heading-icon { display:none; } .activities-form-modal--refined .activities-form-footer .activities-btn { flex-basis:100%; } }

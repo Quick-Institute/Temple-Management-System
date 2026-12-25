@@ -24,6 +24,7 @@ import {Icon} from '@iconify/react'
 import {NavLink, useLocation} from 'react-router-dom'
 import AdminNavigationScrollbar from './temple-admin/AdminNavigationScrollbar'
 import {usePermissions} from '../hooks/usePermissions'
+import {useAnnouncementAccess} from '../hooks/useAnnouncementAccess'
 import {useTranslation} from 'react-i18next'
 import {LanguageToggle} from './LanguageToggle'
 import {type IconKey, NAV_BY_ROLE, type NavItemDef, navLabel, SUBNAV_BY_ROLE} from '../data/navigation'
@@ -136,12 +137,15 @@ function Sidebar({
     const {pathname} = useLocation()
     const {user} = useAuth()
     const permissions = usePermissions()
+    const announcementAccess = useAnnouncementAccess()
     const {t} = useTranslation()
     const activeRole: RoleKey = role ?? permissions.role
 
     const navItems = NAV_BY_ROLE[activeRole].filter((item) => {
         const roleOk = !item.roles || item.roles.includes(activeRole)
-        const permissionOk = !item.permission || permissions.can(item.permission)
+        const permissionOk = item.permission === 'manageAnnouncements'
+            ? announcementAccess.canView
+            : !item.permission || permissions.can(item.permission)
         return roleOk && permissionOk
     })
     const subnav = SUBNAV_BY_ROLE[activeRole]

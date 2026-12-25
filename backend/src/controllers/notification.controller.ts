@@ -2,14 +2,13 @@ import type {NextFunction, Request, Response} from "express";
 import ApiError from "../utils/errors.js";
 import type {AuthedRequest} from "../middleware/auth.js";
 import {
-    requireAnnouncementManage,
     requireAnnouncementView,
+    requireNotificationManagementView,
     resolveCommunicationPermissions
 } from "../middleware/communicationPermissions.js";
 import * as Notification from "../models/Notification.js";
 import * as AnnouncementRead from "../models/AnnouncementRead.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
-import {mailConfigured} from "../utils/mailer.js";
 import pool from "../config/database.js";
 import {calculateReadRate} from "../utils/notificationAnalytics.js";
 
@@ -46,7 +45,7 @@ export const listNotificationManagement = async (
         if (!templeId) throw new ApiError(400, "Temple ID is required.");
 
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
-        requireAnnouncementManage(permissions);
+        requireNotificationManagementView(permissions);
 
         const page = Math.max(1, Math.min(queryInteger(req.query.page, 1), 100_000));
         const pageSize = Math.max(10, Math.min(queryInteger(req.query.pageSize, 20), 100));
@@ -95,7 +94,7 @@ export const listNotificationManagement = async (
         const countValues = [...filterValues];
         const listValues = [...filterValues, pageSize, offset];
 
-        const [totalsResult, countResult, recentResult, monitoringResult, channelsResult, deliveryRecentResult] = await Promise.all([
+        const [totalsResult, countResult, recentResult, monitoringResult, channelsResult] = await Promise.all([
             pool.query(
                 `SELECT COUNT(*)::int                                                          AS all,
                         COUNT(*) FILTER (WHERE "status" <> 'read' AND "readAt" IS NULL)::int   AS unread,
@@ -177,32 +176,9 @@ export const listNotificationManagement = async (
                         COUNT(*) FILTER (WHERE "status" = 'failed')::int AS failed
                  FROM public.communication_notifications
                  WHERE "templeId" = $1
+                   AND "channel" = 'in_app'
                  GROUP BY "channel"
                  ORDER BY "channel"`,
-                [templeId]
-            ),
-            pool.query(
-                `SELECT n."id",
-                        n."channel",
-                        n."title",
-                        n."status",
-                        n."createdAt",
-                        delivery."provider"     AS "deliveryProvider",
-                        delivery."status"       AS "deliveryStatus",
-                        delivery."errorMessage" AS "deliveryError",
-                        delivery."attemptCount" AS "deliveryAttempts"
-                 FROM public.communication_notifications n
-                          LEFT JOIN LATERAL (
-                     SELECT d."provider", d."status", d."errorMessage", d."attemptCount"
-                     FROM public.notification_deliveries d
-                     WHERE d."notificationId" = n."id"
-                     ORDER BY d."createdAt" DESC
-                     LIMIT 1
-                     ) delivery ON TRUE
-                 WHERE n."templeId" = $1
-                   AND n."channel" <> 'in_app'
-                 ORDER BY n."createdAt" DESC
-                 LIMIT 20`,
                 [templeId]
             ),
         ]);
@@ -217,12 +193,12 @@ export const listNotificationManagement = async (
                 channels: channelsResult.rows,
                 providers: {
                     in_app: true,
-                    email: mailConfigured(),
+                    email: false,
                     sms: false,
                     whatsapp: false,
                     push: false,
                 },
-                deliveryRecent: deliveryRecentResult.rows,
+                deliveryRecent: [],
                 pagination: {
                     page,
                     pageSize,
@@ -243,7 +219,7 @@ export const getNotificationAnalytics = async (req: Request, res: Response, next
         const templeId = getRouteParam(req.params.templeId);
         if (!templeId) throw new ApiError(400, "Temple ID is required.");
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
-        requireAnnouncementManage(permissions);
+        requireNotificationManagementView(permissions);
         const result = await pool.query(`
             WITH recipient AS (SELECT CASE
                                           WHEN n."relatedEntityType" LIKE 'announcement%' THEN 'announcements'
@@ -302,7 +278,7 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
         const sourceId = getRouteParam(req.params.sourceId);
         if (!templeId || !sourceId || !["announcement", "event"].includes(sourceType)) throw new ApiError(400, "A valid temple and notification source are required.");
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
-        requireAnnouncementManage(permissions);
+        requireNotificationManagementView(permissions);
         const page = Math.max(1, Math.min(queryInteger(req.query.page, 1), 100_000));
         const pageSize = Math.max(1, Math.min(queryInteger(req.query.pageSize, 20), 100));
         const search = queryText(req.query.search).slice(0, 120);
@@ -323,10 +299,19 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
         const common = `n."templeId" = $1 AND n."channel" = 'in_app' AND n."recipientUserId" IS NOT NULL AND n."relatedEntityType" LIKE $2 AND n."relatedEntityId" = $3`;
         const params: unknown[] = [templeId, prefix, sourceId];
         const matchStatus = status === "read" ? ` AND (n."status" = 'read' OR n."readAt" IS NOT NULL)` : status === "unread" ? ` AND (n."status" <> 'read' AND n."readAt" IS NULL)` : "";
+        const accountNames = `WITH accounts AS (
+            SELECT u."id"::text AS user_id,
+                   NULLIF(BTRIM(CONCAT_WS(' ', u."firstName", u."lastName")), '') AS recipient_name
+            FROM public.users u
+            UNION ALL
+            SELECT u.id::text AS user_id,
+                   NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS recipient_name
+            FROM registration.users u
+        )`;
         let searchClause = "";
         if (search) {
             params.push(`%${search}%`);
-            searchClause = ` AND (u."first_name" ILIKE $${params.length} OR u."last_name" ILIKE $${params.length} OR CONCAT_WS(' ', u."first_name", u."last_name") ILIKE $${params.length})`;
+            searchClause = ` AND COALESCE(u.recipient_name, '') ILIKE $${params.length}`;
         }
         const countValues = [...params];
         const pageValues = [...params, pageSize, (page - 1) * pageSize];
@@ -336,18 +321,20 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
                                COUNT(*) FILTER (WHERE n."status" <> 'read' AND n."readAt" IS NULL)::int   AS unread
                         FROM public.communication_notifications n
                         WHERE ${common}`, [templeId, prefix, sourceId]),
-            pool.query(`SELECT COUNT(*)::int AS total
+            pool.query(`${accountNames}
+                        SELECT COUNT(*)::int AS total
                         FROM public.communication_notifications n
-                                 LEFT JOIN public.users u ON u.id::text = n."recipientUserId"
+                                 LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
                         WHERE ${common}${matchStatus}${searchClause}`, countValues),
-            pool.query(`SELECT NULLIF(BTRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "recipientName",
+            pool.query(`${accountNames}
+                        SELECT u.recipient_name AS "recipientName",
                                CASE
                                    WHEN n."status" = 'read' OR n."readAt" IS NOT NULL THEN 'read'
                                    ELSE 'unread' END                                            AS "readStatus",
                                n."readAt",
                                n."createdAt"
                         FROM public.communication_notifications n
-                                 LEFT JOIN public.users u ON u.id::text = n."recipientUserId"
+                                 LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
                         WHERE ${common}${matchStatus}${searchClause}
                         ORDER BY n."createdAt" DESC, n."id" ASC
                         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, pageValues),
@@ -392,7 +379,7 @@ export const listNotificationDispatchAttempts = async (req: Request, res: Respon
             throw new ApiError(400, "A valid temple and notification source are required.");
         }
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
-        requireAnnouncementManage(permissions);
+        requireNotificationManagementView(permissions);
         const sourceType = rawType as DispatchAttempt.DispatchAttempt["sourceType"];
         const sourceTable = sourceType === "announcement" ? "communication_announcements" : "communication_events";
         const source = await pool.query(`SELECT 1

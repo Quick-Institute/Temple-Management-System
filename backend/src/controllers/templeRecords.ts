@@ -162,6 +162,9 @@ export const list = async (req: AuthedRequest, res: Response) => {
  */
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
+    // This response determines the authenticated user's tenant. Never let an intermediary or
+    // browser reuse it for another session or treat a stale validator response as assignment data.
+    res.setHeader("Cache-Control", "private, no-store");
 
     // Co-Admin is an assignment, not a registration role. Return only the temple whose active
     // assignment matches this authenticated email so the client selects the right tenant.
@@ -233,6 +236,7 @@ const loadWithAccess = async (req: AuthedRequest, id: string) => {
 
 /** GET /api/temple-records/:id - one full record, for the detail and edit screens. */
 export const one = async (req: AuthedRequest, res: Response) => {
+    res.setHeader("Cache-Control", "private, no-store");
     const id = String(req.params.id ?? "").trim();
     if (!id) throw ApiError.badRequest("A temple id is required.");
 

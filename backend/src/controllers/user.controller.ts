@@ -1,12 +1,13 @@
 import {Request, Response} from "express";
 import type {AuthedRequest} from "../middleware/auth.js";
+import {resolveTempleAccess} from "../middleware/templeAccess.js";
+import {permissionLevel} from "../models/TempleRecord.js";
 import bcrypt from "bcrypt";
 import pool from "../config/database.js";
 import {logAuditTrail, resolveAuditActor} from "../services/audit.service.js";
 import {normalisePhone, PHONE_MESSAGE} from "../utils/phone.js";
 import {
     deleteRegistrationUser,
-    getOrCreateTemple,
     syncRegistrationUser,
     syncRegistrationUserStatus,
     updateRegistrationUserByEmail,
@@ -15,8 +16,8 @@ import {
 // GET /api/users - List users with search & filters (FR-08, FR-09)
 /**
  * The users table is the one account table for the whole system and its columns are
- * snake_case; the module's API has always spoken camelCase. This is the single place that
- * translates, so every response keeps the shape the screens already use.
+ * camelCase; legacy rows are normalized here while the module's API speaks camelCase. Every response
+ * keeps the shape the screens already use.
  */
 const COLUMN_TO_API: Record<string, string> = {
     temple_id: "templeId",
@@ -44,51 +45,67 @@ const COLUMN_TO_API: Record<string, string> = {
 const toApiUser = (row: Record<string, unknown>): Record<string, any> => {
     const out: Record<string, any> = {};
     for (const [key, value] of Object.entries(row)) {
-        if (key === "password_hash") continue;
+        if (key === "password_hash" || key === "passwordHash") continue;
         out[COLUMN_TO_API[key] ?? key] = value;
     }
     return out;
 };
 
-/* Typed as AuthedRequest because the router runs `identify`: a token, when sent, names the caller. */
+const mayManageUsers = async (req: Request, templeId: string, edit: boolean, targetRole?: string): Promise<boolean> => {
+    const user = (req as AuthedRequest).user;
+    if (!user) return false;
+    if (user.role === "super-admin") return true;
+    const access = await resolveTempleAccess(user, templeId);
+    if (access.relationship === "temple-admin") return true;
+    if (access.relationship !== "co-admin" || !targetRole) return false;
+    const module = targetRole === "family-user" ? "families" : targetRole === "committee-member" ? "members" : null;
+    if (!module) return false;
+    const grant = permissionLevel(access.permissions, module);
+    return edit ? grant === "full" : grant !== "none";
+};
+
+/* Typed as AuthedRequest because the router requires and resolves a valid token. */
 export async function getUsers(req: AuthedRequest, res: Response) {
     try {
         const {q, committee, status, templeCode, templeName, templeId} = req.query;
 
+        const caller = req.user;
+        if (!caller) return res.status(401).json({success: false, message: "Authentication required."});
+
         let queryText = `
             SELECT u."id",
-                   u."temple_id",
+                   u."templeId",
                    t."name" as "templeName",
                    t."code" as "templeCode",
-                   u."first_name",
-                   u."last_name",
+                   u."firstName",
+                   u."lastName",
                    u."name",
                    u."alias",
                    u."email",
                    u."phone",
                    u."nic",
-                   u."committee_name",
-                   u."custom_committee_name",
+                   u."committeeName",
+                   u."customCommitteeName",
                    u."designation",
-                   u."custom_designation",
+                   u."customDesignation",
                    u."role",
                    u."status",
-                   u."is_permanent",
+                   u."isPermanent",
                    u."avatar",
-                   u."avatar_bg",
-                   u."avatar_color",
-                   u."perm_family",
-                   u."perm_dana",
-                   u."perm_notices",
-                   u."perm_finance",
-                   u."deactivate_reason",
-                   u."deactivate_notes",
-                   u."deactivate_notify_email",
-                   u."deactivated_at",
-                   u."created_at",
-                   u."updated_at"
+                   u."avatarBg",
+                   u."avatarColor",
+                   u."permFamily",
+                   u."permDana",
+                   u."permNotices",
+                   u."permFinance",
+                   u."deactivateReason",
+                   u."deactivateNotes",
+                   u."deactivateNotifyEmail",
+                   u."deactivatedAt",
+                   u."createdAt",
+                   u."updatedAt"
             FROM users u
-                     LEFT JOIN temples t ON u."temple_id" = t."id"
+                     LEFT JOIN temples t ON u."templeId" = t."id"
         `;
 
         const queryParams: unknown[] = [];
@@ -97,8 +114,30 @@ export async function getUsers(req: AuthedRequest, res: Response) {
          * the pushes fixes the $n each condition points at. */
         const where: string[] = [];
 
+        if (caller.role !== "super-admin") {
+            if (typeof templeId !== "string" || !templeId.trim()) {
+                return res.status(400).json({success: false, message: "A temple ID is required."});
+            }
+            const mayViewFamilyUsers = await mayManageUsers(req, templeId.trim(), false, "family-user");
+            const mayViewCommitteeUsers = await mayManageUsers(req, templeId.trim(), false, "committee-member");
+            if (!mayViewFamilyUsers && !mayViewCommitteeUsers) {
+                return res.status(403).json({success: false, message: "You do not have permission to view users for this temple."});
+            }
+            queryParams.push(templeId.trim());
+            where.push(`u."templeId" = $${queryParams.length}`);
+            const mayViewAllUserRoles = await mayManageUsers(req, templeId.trim(), false, "temple-admin");
+            if (!mayViewAllUserRoles) {
+                const visibleRoles = [
+                    ...(mayViewFamilyUsers ? ["family-user"] : []),
+                    ...(mayViewCommitteeUsers ? ["committee-member"] : []),
+                ];
+                queryParams.push(visibleRoles);
+                where.push(`u."role" = ANY($${queryParams.length}::text[])`);
+            }
+        }
+
         // Filter by Temple Code (FR-09 multi-tenancy) - completely dynamic per active temple
-        if (templeCode || templeName || templeId) {
+        if (caller.role === "super-admin" && (templeCode || templeName || templeId)) {
             const templeConditions: string[] = [];
             if (templeCode && typeof templeCode === "string" && templeCode.trim() !== "") {
                 queryParams.push(templeCode.trim());
@@ -128,7 +167,7 @@ export async function getUsers(req: AuthedRequest, res: Response) {
         // Filter by Committee
         if (committee && typeof committee === "string" && committee !== "all") {
             queryParams.push(committee);
-            where.push(`u."committee_name" = $${queryParams.length}`);
+            where.push(`u."committeeName" = $${queryParams.length}`);
         }
 
         // Filter by Status
@@ -151,7 +190,7 @@ export async function getUsers(req: AuthedRequest, res: Response) {
         LOWER(COALESCE(u."phone", '')) LIKE $${idx} OR
         LOWER(COALESCE(u."nic", '')) LIKE $${idx} OR
         LOWER(u."designation") LIKE $${idx} OR
-        LOWER(u."committee_name") LIKE $${idx}
+        LOWER(u."committeeName") LIKE $${idx}
       )`);
         }
 
@@ -175,8 +214,8 @@ export async function getUsers(req: AuthedRequest, res: Response) {
 export async function getUserById(req: Request, res: Response) {
     try {
         const userId = String(req.params.id);
-        /* users.id is a uuid; anything else would reach Postgres and come back as a 500. */
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+        /* public.users uses an integer ID; reject malformed IDs before they reach PostgreSQL. */
+        if (!/^\d+$/.test(userId)) {
             return res.status(400).json({success: false, message: "Invalid user ID"});
         }
 
@@ -185,7 +224,7 @@ export async function getUserById(req: Request, res: Response) {
                     t."name" as "templeName",
                     t."code" as "templeCode"
              FROM users u
-                      LEFT JOIN temples t ON u."temple_id" = t."id"
+                      LEFT JOIN temples t ON u."templeId" = t."id"
              WHERE u."id" = $1
              LIMIT 1`,
             [userId]
@@ -196,6 +235,11 @@ export async function getUserById(req: Request, res: Response) {
         }
 
         const user = toApiUser(result.rows[0]);
+        const caller = (req as AuthedRequest).user;
+        if (!caller) return res.status(401).json({success: false, message: "Authentication required."});
+        if (!(await mayManageUsers(req, String(user.templeId ?? ""), false, String(user.role ?? "")))) {
+            return res.status(403).json({success: false, message: "You do not have permission to view this user."});
+        }
 
         res.json({success: true, data: user});
     } catch (error) {
@@ -213,7 +257,7 @@ const normaliseRole = (raw: unknown): AccountRole | null => {
     if (["super-admin", "superadmin", "system-admin", "sysadmin"].includes(value)) return "super-admin";
     if (["temple-admin", "templeadmin", "admin"].includes(value)) return "temple-admin";
     if (["family-user", "family"].includes(value)) return "family-user";
-    if (["committee-member", "committee", "official", "member", ""].includes(value)) return "committee-member";
+    if (["committee-member", "committee", "official", "member"].includes(value)) return "committee-member";
     return null;
 };
 
@@ -289,6 +333,22 @@ export async function createUser(req: AuthedRequest, res: Response) {
         }
         const isSuperAdmin = accountRole === "super-admin";
 
+        let templeId: string | null = null;
+        if (!isSuperAdmin) {
+            const templeResult = await pool.query<{id: string}>(
+                `SELECT "id" FROM public."temples"
+                 WHERE (LOWER("code") = LOWER($1) AND $1 <> '')
+                    OR (LOWER("name") = LOWER($2) AND $2 <> '')
+                 LIMIT 1`,
+                [String(templeCode || "").trim(), String(templeName || "").trim()]
+            );
+            templeId = templeResult.rows[0]?.id ?? null;
+            if (!templeId) return res.status(400).json({success: false, message: "Select an existing temple."});
+            if (!(await mayManageUsers(req, templeId, true, accountRole))) {
+                return res.status(403).json({success: false, message: "You do not have permission to manage users for this temple."});
+            }
+        }
+
         // Check duplicate email
         const existingEmail = await pool.query(
             `SELECT "id"
@@ -340,9 +400,7 @@ export async function createUser(req: AuthedRequest, res: Response) {
         }
 
         // Resolve Temple ID dynamically from request payload
-        const templeId = isSuperAdmin
-            ? null
-            : await getOrCreateTemple(templeCode || "", templeName || "");
+        if (isSuperAdmin) templeId = null;
 
         const effectiveCommittee = isSuperAdmin
             ? "System Administration"
@@ -361,11 +419,11 @@ export async function createUser(req: AuthedRequest, res: Response) {
         const avatarColor = "text-emerald-800";
 
         const insertResult = await pool.query(
-            `INSERT INTO users ("temple_id", "first_name", "last_name", "name", "alias", "email", "phone", "nic",
-                                "password_hash", "committee_name", "custom_committee_name", "designation",
-                                "custom_designation",
-                                "role", "status", "is_permanent", "avatar", "avatar_bg", "avatar_color",
-                                "perm_family", "perm_dana", "perm_notices", "perm_finance", "created_at", "updated_at")
+            `INSERT INTO users ("templeId", "firstName", "lastName", "name", "alias", "email", "phone", "nic",
+                                "passwordHash", "committeeName", "customCommitteeName", "designation",
+                                "customDesignation",
+                                "role", "status", "isPermanent", "avatar", "avatarBg", "avatarColor",
+                                "permFamily", "permDana", "permNotices", "permFinance", "createdAt", "updatedAt")
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                      $9, $10, $11, $12, $13,
                      $14, 'active', false, $15, $16, $17,
@@ -396,19 +454,10 @@ export async function createUser(req: AuthedRequest, res: Response) {
             ]
         );
 
-        /* RETURNING * is snake_case and carries password_hash; toApiUser strips it and renames the rest. */
+        /* RETURNING * uses the live camelCase columns; toApiUser also strips the password hash. */
         const newUser = toApiUser(insertResult.rows[0]);
 
-        if (isSuperAdmin) {
-            /* No registration mirror: a system account is not tied to a temple register. */
-            await pool.query(
-                `UPDATE users
-                 SET email_verified    = TRUE,
-                     email_verified_at = now()
-                 WHERE "id" = $1`,
-                [newUser.id]
-            );
-        } else {
+        if (!isSuperAdmin) {
             await syncRegistrationUser({
                 role: accountRole,
                 firstName: firstName.trim(),
@@ -458,8 +507,7 @@ export async function createUser(req: AuthedRequest, res: Response) {
 export async function updateUser(req: Request, res: Response) {
     try {
         const userId = String(req.params.id);
-        /* users.id is a uuid; anything else would reach Postgres and come back as a 500. */
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+        if (!/^\d+$/.test(userId)) {
             return res.status(400).json({success: false, message: "Invalid user ID"});
         }
 
@@ -489,6 +537,22 @@ export async function updateUser(req: Request, res: Response) {
             return res.status(404).json({success: false, message: "User not found"});
         }
         const current = toApiUser(existingRes.rows[0]);
+        const currentRole = String(current.role ?? "");
+        if (!(await mayManageUsers(req, String(current.templeId ?? ""), true, currentRole))) {
+            return res.status(403).json({success: false, message: "You do not have permission to manage users for this temple."});
+        }
+
+        let nextRole: AccountRole | undefined;
+        if (role !== undefined) {
+            nextRole = normaliseRole(role) ?? undefined;
+            if (!nextRole) return res.status(400).json({success: false, message: "A valid user role is required."});
+            if (nextRole === "super-admin" && (req as AuthedRequest).user?.role !== "super-admin") {
+                return res.status(403).json({success: false, message: "Only a Super Administrator can assign the Super Administrator role."});
+            }
+            if (!(await mayManageUsers(req, String(current.templeId ?? ""), true, nextRole))) {
+                return res.status(403).json({success: false, message: "You do not have permission to assign this role for the temple."});
+            }
+        }
 
         const fullName = `${(firstName || current.firstName).trim()} ${(lastName || current.lastName).trim()}`.trim();
 
@@ -542,7 +606,7 @@ export async function updateUser(req: Request, res: Response) {
         }
 
         // Optional password update
-        let passwordHash = current.passwordHash;
+        let passwordHash = existingRes.rows[0].passwordHash as string;
         if (newPassword && newPassword.trim().length >= 6) {
             const salt = await bcrypt.genSalt(10);
             passwordHash = await bcrypt.hash(newPassword.trim(), salt);
@@ -550,23 +614,23 @@ export async function updateUser(req: Request, res: Response) {
 
         const updatedRes = await pool.query(
             `UPDATE users
-             SET "first_name"            = COALESCE($1, "first_name"),
-                 "last_name"             = COALESCE($2, "last_name"),
+             SET "firstName"             = COALESCE($1, "firstName"),
+                 "lastName"              = COALESCE($2, "lastName"),
                  "name"                  = $3,
                  "email"                 = COALESCE($4, "email"),
                  "phone"                 = COALESCE($5, "phone"),
                  "nic"                   = COALESCE($6, "nic"),
-                 "committee_name"        = COALESCE($7, "committee_name"),
-                 "custom_committee_name" = COALESCE($8, "custom_committee_name"),
+                 "committeeName"         = COALESCE($7, "committeeName"),
+                 "customCommitteeName"   = COALESCE($8, "customCommitteeName"),
                  "designation"           = COALESCE($9, "designation"),
-                 "custom_designation"    = COALESCE($10, "custom_designation"),
+                 "customDesignation"     = COALESCE($10, "customDesignation"),
                  "role"                  = COALESCE($11, "role"),
-                 "perm_family"           = COALESCE($12, "perm_family"),
-                 "perm_dana"             = COALESCE($13, "perm_dana"),
-                 "perm_notices"          = COALESCE($14, "perm_notices"),
-                 "perm_finance"          = COALESCE($15, "perm_finance"),
-                 "password_hash"         = $16,
-                 "updated_at"            = CURRENT_TIMESTAMP
+                 "permFamily"            = COALESCE($12, "permFamily"),
+                 "permDana"              = COALESCE($13, "permDana"),
+                 "permNotices"           = COALESCE($14, "permNotices"),
+                 "permFinance"           = COALESCE($15, "permFinance"),
+                 "passwordHash"          = $16,
+                 "updatedAt"             = CURRENT_TIMESTAMP
              WHERE "id" = $17
              RETURNING *`,
             [
@@ -580,7 +644,7 @@ export async function updateUser(req: Request, res: Response) {
                 customCommitteeName || null,
                 designation || null,
                 customDesignation || null,
-                role || null,
+                nextRole ?? null,
                 permFamily !== undefined ? permFamily : null,
                 permDana !== undefined ? permDana : null,
                 permNotices !== undefined ? permNotices : null,
@@ -632,6 +696,9 @@ export async function updateUser(req: Request, res: Response) {
 export async function updateUserStatus(req: Request, res: Response) {
     try {
         const userId = String(req.params.id);
+        if (!/^\d+$/.test(userId)) {
+            return res.status(400).json({success: false, message: "Invalid user ID"});
+        }
         const {status, deactivateReason, deactivateNotes} = req.body;
 
         if (!["active", "deactivated"].includes(status)) {
@@ -646,6 +713,9 @@ export async function updateUserStatus(req: Request, res: Response) {
             return res.status(404).json({success: false, message: "User not found"});
         }
         const current = toApiUser(checkRes.rows[0]);
+        if (!(await mayManageUsers(req, String(current.templeId ?? ""), true, String(current.role ?? "")))) {
+            return res.status(403).json({success: false, message: "You do not have permission to manage users for this temple."});
+        }
 
         // Cannot deactivate permanent monastic head
         if (current.isPermanent) {
@@ -672,10 +742,10 @@ export async function updateUserStatus(req: Request, res: Response) {
         const updateRes = await pool.query(
             `UPDATE users
              SET "status"            = $1,
-                 "deactivate_reason" = $2,
-                 "deactivate_notes"  = $3,
-                 "deactivated_at"    = $4,
-                 "updated_at"        = CURRENT_TIMESTAMP
+                 "deactivateReason" = $2,
+                 "deactivateNotes"  = $3,
+                 "deactivatedAt"    = $4,
+                 "updatedAt"        = CURRENT_TIMESTAMP
              WHERE "id" = $5
              RETURNING *`,
             [status, isDeactivating ? deactivateReason.trim() : null, isDeactivating ? deactivateNotes.trim() : null, deactivatedAt, userId]
@@ -716,6 +786,9 @@ export async function updateUserStatus(req: Request, res: Response) {
 export async function deleteUser(req: Request, res: Response) {
     try {
         const userId = String(req.params.id);
+        if (!/^\d+$/.test(userId)) {
+            return res.status(400).json({success: false, message: "Invalid user ID"});
+        }
 
         const checkRes = await pool.query(`SELECT *
                                            FROM users
@@ -725,6 +798,9 @@ export async function deleteUser(req: Request, res: Response) {
             return res.status(404).json({success: false, message: "User not found"});
         }
         const user = checkRes.rows[0];
+        if (!(await mayManageUsers(req, String(user.templeId ?? ""), true, String(user.role ?? "")))) {
+            return res.status(403).json({success: false, message: "You do not have permission to manage users for this temple."});
+        }
 
         if (user.isPermanent) {
             return res.status(403).json({

@@ -1,22 +1,27 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {Link} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Bell, BellCheck, CalendarDays, Check, CheckCheck, ChevronLeft, ChevronRight, Filter, History, Inbox, Megaphone, RefreshCw, RotateCcw, X} from 'lucide-react'
-import {useActiveTemple} from '../../../hooks/useActiveTemple'
-import {NOTIFICATIONS_CHANGED_EVENT} from '../../../hooks/useNotifications'
+import {Bell, BellCheck, CalendarDays, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, History, Inbox, Megaphone, RefreshCw, RotateCcw, X} from 'lucide-react'
+import {refreshMyTemples, useActiveTemple} from '../../../hooks/useActiveTemple'
+import {usePermissions} from '../../../hooks/usePermissions'
+import {dispatchNotificationsChanged, NOTIFICATIONS_CHANGED_EVENT, type NotificationsChangedDetail} from '../../../hooks/useNotifications'
 import {notificationDestination} from '../../../hooks/notificationDestination.mjs'
+import {notificationAccessState} from './notificationAccessState.mjs'
 import {communicationsApi, type CommunicationNotification, type NotificationCategoryAnalytics, type NotificationDispatchAttempt, type NotificationManagementSummary, type NotificationRecipientReport} from '../../../services/communicationsApi'
+import {templeApi} from '../../../services/templeApi'
 import {isNotificationRead, type NotificationCategory, type NotificationReadFilter} from './notificationFilters'
 import '../communications-ui.css'
 
 const NotificationsPage = () => {
   const {t, i18n} = useTranslation()
-  const {temple} = useActiveTemple()
+  const {temple, temples, live: templeLookupState} = useActiveTemple()
+  const {role} = usePermissions()
   // The selected temple's API authorization is authoritative for this view. A frontend role alone
   // cannot establish an active Co-Admin assignment.
   const [manager, setManager] = useState<boolean | null>(null)
   const [permissionCheckAttempt, setPermissionCheckAttempt] = useState(0)
   const templeId = temple?.id
+  const authoritativeCoAdmin = Boolean(templeId && temples.find(item => item.id === templeId)?.isCoAdmin)
   const [managerTempleId, setManagerTempleId] = useState<string | null>(null)
   const managerReady = managerTempleId === (templeId ?? null)
   const requestVersion = useRef(0)
@@ -25,6 +30,7 @@ const NotificationsPage = () => {
   const [items, setItems] = useState<CommunicationNotification[]>([])
   const [summary, setSummary] = useState<NotificationManagementSummary | null>(null)
   const [analytics, setAnalytics] = useState<NotificationCategoryAnalytics | null>(null)
+  const [analyticsOpen, setAnalyticsOpen] = useState(true)
   const [categoryDetail, setCategoryDetail] = useState<'announcements'|'events'|'dana'|'system'|null>(null)
   const categoryDetailOpener = useRef<HTMLButtonElement | null>(null)
   const [loading, setLoading] = useState(true)
@@ -45,6 +51,7 @@ const NotificationsPage = () => {
   const [selected, setSelected] = useState<CommunicationNotification | null>(null)
   const [userDetail, setUserDetail] = useState<CommunicationNotification | null>(null)
   const [userSourceAvailable, setUserSourceAvailable] = useState(false)
+  const [userSourceUnavailable, setUserSourceUnavailable] = useState(false)
   const [userDetailBusy, setUserDetailBusy] = useState(false)
   const [attempts, setAttempts] = useState<NotificationDispatchAttempt[]>([])
   const [attemptsLoading, setAttemptsLoading] = useState(false)
@@ -62,10 +69,25 @@ const NotificationsPage = () => {
   const adminOpener = useRef<HTMLButtonElement | null>(null)
   const userOpener = useRef<HTMLButtonElement | null>(null)
   const adminDrawerRef = useRef<HTMLElement | null>(null)
-  const userDrawerRef = useRef<HTMLElement | null>(null)
+  const userDialogRef = useRef<HTMLElement | null>(null)
   const adminQueryKey = JSON.stringify([templeId, page, query, category, adminStatus, fromDate, toDate, sort])
 
   useEffect(() => { currentTempleId.current = templeId }, [templeId])
+
+  useEffect(() => {
+    const onNotificationsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<NotificationsChangedDetail>).detail
+      if (!detail || detail.templeId !== currentTempleId.current) return
+      if (detail.notifications) {
+        const byId = new Map(detail.notifications.map(item => [item.id, item]))
+        setItems(current => current.map(item => byId.get(item.id) ?? item))
+        setUserDetail(current => current ? byId.get(current.id) ?? current : null)
+      }
+      if (detail.unread !== undefined) setUserUnread(detail.unread)
+    }
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
+  }, [])
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)')
@@ -189,7 +211,7 @@ const NotificationsPage = () => {
 
   useEffect(() => {
     if (!recipientReportOpen) return
-    const timer = window.setTimeout(() => void loadRecipientReport(), 0)
+    const timer = window.setTimeout(() => void loadRecipientReport(), 250)
     return () => window.clearTimeout(timer)
   }, [recipientReportOpen, loadRecipientReport])
 
@@ -249,6 +271,81 @@ const NotificationsPage = () => {
       })
       return
     }
+    // The API role `committee-member` also backs Co-Admin accounts. Do not use the demo temple
+    // fallback as an authorization target while `/temple-records/mine` is unresolved or failed.
+    const assignmentState = notificationAccessState({role, templeLookupState})
+    if (role === 'committeeRepresentative' && assignmentState === 'error') {
+      // Recheck directly before reporting an assignment failure. This avoids a stale hook/cache
+      // error hiding the real notification API permission result, while still requiring the API's
+      // active Co-Admin assignment and the management endpoint's own authorization.
+      const version = ++requestVersion.current
+      void templeApi.mine({limit: 50}).then(answer => {
+        if (!active || version !== requestVersion.current || currentTempleId.current !== templeId) return
+        const assigned = answer.temples.find(row => row.status === 'Active' && row.access?.isCoAdmin === true)
+        if (!assigned) {
+          setManager(false)
+          setManagerTempleId(templeId)
+          setError('')
+          setItems([])
+          setSummary(null)
+          return
+        }
+        if (assigned.id !== templeId) {
+          setManager(null)
+          setManagerTempleId(templeId)
+          setError('Your verified temple assignment changed. Refresh the page and try again.')
+          return
+        }
+        return communicationsApi.notifications.management(assigned.id, {
+          page: 1, pageSize: 20, search: '', category: 'all', status: 'all',
+          from: '', to: '', sort: 'newest',
+        }).then(result => {
+          if (!active || version !== requestVersion.current) return
+          setManager(true)
+          setManagerTempleId(assigned.id)
+          setError('')
+          loadedAdminKey.current = JSON.stringify([assigned.id, 1, '', 'all', 'all', '', '', 'newest'])
+          setSummary(result)
+          setItems(result.recent as CommunicationNotification[])
+        }).catch(failure => {
+          if (!active || version !== requestVersion.current) return
+          const status = (failure as Error & {status?: number}).status
+          const access = notificationAccessState({role, apiStatus: status, templeLookupState: 'ready', assignedCoAdmin: true})
+          setManager(access === 'personal' ? false : null)
+          setManagerTempleId(assigned.id)
+          setError(access === 'personal' ? '' : failure instanceof Error ? failure.message : 'Notifications could not be loaded.')
+        })
+      }).catch(failure => {
+        if (!active || version !== requestVersion.current) return
+        setManager(null)
+        setManagerTempleId(templeId)
+        setError(failure instanceof Error ? failure.message : 'Your temple assignment could not be verified.')
+      }).finally(() => {
+        if (active && version === requestVersion.current) setLoading(false)
+      })
+      return () => { active = false }
+    }
+    if (assignmentState === 'waiting') {
+      const version = ++requestVersion.current
+      void Promise.resolve().then(() => {
+        if (!active || version !== requestVersion.current) return
+        setManager(null)
+        setManagerTempleId(templeId)
+        setItems([])
+        setSummary(null)
+        setSelected(null)
+        setUserDetail(null)
+        setUserSourceAvailable(false)
+        setAttempts([])
+        setUserTotal(0)
+        setUserUnread(0)
+        setError(assignmentState === 'error'
+          ? 'Your temple assignment could not be verified. Retry after the temple access service is available.'
+          : '')
+        setLoading(templeLookupState !== 'error')
+      })
+      return () => { active = false }
+    }
     const version = ++requestVersion.current
     void communicationsApi.notifications.management(templeId, {
       page: 1, pageSize: 20, search: '', category: 'all', status: 'all',
@@ -268,9 +365,10 @@ const NotificationsPage = () => {
     }).catch(failure => {
       if (!active || version !== requestVersion.current || currentTempleId.current !== templeId) return
       const status = (failure as Error & {status?: number}).status
-      if (status === 403) {
-        setManager(false)
+      const accessState = notificationAccessState({role, apiStatus: status, templeLookupState, assignedCoAdmin: authoritativeCoAdmin})
+      if (accessState === 'personal') {
         setManagerTempleId(templeId)
+        setManager(false)
         setItems([])
         setSummary(null)
         setSelected(null)
@@ -288,7 +386,7 @@ const NotificationsPage = () => {
       if (active && version === requestVersion.current) setLoading(false)
     })
     return () => { active = false }
-  }, [templeId, permissionCheckAttempt])
+  }, [templeId, permissionCheckAttempt, role, templeLookupState, authoritativeCoAdmin, t])
 
   useEffect(() => {
     if (!managerReady || manager !== true || loadedAdminKey.current === adminQueryKey) return
@@ -318,26 +416,6 @@ const NotificationsPage = () => {
 
   const userPageItems = items
 
-  const markRead = async (item: CommunicationNotification) => {
-    if (!templeId || item.channel !== 'in_app') return
-    const operationTempleId = templeId
-    setBusy(true)
-    setError('')
-    try {
-      const updated = await communicationsApi.notifications.markRead(templeId, item.id)
-      if (currentTempleId.current !== operationTempleId) return
-      setItems(current => current.map(row => row.id === item.id ? updated : row))
-      if (!isNotificationRead(item)) setUserUnread(current => Math.max(0, current - 1))
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
-      setNotice(t('communications.notifications.markedRead'))
-    } catch (failure) {
-      if (currentTempleId.current !== operationTempleId) return
-      setError(failure instanceof Error ? failure.message : t('communications.notifications.updateError'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const markUnread = async (item: CommunicationNotification) => {
     if (!templeId || item.channel !== 'in_app' || !isNotificationRead(item)) return
     const operationTempleId = templeId
@@ -349,7 +427,7 @@ const NotificationsPage = () => {
       setItems(current => current.map(row => row.id === item.id ? updated : row))
       setUserDetail(current => current?.id === item.id ? updated : current)
       setUserUnread(current => current + 1)
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+      dispatchNotificationsChanged({templeId, notifications: [updated], unread: userUnread + 1})
       setNotice(t('communications.notifications.markedUnread'))
     } catch (failure) {
       if (currentTempleId.current !== operationTempleId) return
@@ -367,6 +445,7 @@ const NotificationsPage = () => {
     setError('')
     setNotice('')
     setUserSourceAvailable(false)
+    setUserSourceUnavailable(false)
     try {
       let current = item
       if (!isNotificationRead(item)) {
@@ -375,17 +454,28 @@ const NotificationsPage = () => {
         if (currentTempleId.current !== operationTempleId) return
         setItems(rows => rows.map(row => row.id === item.id ? current : row))
         setUserUnread(count => Math.max(0, count - 1))
-        window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+        dispatchNotificationsChanged({templeId, notifications: [current], unread: Math.max(0, userUnread - 1)})
       }
       setUserDetail(current)
-      if (templeId && current.relatedEntityId && current.relatedEntityType?.startsWith('announcement')) {
-        const sources = await communicationsApi.announcements.list(templeId)
-        if (currentTempleId.current !== operationTempleId) return
-        setUserSourceAvailable(sources.some(source => source.id === current.relatedEntityId))
-      } else if (templeId && current.relatedEntityId && current.relatedEntityType?.startsWith('event')) {
-        const sources = await communicationsApi.events.list(templeId)
-        if (currentTempleId.current !== operationTempleId) return
-        setUserSourceAvailable(sources.some(source => source.id === current.relatedEntityId))
+      const isAnnouncement = current.relatedEntityType?.startsWith('announcement')
+      const isEvent = current.relatedEntityType?.startsWith('event')
+      if (isAnnouncement || isEvent) {
+        if (!templeId || !current.relatedEntityId) {
+          setUserSourceUnavailable(true)
+        } else {
+          try {
+            const sources = isAnnouncement
+              ? await communicationsApi.announcements.list(templeId)
+              : await communicationsApi.events.list(templeId)
+            if (currentTempleId.current !== operationTempleId) return
+            const available = sources.some(source => source.id === current.relatedEntityId)
+            setUserSourceAvailable(available)
+            setUserSourceUnavailable(!available)
+          } catch {
+            if (currentTempleId.current !== operationTempleId) return
+            setUserSourceUnavailable(true)
+          }
+        }
       }
     } catch (failure) {
       if (currentTempleId.current !== operationTempleId) return
@@ -400,7 +490,7 @@ const NotificationsPage = () => {
     const manageDrawerKeys = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeUserDetail()
       if (event.key === 'Tab') {
-        const focusable = userDrawerRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        const focusable = userDialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
         if (!focusable?.length) return
         const first = focusable[0]
         const last = focusable[focusable.length - 1]
@@ -408,8 +498,13 @@ const NotificationsPage = () => {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
     }
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', manageDrawerKeys)
-    return () => window.removeEventListener('keydown', manageDrawerKeys)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', manageDrawerKeys)
+    }
   }, [userDetail, closeUserDetail])
 
   useEffect(() => {
@@ -442,7 +537,7 @@ const NotificationsPage = () => {
       setItems(current => current.map(item => byId.get(item.id) ?? item))
       setUserUnread(0)
       setNotice(t('communications.notifications.markAllComplete', {count: answer.count}))
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+      dispatchNotificationsChanged({templeId, notifications: answer.data, unread: 0})
     } catch (failure) {
       if (currentTempleId.current !== operationTempleId) return
       setError(failure instanceof Error ? failure.message : t('communications.notifications.updateError'))
@@ -476,7 +571,7 @@ const NotificationsPage = () => {
   )
 
   if (!managerReady || manager === null) {
-    return <main className="communications-page w-full min-w-0 space-y-6 p-4 sm:p-6 lg:p-8">{error ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800"><p>{error}</p><button type="button" onClick={() => {setError(''); setPermissionCheckAttempt(attempt => attempt + 1)}} className="mt-3 font-semibold underline">{t('communications.notifications.retry')}</button></div> : <div aria-busy="true" aria-label={t('communications.notifications.loading')} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5"><div className="h-8 animate-pulse rounded bg-slate-100"/><div className="h-24 animate-pulse rounded bg-slate-100"/></div>}</main>
+    return <main className="communications-page w-full min-w-0 space-y-6 p-4 sm:p-6 lg:p-8">{error ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800"><p>{error}</p><button type="button" onClick={() => {setError(''); if (role === 'committeeRepresentative') refreshMyTemples(); setPermissionCheckAttempt(attempt => attempt + 1)}} className="mt-3 font-semibold underline">{t('communications.notifications.retry')}</button></div> : <div aria-busy="true" aria-label={t('communications.notifications.loading')} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5"><div className="h-8 animate-pulse rounded bg-slate-100"/><div className="h-24 animate-pulse rounded bg-slate-100"/></div>}</main>
   }
 
   if (manager) {
@@ -509,15 +604,20 @@ const NotificationsPage = () => {
       </section>}
       {analytics && <section aria-labelledby="activity-category-heading" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="activity-category-heading" className="text-base font-bold text-slate-900">{t('communications.notifications.activityByCategory', {defaultValue:'Notification category analytics'})}</h2>
-            <p className="mt-1 text-xs text-slate-500">{t('communications.notifications.categoryHelp', {defaultValue:'Recipient notification records grouped by source.'})}</p>
-          </div>
+          <button type="button" aria-expanded={analyticsOpen} aria-controls="notification-category-analytics-content" onClick={() => setAnalyticsOpen(value => !value)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="min-w-0 flex-1">
+              <span id="activity-category-heading" role="heading" aria-level={2} className="block text-base font-bold text-slate-900">{t('communications.notifications.activityByCategory', {defaultValue:'Notification category analytics'})}</span>
+              <span className="mt-1 block text-xs text-slate-500">{t('communications.notifications.categoryHelp', {defaultValue:'Recipient notification records grouped by source.'})}</span>
+            </span>
+            <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-slate-500 transition-transform duration-200 ${analyticsOpen?'rotate-180':''}`}/>
+          </button>
           <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500"/>{t('communications.notifications.read')}</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-200"/>{t('communications.notifications.unread')}</span>
           </div>
         </div>
+        <div id="notification-category-analytics-content" aria-hidden={!analyticsOpen} inert={!analyticsOpen} className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${analyticsOpen?'grid-rows-[1fr] opacity-100':'grid-rows-[0fr] opacity-0'}`}>
+        <div className="min-h-0 overflow-hidden">
         <div className="grid gap-3 sm:grid-cols-2">
           {([
             {key:'announcements',label:t('communications.notifications.categoryAnnouncements'),data:analytics.announcements,source:analytics.announcements.sourceTotal,filter:'announcement' as NotificationCategory,available:true},
@@ -549,9 +649,11 @@ const NotificationsPage = () => {
                   <span className="font-semibold text-slate-700">{readPercent}%</span>
                 </div>
               </> : <p className="mt-3 rounded-lg bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-800">{t('communications.notifications.danaUnavailable', {defaultValue:'Integration unavailable'})}</p>}
-              <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 group-hover:text-sky-900">{t('communications.notifications.viewCategoryDetails', {defaultValue:'View details'})}<span aria-hidden="true">→</span></span>
+              <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 group-hover:text-sky-900">{t('communications.notifications.viewCategoryDetails', {defaultValue:'View details'})}<span aria-hidden="true">â†’</span></span>
             </button>
           })}
+        </div>
+        </div>
         </div>
       </section>}
       {analytics && categoryDetail && (() => {
@@ -578,31 +680,66 @@ const NotificationsPage = () => {
           </div>
           <button type="button" disabled={loading} onClick={() => void loadAdmin()} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"><RefreshCw size={14}/>{t('communications.notifications.refresh')}</button>
         </header>
-        <details className="group border-b border-slate-100">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:px-5 [&::-webkit-details-marker]:hidden">
-            <Filter size={16} className="text-slate-500"/>
-            <span>{t('communications.notifications.historyFilters')}</span>
-            <span className="ml-auto text-xs font-normal text-slate-500">{t('communications.notifications.filterHint', {defaultValue:'Search and refine'})}</span>
-            <span className="ml-2 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true">⌄</span>
-          </summary>
-          <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3 sm:px-5">
-            <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-6">
-              <input value={query} onChange={event => {setQuery(event.target.value);setPage(1)}} aria-label={t('communications.notifications.search')} placeholder={t('communications.notifications.search')} className="h-10 min-h-10 w-full box-border rounded-lg border border-slate-200 bg-white px-3 text-sm xl:col-span-3"/>
-              <select aria-label={t('communications.notifications.categoryFilter')} value={category} onChange={event => {setCategory(event.target.value as NotificationCategory);setPage(1)}} className="h-10 min-h-10 w-full box-border rounded-lg border border-slate-200 bg-white px-3 text-sm"><option value="all">{t('communications.notifications.categoryAll')}</option><option value="announcement">{t('communications.notifications.categoryAnnouncements')}</option><option value="event">{t('communications.notifications.categoryActivities')}</option><option value="other">{t('communications.notifications.categoryOther')}</option></select>
-              <select aria-label={t('communications.notifications.statusFilter')} value={adminStatus} onChange={event => {setAdminStatus(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full box-border rounded-lg border border-slate-200 bg-white px-3 text-sm">{statusOptions.map(value => <option key={value} value={value}>{value === 'all' ? t('communications.notifications.all') : statusLabel(value as CommunicationNotification['status'])}</option>)}</select>
-              <select aria-label={t('communications.notifications.sort')} value={sort} onChange={event => {setSort(event.target.value as 'newest'|'oldest');setPage(1)}} className="h-10 min-h-10 w-full box-border rounded-lg border border-slate-200 bg-white px-3 text-sm"><option value="newest">{t('communications.notifications.newest')}</option><option value="oldest">{t('communications.notifications.oldest')}</option></select>
-            </div>
-            <div className="mt-2 grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-2 xl:w-1/2">
-              <label className="grid min-w-0 gap-1 text-[11px] font-semibold text-slate-500">{t('communications.notifications.dateFrom')}<input type="date" value={fromDate} onChange={event => {setFromDate(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-lg border border-slate-200 bg-white px-2 text-sm font-normal text-slate-800"/></label>
-              <label className="grid min-w-0 gap-1 text-[11px] font-semibold text-slate-500">{t('communications.notifications.dateTo')}<input type="date" value={toDate} onChange={event => {setToDate(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-lg border border-slate-200 bg-white px-2 text-sm font-normal text-slate-800"/></label>
-            </div>
-            <div className="mt-2 flex justify-end">
-              <button type="button" onClick={clearAdminFilters} className="inline-flex h-10 min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><RotateCcw size={14}/>{t('communications.notifications.clearFilters')}</button>
-            </div>
+        <div className="border-b border-[#edf2f5] bg-[#fbfdfe] px-4 py-3 sm:px-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-700">{t('communications.notifications.historyFilters')}</h3>
+            <span className="text-xs text-slate-500">{t('communications.notifications.filterHint', {defaultValue:'Search and refine'})}</span>
           </div>
-        </details>
+          <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(170px,1.7fr)_repeat(3,minmax(110px,1fr))_repeat(2,minmax(135px,1fr))_auto]">
+            <input value={query} onChange={event => {setQuery(event.target.value);setPage(1)}} aria-label={t('communications.notifications.search')} placeholder={t('communications.notifications.search')} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-3 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]"/>
+            <select aria-label={t('communications.notifications.categoryFilter')} value={category} onChange={event => {setCategory(event.target.value as NotificationCategory);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-3 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]"><option value="all">{t('communications.notifications.categoryAll')}</option><option value="announcement">{t('communications.notifications.categoryAnnouncements')}</option><option value="event">{t('communications.notifications.categoryActivities')}</option><option value="other">{t('communications.notifications.categoryOther')}</option></select>
+            <select aria-label={t('communications.notifications.statusFilter')} value={adminStatus} onChange={event => {setAdminStatus(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-3 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]">{statusOptions.map(value => <option key={value} value={value}>{value === 'all' ? t('communications.notifications.all') : statusLabel(value as CommunicationNotification['status'])}</option>)}</select>
+            <label className="grid min-w-0 gap-1 text-[11px] leading-[1.3] text-[#647887]">{t('communications.notifications.sort')}<select aria-label={t('communications.notifications.sort')} value={sort} onChange={event => {setSort(event.target.value as 'newest'|'oldest');setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-3 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]"><option value="newest">{t('communications.notifications.newest')}</option><option value="oldest">{t('communications.notifications.oldest')}</option></select></label>
+            <label className="grid min-w-0 gap-1 text-[11px] leading-[1.3] text-[#647887]">{t('communications.notifications.dateFrom')}<input type="date" value={fromDate} onChange={event => {setFromDate(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-2 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]"/></label>
+            <label className="grid min-w-0 gap-1 text-[11px] leading-[1.3] text-[#647887]">{t('communications.notifications.dateTo')}<input type="date" value={toDate} onChange={event => {setToDate(event.target.value);setPage(1)}} className="h-10 min-h-10 w-full min-w-0 box-border rounded-[10px] border border-[#dce7ed] bg-white px-2 text-xs text-[#304c5e] hover:border-[#a9d8e8] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae]"/></label>
+            <button type="button" onClick={clearAdminFilters} className="inline-flex h-10 min-h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#dce7ed] bg-white px-3 text-xs font-semibold text-[#176181] hover:border-[#a9d8e8] hover:bg-[#f4faff] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#087eae] xl:w-auto"><RotateCcw size={14}/>{t('communications.notifications.clearFilters')}</button>
+          </div>
+        </div>
         <div className="min-w-0">
-          {loading ? <div aria-busy="true" aria-label={t('communications.notifications.loading')} className="space-y-3 p-5"><div className="h-16 animate-pulse rounded-xl bg-slate-100"/><div className="h-16 animate-pulse rounded-xl bg-slate-100"/></div> : error ? <div role="status" className="p-8 text-center"><p className="text-sm text-rose-700">{error}</p><button type="button" onClick={() => void loadAdmin()} className="mt-3 font-semibold text-sky-800 underline">{t('communications.notifications.retry')}</button></div> : items.length === 0 ? <div className="p-10 text-center"><BellCheck size={28} className="mx-auto text-slate-500"/><h3 className="mt-3 font-semibold text-slate-800">{t('communications.notifications.nothing')}</h3><p className="mt-1 text-sm text-slate-500">{summary?.totals.all ? t('communications.notifications.adjustFilters') : t('communications.notifications.adminEmpty')}</p></div> : <ul className="divide-y divide-slate-100">{items.map(item => {const isAnnouncement=item.relatedEntityType?.startsWith('announcement');const isEvent=item.relatedEntityType?.startsWith('event');const TypeIcon=isAnnouncement?Megaphone:isEvent?CalendarDays:Bell;return <li key={item.id} className="flex flex-col gap-3 p-4 transition-colors hover:bg-slate-50 sm:grid sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:items-start sm:gap-4 sm:px-5 sm:py-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-800 sm:mt-0.5"><TypeIcon size={19}/></span><div className="min-w-0"><div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4"><strong className="min-w-0 break-words font-semibold leading-5 text-slate-900">{item.title || t('communications.notifications.noTitle')}</strong><time className="shrink-0 text-xs leading-5 text-slate-500 sm:text-right">{item.sentAt ? `${t('communications.notifications.sentLabel',{defaultValue:'Sent'})} · ${formatDate(item.sentAt)}` : `${t('communications.notifications.createdLabel',{defaultValue:'Created'})} · ${formatDate(item.createdAt)}`}</time></div><p className="mt-1 line-clamp-2 break-words text-sm leading-5 text-slate-600">{item.message}</p><div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1 font-medium">{isAnnouncement?t('communications.notifications.categoryAnnouncements'):isEvent?t('communications.notifications.categoryActivities'):t('communications.notifications.categoryOther')}</span><span className={`rounded-full px-2.5 py-1 font-semibold ${statusTone(item.status)}`}>{statusLabel(item.status)}</span></div></div><button type="button" onClick={event=>selectAdminNotification(item,event.currentTarget)} className="inline-flex min-h-10 shrink-0 items-center justify-center self-start rounded-lg bg-sky-800 px-4 text-sm font-semibold text-white hover:bg-sky-900">{t('communications.notifications.viewCategoryDetails',{defaultValue:'View details'})}</button></li>})}</ul>}
+          {loading ? <div aria-busy="true" aria-label={t('communications.notifications.loading')} className="space-y-3 p-5"><div className="h-16 animate-pulse rounded-xl bg-slate-100"/><div className="h-16 animate-pulse rounded-xl bg-slate-100"/></div> : error ? <div role="status" className="p-8 text-center"><p className="text-sm text-rose-700">{error}</p><button type="button" onClick={() => void loadAdmin()} className="mt-3 font-semibold text-sky-800 underline">{t('communications.notifications.retry')}</button></div> : items.length === 0 ? <div className="p-10 text-center"><BellCheck size={28} className="mx-auto text-slate-500"/><h3 className="mt-3 font-semibold text-slate-800">{t('communications.notifications.nothing')}</h3><p className="mt-1 text-sm text-slate-500">{summary?.totals.all ? t('communications.notifications.adjustFilters') : t('communications.notifications.adminEmpty')}</p></div> : <div role="table" aria-label={t('communications.notifications.history')} className="w-full">
+            <div role="rowgroup" className="hidden border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:block xl:px-5">
+              <div role="row" className="grid grid-cols-[minmax(200px,2fr)_minmax(112px,1fr)_minmax(136px,1.15fr)_minmax(148px,1fr)_minmax(128px,.9fr)] items-center gap-4">
+                <span role="columnheader">{t('communications.notifications.notificationColumn',{defaultValue:'Notification'})}</span>
+                <span role="columnheader" className="text-center">{t('communications.notifications.categoryLabel',{defaultValue:'Category'})}</span>
+                <span role="columnheader" className="text-center">{t('communications.notifications.dateColumn',{defaultValue:'Sent / created'})}</span>
+                <span role="columnheader" className="text-center">{t('communications.notifications.deliveryLabel',{defaultValue:'Delivery status'})}</span>
+                <span role="columnheader" className="text-center">{t('communications.notifications.actions',{defaultValue:'Actions'})}</span>
+              </div>
+            </div>
+            <div role="rowgroup" className="divide-y divide-slate-100">
+              {items.map(item => {
+                const isAnnouncement = item.relatedEntityType?.startsWith('announcement')
+                const isEvent = item.relatedEntityType?.startsWith('event')
+                const TypeIcon = isAnnouncement ? Megaphone : isEvent ? CalendarDays : Bell
+                const rawDeliveryStatus = item.deliveryStatus || item.status
+                const deliveryStatus = rawDeliveryStatus === 'read'
+                  ? 'delivered'
+                  : rawDeliveryStatus === 'sent' || rawDeliveryStatus === 'delivered' || rawDeliveryStatus === 'failed'
+                    ? rawDeliveryStatus as CommunicationNotification['status']
+                    : null
+                return <div role="row" key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-slate-50/80 sm:px-5 xl:min-h-[76px] xl:grid-cols-[minmax(200px,2fr)_minmax(112px,1fr)_minmax(136px,1.15fr)_minmax(148px,1fr)_minmax(128px,.9fr)] xl:gap-4 xl:py-2.5">
+                  <div role="cell" className="row-span-2 flex min-w-0 items-start gap-3 text-left xl:row-span-1 xl:items-center">
+                    <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-800 xl:mt-0"><TypeIcon size={17}/></span>
+                    <div className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-sm font-semibold leading-5 text-slate-800" title={item.title || undefined}>{item.title || t('communications.notifications.noTitle')}</p>
+                      <p className="mt-0.5 line-clamp-2 min-h-8 break-words text-xs leading-4 text-slate-500">{item.message}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500 xl:hidden">
+                        <span>{isAnnouncement ? t('communications.notifications.categoryAnnouncements') : isEvent ? t('communications.notifications.categoryActivities') : t('communications.notifications.categoryOther')}</span>
+                        <span aria-hidden="true">·</span>
+                        <time>{item.sentAt ? `${t('communications.notifications.sentLabel',{defaultValue:'Sent'})} · ${formatDate(item.sentAt)}` : `${t('communications.notifications.createdLabel',{defaultValue:'Created'})} · ${formatDate(item.createdAt)}`}</time>
+                      </div>
+                    </div>
+                  </div>
+                  <span role="cell" className="hidden text-center text-xs font-medium text-slate-600 xl:block">{isAnnouncement ? t('communications.notifications.categoryAnnouncements') : isEvent ? t('communications.notifications.categoryActivities') : t('communications.notifications.categoryOther')}</span>
+                  <time role="cell" className="hidden text-center text-xs leading-5 text-slate-600 xl:block">{item.sentAt ? `${t('communications.notifications.sentLabel',{defaultValue:'Sent'})} · ${formatDate(item.sentAt)}` : `${t('communications.notifications.createdLabel',{defaultValue:'Created'})} · ${formatDate(item.createdAt)}`}</time>
+                  <div role="cell" className="flex flex-wrap items-center justify-center gap-1.5">
+                    {deliveryStatus ? <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusTone(deliveryStatus)}`}>{statusLabel(deliveryStatus)}</span> : <span className="text-xs text-slate-400" aria-label={t('communications.notifications.deliveryUnavailable',{defaultValue:'Delivery status unavailable'})}>—</span>}
+                  </div>
+                  <span role="cell" className="justify-self-center"><button type="button" onClick={event => selectAdminNotification(item,event.currentTarget)} className="inline-flex min-h-9 w-28 shrink-0 items-center justify-center rounded-lg bg-sky-800 px-3.5 text-xs font-semibold text-white transition hover:bg-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">{t('communications.notifications.viewCategoryDetails',{defaultValue:'View details'})}</button></span>
+                </div>
+              })}
+            </div>
+          </div>}
           {pager(page, pageCount, setPage)}
         </div>
         {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-0 sm:p-5" onMouseDown={event=>{if(event.target===event.currentTarget)closeAdminDetails()}}><aside ref={adminDrawerRef} role="dialog" aria-modal="true" aria-labelledby="admin-notification-title" aria-live="polite" className="flex max-h-screen w-full max-w-3xl flex-col overflow-y-auto bg-white p-5 shadow-2xl sm:max-h-[90vh] sm:rounded-2xl sm:p-7">
@@ -631,21 +768,22 @@ const NotificationsPage = () => {
       ? t('communications.notifications.categoryActivities')
       : t('communications.notifications.categoryOther')
 
-  const userDetailPanel = userDetail ? (
-    <section aria-label={t('communications.notifications.details')} className="sticky top-4 flex max-h-[calc(100vh-2rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
+  const userDetailModal = userDetail && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-3 sm:p-5" onMouseDown={event => {if (event.target === event.currentTarget) closeUserDetail()}}>
+    <section role="dialog" ref={userDialogRef} aria-modal="true" aria-labelledby="user-notification-title" aria-busy={userDetailBusy} className="my-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[min(90dvh,48rem)]">
       <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-800"><Bell size={19}/></span>
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('communications.notifications.details')}</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('communications.notifications.details')}</p><h2 id="user-notification-title" className="mt-1 truncate text-lg font-bold text-slate-900">{userDetail.title || t('communications.notifications.noTitle')}</h2>
             <p className="mt-0.5 text-xs text-slate-500">{t('communications.notifications.receivedLabel',{defaultValue:'Received'})} · {formatDate(userDetail.sentAt || userDetail.createdAt)}</p>
           </div>
         </div>
-        <button type="button" onClick={() => closeUserDetail()} aria-label={t('communications.notifications.closeDetails')} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+        <button type="button" autoFocus onClick={() => closeUserDetail()} aria-label={t('communications.notifications.closeDetails')} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
           <X size={17}/>
         </button>
       </header>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
         <div className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-800">{userDetailCategory}</span>
@@ -654,72 +792,48 @@ const NotificationsPage = () => {
               {isNotificationRead(userDetail) ? t('communications.notifications.read') : t('communications.notifications.unread')}
             </span>
           </div>
-          <h2 className="mt-3 break-words text-xl font-bold leading-snug text-slate-900">{userDetail.title || t('communications.notifications.noTitle')}</h2>
         </div>
         <section aria-label={t('communications.notifications.description',{defaultValue:'Message'})}>
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('communications.notifications.description',{defaultValue:'Message'})}</h3>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{userDetail.message || t('communications.notifications.noMessage')}</p>
         </section>
+        {userDetail.relatedEntityType && (userDetail.relatedEntityType.startsWith('announcement') || userDetail.relatedEntityType.startsWith('event')) && userDetailBusy && <p role="status" className="text-xs text-slate-500">{t('communications.notifications.checkingRelated',{defaultValue:'Checking related content…'})}</p>}
+        {userSourceUnavailable && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{t('communications.notifications.relatedUnavailable',{defaultValue:'This related announcement or event is no longer available to your account.'})}</p>}
       </div>
-      <footer className="flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4">
+      <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-white p-4 sm:px-6">
         {isNotificationRead(userDetail) && <button type="button" disabled={busy} onClick={() => void markUnread(userDetail)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('communications.notifications.markUnread')}</button>}
         {userSourceAvailable && userDetail.relatedEntityType && userDetail.relatedEntityId && <Link onClick={() => closeUserDetail(false)} to={notificationDestination(userDetail.relatedEntityType,userDetail.relatedEntityId)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-sky-800 px-4 text-sm font-semibold text-white transition hover:bg-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">{t('communications.notifications.related')} <ChevronRight size={16}/></Link>}
         <button type="button" onClick={() => closeUserDetail()} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('communications.notifications.closeDetails')}</button>
       </footer>
     </section>
-  ) : (
-    <section className="flex min-h-[520px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-      <span className="grid h-14 w-14 place-items-center rounded-2xl bg-sky-50 text-sky-700"><Inbox size={25}/></span>
-      <h2 className="mt-4 font-bold text-slate-900">{t('communications.notifications.selectRecord',{defaultValue:'Select a notification'})}</h2>
-      <p className="mt-1 max-w-xs text-sm leading-6 text-slate-500">{t('communications.notifications.adminDetailHint',{defaultValue:'Choose a notification to read its full message and details.'})}</p>
-    </section>
+    </div>
   )
 
   return <main className="temple-portal communications-page w-full space-y-5">
-    <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-700"><Bell size={24}/></span>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-[.14em] text-slate-500">{t('communications.notifications.eyebrow')}</p>
-          <h1 className="text-2xl font-bold text-slate-900">{t('communications.notifications.title')}</h1>
-          <p className="mt-0.5 text-sm text-slate-500">{t('communications.notifications.lead')}</p>
+    <header className="flex min-w-0 flex-col items-start gap-[18px] rounded-[18px] border border-[#cce5ef] bg-gradient-to-r from-[#e8f6fc] to-[#e8fbfa] px-[14px] py-[14px] shadow-[0_2px_8px_rgba(25,80,105,0.04)] sm:flex-row sm:items-center sm:px-6 sm:py-5">
+      <span className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-[15px] border border-[#cde8f1] bg-white text-[#087eae]"><Bell size={28}/></span>
+      <div className="min-w-0 flex-1">
+        <span className="text-[11px] tracking-[1.5px] text-[#28718e]">{t('communications.notifications.eyebrow')}</span>
+        <h1 className="mt-[3px] text-[clamp(23px,2vw,30px)] font-semibold leading-[1.2] tracking-[-0.4px] text-[#17384d]">{t('communications.notifications.title')}</h1>
+        <p className="text-sm leading-[1.5] text-[#6c8291]">{t('communications.notifications.lead',{defaultValue:'View messages and updates from your temple.'})}</p>
+        <div role="group" aria-label={t('communications.notifications.personalSummary')} className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="font-medium text-[#17384d]">{t('communications.notifications.totalMine')}: <strong className="font-semibold tabular-nums">{userTotal}</strong></span>
+          <span aria-hidden="true" className="h-3 border-l border-[#c3d7e0]"/>
+          <span className="font-medium text-emerald-700">{t('communications.notifications.read')}: <strong className="font-semibold tabular-nums">{Math.max(0,userTotal-userUnread)}</strong></span>
+          <span aria-hidden="true" className="h-3 border-l border-[#c3d7e0]"/>
+          <span className="font-medium text-sky-800">{t('communications.notifications.unread')}: <strong className="font-semibold tabular-nums">{userUnread}</strong></span>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
         <button type="button" disabled={loading} onClick={() => void loadUser()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16}/>{t('communications.notifications.refresh')}</button>
         {userUnread > 0 && <button type="button" disabled={busy} onClick={() => void markAllRead()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-800 px-4 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:opacity-50"><CheckCheck size={16}/>{t('communications.notifications.markAllRead')}</button>}
       </div>
     </header>
 
     {alerts}
+    {userDetailModal}
 
-    {userDetail && !wideLayout && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" onMouseDown={event => {if (event.target === event.currentTarget) closeUserDetail()}}>
-      <section role="dialog" ref={userDrawerRef} aria-modal="true" aria-labelledby="user-notification-title" aria-busy={userDetailBusy} className="flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white p-4 shadow-2xl sm:p-6">
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('communications.notifications.details')}</p><h2 id="user-notification-title" className="mt-1 truncate text-lg font-bold text-slate-900">{userDetail.title || t('communications.notifications.noTitle')}</h2><p className="mt-1 text-xs text-slate-500">{t('communications.notifications.receivedLabel',{defaultValue:'Received'})} · {formatDate(userDetail.sentAt || userDetail.createdAt)}</p></div>
-          <button type="button" autoFocus onClick={() => closeUserDetail()} aria-label={t('communications.notifications.closeDetails')} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"><X size={18}/></button>
-        </header>
-        <div className="flex-1 py-5"><p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{userDetail.message || t('communications.notifications.noMessage')}</p><div className="mt-5 border-t border-slate-100 pt-4"><p className="text-xs font-semibold text-slate-500">{t('communications.notifications.categoryFilter')}</p><p className="mt-1 text-sm font-medium text-slate-800">{userDetailCategory}</p></div></div>
-        <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">{isNotificationRead(userDetail) && <button type="button" disabled={busy} onClick={() => void markUnread(userDetail)} className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">{t('communications.notifications.markUnread')}</button>}{userSourceAvailable && userDetail.relatedEntityType && userDetail.relatedEntityId && <Link onClick={() => closeUserDetail(false)} to={notificationDestination(userDetail.relatedEntityType,userDetail.relatedEntityId)} className="inline-flex min-h-11 items-center rounded-xl bg-sky-800 px-4 text-sm font-semibold text-white">{t('communications.notifications.related')}</Link>}<button type="button" onClick={() => closeUserDetail()} className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">{t('communications.notifications.closeDetails')}</button></footer>
-      </section>
-    </div>}
-
-    <section aria-label={t('communications.notifications.personalSummary')} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <article className="flex min-h-[82px] items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:px-5">
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t('communications.notifications.totalMine')}</p><p className="mt-1 text-2xl font-bold leading-none text-slate-900">{userTotal}</p></div>
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><Bell size={20}/></span>
-      </article>
-      <article className="flex min-h-[82px] items-center justify-between gap-4 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 shadow-sm sm:px-5">
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-sky-800">{t('communications.notifications.unread')}</p><p className="mt-1 text-2xl font-bold leading-none text-sky-800">{userUnread}</p></div>
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-sky-700"><Bell size={20}/></span>
-      </article>
-      <article className="flex min-h-[82px] items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 shadow-sm sm:px-5">
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">{t('communications.notifications.read')}</p><p className="mt-1 text-2xl font-bold leading-none text-emerald-800">{Math.max(0, userTotal - userUnread)}</p></div>
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-emerald-700"><CheckCheck size={20}/></span>
-      </article>
-    </section>
-
-    <section className={`grid min-w-0 gap-4 ${wideLayout ? 'lg:grid-cols-[minmax(0,1.2fr)_minmax(360px,.9fr)]' : ''}`}>
+    <section className="grid min-w-0 gap-4">
       <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="space-y-4 border-b border-slate-100 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -745,32 +859,50 @@ const NotificationsPage = () => {
         {loading ? <div aria-busy="true" aria-label={t('communications.notifications.loading')} className="space-y-3 p-5"><div className="h-20 animate-pulse rounded-xl bg-slate-100"/><div className="h-20 animate-pulse rounded-xl bg-slate-100"/></div>
           : error ? <div role="status" className="p-8 text-center"><p className="text-sm text-rose-700">{error}</p><button type="button" onClick={() => void loadUser()} className="mt-3 font-semibold text-sky-800 underline">{t('communications.notifications.retry')}</button></div>
             : userPageItems.length === 0 ? <div className="p-10 text-center"><BellCheck size={30} className="mx-auto text-sky-700"/><h3 className="mt-3 font-semibold text-slate-800">{t('communications.notifications.nothing')}</h3><p className="mt-1 text-sm text-slate-500">{(userTotal || query || readFilter !== 'all' || category !== 'all') ? t('communications.notifications.adjustFilters') : t('communications.notifications.empty')}</p></div>
-              : <ul className="divide-y divide-slate-100">
-                {userPageItems.map(item => {
-                  const isRead = isNotificationRead(item)
-                  const isAnnouncement = item.relatedEntityType?.startsWith('announcement')
-                  const isEvent = item.relatedEntityType?.startsWith('event')
-                  const CategoryIcon = isAnnouncement ? Megaphone : isEvent ? CalendarDays : Bell
-                  const active = userDetail?.id === item.id
-                  return <li key={item.id}>
-                    <button type="button" aria-current={active ? 'true' : undefined} disabled={userDetailBusy} onClick={event => void openUserNotification(item,event.currentTarget)} className={`group flex w-full min-w-0 items-center gap-3 px-4 py-3.5 text-left transition focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 sm:px-5 ${active ? 'bg-sky-50 ring-1 ring-inset ring-sky-200' : !isRead ? 'bg-sky-50/40 hover:bg-sky-50' : 'bg-white hover:bg-slate-50/80'}`}>
-                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${isAnnouncement ? 'bg-sky-100 text-sky-800' : isEvent ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-700'}`}><CategoryIcon size={18}/></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex min-w-0 flex-wrap items-center gap-2"><strong className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.title || t('communications.notifications.noTitle')}</strong>{!isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-600" aria-label={t('communications.notifications.unread')}/>}</span>
-                        <span className="mt-1 block overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-5 text-slate-500">{item.message}</span>
-                        <span className="mt-1.5 block text-[11px] text-slate-500">{isAnnouncement ? t('communications.notifications.categoryAnnouncements') : isEvent ? t('communications.notifications.categoryActivities') : t('communications.notifications.categoryOther')} · {t('communications.notifications.receivedLabel',{defaultValue:'Received'})} · {formatDate(item.sentAt || item.createdAt)}</span>
+              : <div role="table" aria-label={t('communications.notifications.mine')} className="w-full">
+                <div role="rowgroup" className="hidden border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:block xl:px-5">
+                  <div role="row" className="grid grid-cols-[minmax(240px,2.2fr)_minmax(110px,.95fr)_minmax(132px,1.1fr)_minmax(100px,.85fr)_minmax(120px,.9fr)] items-center gap-4">
+                    <span role="columnheader">{t('communications.notifications.notificationColumn',{defaultValue:'Notification'})}</span>
+                    <span role="columnheader" className="text-center">{t('communications.notifications.categoryLabel',{defaultValue:'Category'})}</span>
+                    <span role="columnheader" className="text-center">{t('communications.notifications.receivedLabel',{defaultValue:'Received'})}</span>
+                    <span role="columnheader" className="text-center">{t('communications.notifications.statusLabel',{defaultValue:'Read status'})}</span>
+                    <span role="columnheader" className="text-right">{t('communications.notifications.actions',{defaultValue:'Actions'})}</span>
+                  </div>
+                </div>
+                <div role="rowgroup" className="divide-y divide-slate-100">
+                  {userPageItems.map(item => {
+                    const isRead = isNotificationRead(item)
+                    const isAnnouncement = item.relatedEntityType?.startsWith('announcement')
+                    const isEvent = item.relatedEntityType?.startsWith('event')
+                    const CategoryIcon = isAnnouncement ? Megaphone : isEvent ? CalendarDays : Bell
+                    const categoryLabel = isAnnouncement ? t('communications.notifications.categoryAnnouncements') : isEvent ? t('communications.notifications.categoryActivities') : t('communications.notifications.categoryOther')
+                    const notificationTitle = item.title || t('communications.notifications.noTitle')
+                    return <div role="row" key={item.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors sm:px-5 xl:min-h-[76px] xl:grid-cols-[minmax(240px,2.2fr)_minmax(110px,.95fr)_minmax(132px,1.1fr)_minmax(100px,.85fr)_minmax(120px,.9fr)] xl:gap-4 xl:py-2.5 ${!isRead ? 'bg-sky-50/40 hover:bg-sky-50' : 'bg-white hover:bg-slate-50/80'}`}>
+                      <div role="cell" className="col-span-2 flex min-w-0 items-center gap-3 xl:col-span-1">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-800"><CategoryIcon size={17}/></span>
+                        <div className="min-w-0 flex-1 text-left">
+                          <p title={item.title || undefined} className="truncate text-sm font-semibold leading-5 text-slate-800">{notificationTitle}</p>
+                          <p className="mt-0.5 line-clamp-2 min-h-8 break-words text-xs leading-4 text-slate-500">{item.message}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-4 text-slate-500 xl:hidden">
+                            <span>{categoryLabel}</span><span aria-hidden="true">·</span>
+                            <time>{t('communications.notifications.receivedLabel',{defaultValue:'Received'})} · {formatDate(item.createdAt)}</time>
+                          </div>
+                        </div>
+                      </div>
+                      <span role="cell" className="hidden text-center text-xs font-medium text-slate-600 xl:block">{categoryLabel}</span>
+                      <time role="cell" className="hidden text-center text-xs leading-5 text-slate-600 xl:block">{formatDate(item.createdAt)}</time>
+                      <span role="cell" className="flex items-center justify-start xl:justify-center">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${isRead ? 'bg-emerald-50 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>{isRead ? t('communications.notifications.read') : t('communications.notifications.unread')}</span>
                       </span>
-                      <span className="hidden shrink-0 text-right sm:block"><span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${isRead ? 'bg-slate-100 text-slate-600' : 'bg-sky-100 text-sky-800'}`}>{isRead ? t('communications.notifications.read') : t('communications.notifications.unread')}</span></span>
-                      <ChevronRight size={17} className="shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-sky-700"/>
-                    </button>
-                  </li>
-                })}
-              </ul>}
+                      <span role="cell" className="justify-self-end"><button type="button" aria-label={`${t('communications.notifications.viewCategoryDetails',{defaultValue:'View details'})}: ${notificationTitle}`} disabled={userDetailBusy} onClick={event => void openUserNotification(item,event.currentTarget)} className="inline-flex min-h-9 w-28 items-center justify-center gap-1 rounded-lg bg-sky-800 px-3 text-xs font-semibold text-white transition hover:bg-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"><span>{t('communications.notifications.viewCategoryDetails',{defaultValue:'View details'})}</span><ChevronRight size={14}/></button></span>
+                    </div>
+                  })}
+                </div>
+              </div>}
         {(query || readFilter !== 'all' || category !== 'all' || sort !== 'newest') && <div className="flex justify-end border-t border-slate-100 px-4 py-3"><button type="button" onClick={() => {setQuery('');setReadFilter('all');setCategory('all');setSort('newest');setUserPage(1)}} className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><RotateCcw size={14}/>{t('communications.notifications.clearFilters')}</button></div>}
         {pager(userPage, userPageCount, setUserPage)}
       </div>
 
-      {wideLayout && <div className="min-w-0">{userDetailPanel}</div>}
     </section>
   </main>
 }

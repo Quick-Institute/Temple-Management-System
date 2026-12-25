@@ -52,32 +52,36 @@ export const resolveCommunicationPermissions = async (
         };
     }
 
-    // Retrieve the authenticated user's registration details.
-    const {rows} = await pool.query<RegistrationUser>(
-        `SELECT id, role, designation, temple_id, village
-         FROM public.users
-         WHERE id = $1
-           AND LOWER(email) = LOWER($2)
-           AND status = 'active'
-         LIMIT 1`,
-        [user.id, user.email]
-    );
+    // Accounts come from two live stores: UUID registration accounts and integer public users.
+    // Resolve the source from the JWT subject and alias both schemas to the same permission shape.
+    const isRegistrationId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(user.id);
+    const {rows} = isRegistrationId
+        ? await pool.query<RegistrationUser>(
+            `SELECT id::text AS id, role, designation, temple_id::text AS temple_id, village
+             FROM registration.users
+             WHERE id = $1::uuid AND LOWER(email) = LOWER($2) AND status = 'active'
+               AND email_verified = TRUE LIMIT 1`,
+            [user.id, user.email]
+        )
+        : /^\d+$/.test(user.id)
+            ? await pool.query<RegistrationUser>(
+                `SELECT "id"::text AS id, "role", "designation", "templeId" AS temple_id, NULL::text AS village
+                 FROM public.users
+                 WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "status" = 'active' LIMIT 1`,
+                [user.id, user.email]
+            )
+            : {rows: [] as RegistrationUser[]};
 
     const registrationUser = rows[0];
 
     if (!registrationUser) {
-        return {
-            role: "family",
-            manageAnnouncements: "none",
-            templeId,
-            village: null,
-        };
+        throw new ApiError(403, "The active account could not be verified.", {code: "COMMUNICATION_ACCOUNT_DENIED"});
     }
 
     // Check whether this user is an active Co-Administrator
     // assigned to the requested temple.
-    const coAdminResult = await pool.query(
-        `SELECT 1
+    const coAdminResult = await pool.query<{permissions: unknown}>(
+        `SELECT "permissions"
          FROM public."temple_co_admins"
          WHERE "templeId" = $1
            AND LOWER("email") = LOWER($2)
@@ -89,6 +93,9 @@ export const resolveCommunicationPermissions = async (
     if (coAdminResult.rows.length > 0) {
         return {
             role: "coAdmin",
+            // Match the verified Event workflow: an active assignment to this exact tenant grants
+            // this Co-Admin the tenant's announcement and notification management workflows.
+            // This is not a global grant and does not change permission checks for other modules.
             manageAnnouncements: "ownTemple",
             templeId,
             village: null,
@@ -119,23 +126,23 @@ export const resolveCommunicationPermissions = async (
 
     // Member accounts use public.temples UUIDs; map through the shared temple code rather
     // than comparing the UUID to the separate public temple registrationId string.
-    const templeResult = await pool.query(
-        `SELECT 1
-         FROM public."temples" pt
-                  JOIN public."temples" rt ON LOWER(rt.code) = LOWER(pt.code)
-         WHERE pt."id" = $1
-           AND rt.id = $2
-         LIMIT 1`,
-        [templeId, registrationUser.temple_id]
-    );
+    const templeResult = isRegistrationId
+        ? await pool.query(
+            `SELECT 1
+             FROM public."temples" pt
+                      JOIN registration.temples rt ON LOWER(rt.code) = LOWER(pt.code)
+             WHERE pt."id" = $1 AND rt.id = $2::uuid LIMIT 1`,
+            [templeId, registrationUser.temple_id]
+        )
+        : await pool.query(
+            `SELECT 1
+             FROM public."temples" pt
+             WHERE pt."id" = $1 AND pt.id = $2 LIMIT 1`,
+            [templeId, registrationUser.temple_id]
+        );
 
     if (templeResult.rows.length === 0) {
-        return {
-            role: "family",
-            manageAnnouncements: "none",
-            templeId,
-            village: registrationUser.village,
-        };
+        throw new ApiError(403, "This account does not belong to the requested temple.", {code: "COMMUNICATION_TEMPLE_ACCESS_DENIED"});
     }
 
     // Religious Representative
@@ -204,6 +211,24 @@ export const requireAnnouncementManage = (
             403,
             "You do not have permission to manage announcements.",
             {code: "ANNOUNCEMENT_MANAGE_DENIED"}
+        );
+    }
+};
+
+/**
+ * The notification management page is a read-only temple dashboard. Temple Admins and assigned
+ * Co-Admins may inspect it when they have at least view access to announcements. This is separate
+ * from announcement writes, which continue to require `requireAnnouncementManage`.
+ */
+export const requireNotificationManagementView = (
+    permissions: CommunicationPermissionResult
+): void => {
+    const allowedRole = permissions.role === "templeAdmin" || permissions.role === "coAdmin";
+    if (!allowedRole || permissions.manageAnnouncements === "none") {
+        throw new ApiError(
+            403,
+            "You do not have permission to view temple notification management.",
+            {code: "NOTIFICATION_MANAGEMENT_VIEW_DENIED"}
         );
     }
 };

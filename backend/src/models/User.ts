@@ -1,4 +1,5 @@
 import pool from "../config/database.js";
+import ApiError from "../utils/errors.js";
 
 /**
  * Everything that touches the `users` table.
@@ -44,6 +45,10 @@ export type UserRow = {
  * schema - the code never reads it.
  */
 const USERS_TABLE = "public.users";
+
+const isRegistrationId = (id: string): boolean =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+const isPublicId = (id: string): boolean => /^\d+$/.test(id);
 
 /** What the API returns - never the password hash. */
 export type PublicUser = ReturnType<typeof publicUser>;
@@ -91,13 +96,34 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
 };
 
 export const findByEmail = async (email: string): Promise<UserRow | undefined> => {
-    const {rows} = await pool.query<UserRow>(
-        `SELECT ${COLUMNS}
-         FROM ${USERS_TABLE}
-         WHERE LOWER(email) = LOWER($1)`,
+    // Login reads both deployed account stores. Explicit aliases keep the rest of the
+    // authentication flow on its established snake_case UserRow contract.
+    const {rows: publicRows} = await pool.query<UserRow>(
+        `SELECT "id"::text AS id, "role", "firstName" AS first_name, "lastName" AS last_name,
+                "email", COALESCE("phone", '') AS phone, "passwordHash" AS password_hash,
+                "templeId"::text AS temple_id, NULL::text AS temple_name, NULL::text AS temple_code,
+                "designation", "customDesignation" AS designation_other,
+                "committeeName" AS committee_name, "customCommitteeName" AS custom_committee_name,
+                NULL::text AS nic, NULL::text AS address, NULL::text AS village,
+                NULL::text AS district, NULL::text AS postal_code, NULL::text AS avatar_url,
+                NULL::text AS avatar_public_id, TRUE AS email_verified, NULL::timestamptz AS email_verified_at,
+                "status", "createdAt" AS created_at, "updatedAt" AS updated_at
+         FROM public.users WHERE LOWER("email") = LOWER($1)`,
         [email]
     );
-    return rows[0];
+    const {rows: registrationRows} = await pool.query<UserRow>(
+        `SELECT id::text AS id, role, first_name, last_name, email, COALESCE(phone, '') AS phone,
+                password_hash, temple_id::text AS temple_id, temple_name, temple_code,
+                designation, designation_other, committee AS committee_name,
+                committee_other AS custom_committee_name, nic, address, village, district, postal_code,
+                avatar_url, avatar_public_id, email_verified, email_verified_at, status, created_at, updated_at
+         FROM registration.users WHERE LOWER(email) = LOWER($1)`,
+        [email]
+    );
+    // A shared email across stores is ambiguous; fail closed rather than selecting an arbitrary
+    // credential or account state.
+    if (publicRows.length + registrationRows.length !== 1) return undefined;
+    return publicRows[0] ?? registrationRows[0];
 };
 
 export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
@@ -114,22 +140,43 @@ export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
  * The account holding this number, if any. `phone` is unique across the system: one number, one
  * person - a number that already registered cannot be used to register again.
  */
-export const findByPhone = async (phone: string): Promise<UserRow | undefined> => {
-    const {rows} = await pool.query<UserRow>(
-        `SELECT ${COLUMNS}
-         FROM ${USERS_TABLE}
-         WHERE phone = $1`,
-        [phone]
+export const findByPhone = async (phone: string, excludeId?: string): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<{id: string}>(
+        `SELECT "id"::text AS id FROM public.users
+         WHERE "phone" = $1 AND ($2::text IS NULL OR "id"::text <> $2::text)
+         UNION ALL
+         SELECT id::text AS id FROM registration.users
+         WHERE phone = $1 AND ($2::text IS NULL OR id::text <> $2::text)
+         LIMIT 1`, [phone, excludeId ?? null]
     );
-    return rows[0];
+    return rows[0] ? findById(rows[0].id) : undefined;
 };
 
 export const findById = async (id: string): Promise<UserRow | undefined> => {
+    // UUID subjects belong to registration.users; integer subjects belong to public.users.
+    if (isRegistrationId(id)) {
+        const {rows} = await pool.query<UserRow>(
+            `SELECT id::text AS id, role, first_name, last_name, email, COALESCE(phone, '') AS phone,
+                    password_hash, temple_id::text AS temple_id, temple_name, temple_code,
+                    designation, designation_other, committee AS committee_name,
+                    committee_other AS custom_committee_name, nic, address, village, district, postal_code,
+                    avatar_url, avatar_public_id, email_verified, email_verified_at, status, created_at, updated_at
+             FROM registration.users WHERE id = $1::uuid`, [id]
+        );
+        return rows[0];
+    }
+    if (!isPublicId(id)) return undefined;
     const {rows} = await pool.query<UserRow>(
-        `SELECT ${COLUMNS}
-         FROM ${USERS_TABLE}
-         WHERE id = $1`,
-        [id]
+        `SELECT "id"::text AS id, "role", "firstName" AS first_name, "lastName" AS last_name,
+                "email", COALESCE("phone", '') AS phone, "passwordHash" AS password_hash,
+                "templeId"::text AS temple_id, NULL::text AS temple_name, NULL::text AS temple_code,
+                "designation", "customDesignation" AS designation_other,
+                "committeeName" AS committee_name, "customCommitteeName" AS custom_committee_name,
+                NULL::text AS nic, NULL::text AS address, NULL::text AS village, NULL::text AS district,
+                NULL::text AS postal_code, NULL::text AS avatar_url, NULL::text AS avatar_public_id,
+                TRUE AS email_verified, NULL::timestamptz AS email_verified_at, "status",
+                "createdAt" AS created_at, "updatedAt" AS updated_at
+         FROM public.users WHERE "id" = $1::integer`, [id]
     );
     return rows[0];
 };
@@ -192,15 +239,12 @@ export const create = async (user: NewUser): Promise<UserRow> => {
 
 /** Saves a new password hash. Used by POST /api/auth/reset-password. */
 export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
-    const {rows} = await pool.query<UserRow>(
-        `UPDATE ${USERS_TABLE}
-         SET password_hash = $2,
-             updated_at    = now()
-         WHERE id = $1
-         RETURNING ${COLUMNS}`,
-        [id, passwordHash]
-    );
-    return rows[0];
+    const result = isRegistrationId(id)
+        ? await pool.query(`UPDATE registration.users SET password_hash = $2, updated_at = now() WHERE id = $1::uuid`, [id, passwordHash])
+        : isPublicId(id)
+            ? await pool.query(`UPDATE public.users SET "passwordHash" = $2, "updatedAt" = now() WHERE "id" = $1::integer`, [id, passwordHash])
+            : {rowCount: 0};
+    return result.rowCount ? findById(id) : undefined;
 };
 
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
@@ -291,46 +335,44 @@ const missingColumn = (error: unknown): boolean =>
 
 /** Only the fields that were sent are written, so a form can save one field. */
 export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise<UserRow | undefined> => {
-    const columns: Record<keyof ProfilePatch, string> = {
-        first_name: "first_name",
-        last_name: "last_name",
-        phone: "phone",
-        address: "address",
-        village: "village",
-        district: "district",
-        postal_code: "postal_code",
+    const registrationAccount = isRegistrationId(id);
+    if (!registrationAccount && !isPublicId(id)) return undefined;
+    const unavailablePublicFields: Array<keyof ProfilePatch> = ["address", "village", "district", "postal_code"];
+    if (!registrationAccount && unavailablePublicFields.some((key) => key in patch)) {
+        throw ApiError.badRequest("Address fields are not available for accounts stored in public.users.");
+    }
+    const columns: Partial<Record<keyof ProfilePatch, string>> = registrationAccount ? {
+        first_name: "first_name", last_name: "last_name", phone: "phone", address: "address",
+        village: "village", district: "district", postal_code: "postal_code",
+    } : {
+        first_name: '"firstName"', last_name: '"lastName"', phone: '"phone"',
     };
+    const updatedColumn = registrationAccount ? "updated_at" : '"updatedAt"';
 
     const sets: string[] = [];
     const params: unknown[] = [];
     for (const [key, column] of Object.entries(columns) as [keyof ProfilePatch, string][]) {
-        if (!(key in patch)) continue;
+        if (!(key in patch) || !columns[key]) continue;
         params.push(patch[key] ?? null);
-        sets.push(`${column} = $${params.length}`);
+        sets.push(`${columns[key]} = $${params.length}`);
     }
     if (sets.length === 0) return findById(id);
 
     params.push(id);
-    const {rows} = await pool.query<UserRow>(
-        `UPDATE ${USERS_TABLE}
-         SET ${sets.join(", ")},
-             updated_at = now()
-         WHERE id = $${params.length}
-         RETURNING ${COLUMNS}`,
-        params
-    );
-    return rows[0];
+    const table = registrationAccount ? "registration.users" : "public.users";
+    const idColumn = registrationAccount ? "id" : '"id"';
+    const idCast = registrationAccount ? "::uuid" : "::integer";
+    await pool.query(`UPDATE ${table} SET ${sets.join(", ")}, ${updatedColumn} = now() WHERE ${idColumn} = $${params.length}${idCast}`, params);
+    return findById(id);
 };
 
 /** Replaces the hash after the current password has been checked by the controller. */
 export const setPassword = async (id: string, passwordHash: string): Promise<void> => {
-    await pool.query(
-        `UPDATE ${USERS_TABLE}
-         SET password_hash = $2,
-             updated_at    = now()
-         WHERE id = $1`,
-        [id, passwordHash]
-    );
+    if (isRegistrationId(id)) {
+        await pool.query(`UPDATE registration.users SET password_hash = $2, updated_at = now() WHERE id = $1::uuid`, [id, passwordHash]);
+    } else if (isPublicId(id)) {
+        await pool.query(`UPDATE public.users SET "passwordHash" = $2, "updatedAt" = now() WHERE "id" = $1::integer`, [id, passwordHash]);
+    }
 };
 
 /**

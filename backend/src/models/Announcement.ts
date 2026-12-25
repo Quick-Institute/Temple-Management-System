@@ -141,7 +141,7 @@ export const listByTemple = async (
     templeId: string
 ): Promise<AnnouncementRow[]> => {
     const {rows} = await pool.query<AnnouncementRow>(
-        `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "createdByName"
+        `SELECT a.*, NULLIF(BTRIM(CONCAT_WS(' ', u."firstName", u."lastName")), '') AS "createdByName"
          FROM public.communication_announcements a
                   LEFT JOIN public.users u ON u.id::text = a."createdByUserId"
          WHERE a."templeId" = $1

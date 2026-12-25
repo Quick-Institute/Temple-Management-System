@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo, useSyncExternalStore} from 'react'
 import {useActiveTemple} from './useActiveTemple'
 import {useAuth} from '../context/AuthContext'
 import {communicationsApi, type CommunicationNotification} from '../services/communicationsApi'
@@ -25,51 +25,147 @@ export const mapNotification = (item: CommunicationNotification, locale = 'en'):
   to: notificationDestination(item.relatedEntityType, item.relatedEntityId),
 })
 
-/** Persistent, temple-scoped in-app notifications for the signed-in account. */
+export type NotificationsChangedDetail = {
+  templeId: string
+  notifications?: CommunicationNotification[]
+  unread?: number
+}
+
+type NotificationSnapshot = {data: CommunicationNotification[]; unread: number}
+type SharedState = NotificationSnapshot & {loading: boolean; error: string}
+
+const emptyState: SharedState = {data: [], unread: 0, loading: false, error: ''}
+let state = emptyState
+let contextKey = ''
+let activeToken = ''
+let activeTempleId = ''
+let lastRefreshAt = 0
+let pendingRefresh: {key: string; promise: Promise<void>} | null = null
+let pollTimer: number | undefined
+let changeTimer: number | undefined
+const subscribers = new Set<() => void>()
+
+const notify = () => subscribers.forEach(listener => listener())
+const updateState = (next: SharedState) => { state = next; notify() }
+const getSnapshot = () => state
+
+const refresh = (): Promise<void> => {
+  if (!activeToken || !activeTempleId) return Promise.resolve()
+  if (pendingRefresh?.key === contextKey) return pendingRefresh.promise
+  if (Date.now() - lastRefreshAt < 2000) return Promise.resolve()
+
+  const requestKey = contextKey
+  const templeId = activeTempleId
+  lastRefreshAt = Date.now()
+  updateState({...state, loading: true})
+
+  const request = Promise.all([
+    communicationsApi.notifications.mine(templeId, {page: 1, pageSize: 8}),
+    communicationsApi.notifications.unreadCount(templeId),
+  ]).then(([response, unread]) => {
+    if (contextKey === requestKey) updateState({data: response.data, unread, loading: false, error: ''})
+  }).catch(failure => {
+    if (contextKey === requestKey) updateState({...state, loading: false, error: failure instanceof Error ? failure.message : 'Notifications could not be loaded.'})
+  }).finally(() => {
+    if (pendingRefresh?.promise === request) pendingRefresh = null
+  })
+
+  pendingRefresh = {key: requestKey, promise: request}
+  return request
+}
+
+const applyChange = (detail: NotificationsChangedDetail) => {
+  if (detail.templeId !== activeTempleId) return
+  const byId = new Map((detail.notifications ?? []).map(item => [item.id, item]))
+  updateState({
+    ...state,
+    data: state.data.map(item => byId.get(item.id) ?? item),
+    unread: detail.unread ?? state.unread,
+  })
+}
+
+const onNotificationsChanged = (event: Event) => {
+  const detail = (event as CustomEvent<NotificationsChangedDetail>).detail
+  if (detail?.templeId && (detail.notifications || detail.unread !== undefined)) {
+    applyChange(detail)
+    return
+  }
+  if (changeTimer !== undefined) window.clearTimeout(changeTimer)
+  const wait = Math.max(300, 2000 - (Date.now() - lastRefreshAt))
+  changeTimer = window.setTimeout(() => { void refresh() }, wait)
+}
+
+const onFocus = () => { void refresh() }
+
+const startLifecycle = () => {
+  if (pollTimer !== undefined || typeof window === 'undefined') return
+  const initial = window.setTimeout(() => { void refresh() }, 0)
+  pollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') void refresh()
+  }, 60_000)
+  window.addEventListener('focus', onFocus)
+  window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
+  // Keep the initial handle with the shared lifecycle so it is cancelled on final unmount.
+  initialTimer = initial
+}
+
+let initialTimer: number | undefined
+const stopLifecycle = () => {
+  if (typeof window === 'undefined') return
+  if (initialTimer !== undefined) window.clearTimeout(initialTimer)
+  if (pollTimer !== undefined) window.clearInterval(pollTimer)
+  if (changeTimer !== undefined) window.clearTimeout(changeTimer)
+  initialTimer = undefined
+  pollTimer = undefined
+  changeTimer = undefined
+  window.removeEventListener('focus', onFocus)
+  window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
+}
+
+const subscribe = (listener: () => void) => {
+  subscribers.add(listener)
+  if (subscribers.size === 1) startLifecycle()
+  return () => {
+    subscribers.delete(listener)
+    if (!subscribers.size) stopLifecycle()
+  }
+}
+
+const setContext = (token: string | null | undefined, templeId: string | undefined) => {
+  const nextKey = token && templeId ? `${token}:${templeId}` : ''
+  if (nextKey === contextKey) return
+  contextKey = nextKey
+  activeToken = token ?? ''
+  activeTempleId = templeId ?? ''
+  lastRefreshAt = 0
+  updateState(emptyState)
+  if (activeToken && activeTempleId && subscribers.size) void refresh()
+}
+
+export const dispatchNotificationsChanged = (detail: NotificationsChangedDetail) => {
+  window.dispatchEvent(new CustomEvent<NotificationsChangedDetail>(NOTIFICATIONS_CHANGED_EVENT, {detail}))
+}
+
+/** One module-wide state and lifecycle shared by AppShell and DashboardHeader. */
 export const useNotifications = () => {
   const {token} = useAuth()
   const {i18n} = useTranslation()
   const {temple} = useActiveTemple()
   const templeId = temple?.id
-  const [records, setRecords] = useState<CommunicationNotification[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [unread, setUnread] = useState(0)
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 
-  const refresh = useCallback(async () => {
-    if (!token || !templeId) { setRecords([]); return }
-    setLoading(true)
-    try {
-      const [response, count] = await Promise.all([communicationsApi.notifications.mine(templeId, {page:1,pageSize:8}), communicationsApi.notifications.unreadCount(templeId)])
-      setRecords(response.data)
-      setUnread(count)
-      setError('')
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Notifications could not be loaded.')
-    } finally { setLoading(false) }
-  }, [token, templeId])
-
-  useEffect(() => {
-    const initial = window.setTimeout(() => void refresh(), 0)
-    const timer = window.setInterval(() => void refresh(), 60_000)
-    const onFocus = () => void refresh()
-    const onNotificationsChanged = () => void refresh()
-    window.addEventListener('focus', onFocus)
-    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
-    return () => { window.clearTimeout(initial); window.clearInterval(timer); window.removeEventListener('focus', onFocus); window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged) }
-  }, [refresh])
-
-  const items = useMemo(() => records.filter(item => item.channel === 'in_app').map(item => mapNotification(item, i18n.resolvedLanguage || i18n.language)), [records, i18n.resolvedLanguage, i18n.language])
+  useEffect(() => { setContext(token, templeId) }, [token, templeId])
 
   const markRead = useCallback(async (id: string) => {
     if (!templeId) return
+    const prior = state.data.find(item => item.id === id)
+    if (prior && (prior.readAt || prior.status === 'read')) return
     try {
       const updated = await communicationsApi.notifications.markRead(templeId, id)
-      setRecords(current => current.map(item => item.id === id ? updated : item))
-      setUnread(await communicationsApi.notifications.unreadCount(templeId))
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+      const unread = Math.max(0, state.unread - 1)
+      dispatchNotificationsChanged({templeId, notifications: [updated], unread})
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not mark this notification as read.')
+      updateState({...state, error: failure instanceof Error ? failure.message : 'Could not mark this notification as read.'})
     }
   }, [templeId])
 
@@ -77,14 +173,16 @@ export const useNotifications = () => {
     if (!templeId) return
     try {
       const {data} = await communicationsApi.notifications.markAllRead(templeId)
-      const byId = new Map(data.map(item => [item.id, item]))
-      setRecords(current => current.map(item => byId.get(item.id) ?? item))
-      setError('')
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+      dispatchNotificationsChanged({templeId, notifications: data, unread: 0})
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Some notifications could not be marked as read.')
+      updateState({...state, error: failure instanceof Error ? failure.message : 'Some notifications could not be marked as read.'})
     }
   }, [templeId])
 
-  return {items, unread, loading, error, refresh, markRead, markAllRead}
+  const items = useMemo(
+    () => snapshot.data.filter(item => item.channel === 'in_app').map(item => mapNotification(item, i18n.resolvedLanguage || i18n.language)),
+    [snapshot.data, i18n.resolvedLanguage, i18n.language],
+  )
+
+  return {items, unread: snapshot.unread, loading: snapshot.loading, error: snapshot.error, refresh, markRead, markAllRead}
 }

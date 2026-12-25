@@ -50,14 +50,18 @@ const validateAnnouncementAudience = async (
             throw ApiError.badRequest("The recipient list contains duplicates.");
         }
         const {rows} = await pool.query<{ id: string }>(
-            `SELECT u.id::text AS id
-             FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.status = 'active'
-               AND u.role = 'family-user'
-               AND u.id::text = ANY ($2::text[])`,
+            `WITH accounts AS (
+                 SELECT u.id::text AS id, u.role, u.status, u."templeId" AS temple_id
+                 FROM public.users u
+                 UNION ALL
+                 SELECT u.id::text AS id, u.role, u.status, pt.id AS temple_id
+                 FROM registration.users u
+                          JOIN registration.temples rt ON rt.id = u.temple_id
+                          JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
+             )
+             SELECT id FROM accounts
+             WHERE temple_id = $1 AND status = 'active' AND role = 'family-user'
+               AND id = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) {
@@ -72,8 +76,8 @@ const validateAnnouncementAudience = async (
         }
         const {rowCount} = await pool.query(
             `SELECT 1
-             FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
@@ -120,6 +124,23 @@ const statuses: AnnouncementStatus[] = [
     "archived",
     "cancelled",
 ];
+
+export const getAnnouncementAccess = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const templeId = getRouteParam(req.params.templeId);
+        if (!templeId) throw ApiError.badRequest("Temple ID is required.");
+        const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
+        res.status(200).json({
+            success: true,
+            data: {
+                canView: permissions.manageAnnouncements !== "none",
+                canManage: permissions.manageAnnouncements === "full" || permissions.manageAnnouncements === "ownTemple",
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
 
 export const listAnnouncements = async (
     req: Request,
@@ -216,26 +237,28 @@ export const listAnnouncementRecipients = async (
         requireAnnouncementManage(permissions);
         const {rows} = await pool.query<{
             id: string;
-            first_name: string;
-            last_name: string;
+            firstName: string;
+            lastName: string;
             village: string | null;
         }>(
-            `SELECT u.id, u.first_name, u.last_name, u.village
+            `SELECT u.id::text AS id, u."firstName", u."lastName", NULL::text AS village
              FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
+             WHERE u."templeId" = $1 AND u.role = 'family-user' AND u.status = 'active'
+             UNION ALL
+             SELECT u.id::text AS id, u.first_name AS "firstName", u.last_name AS "lastName", u.village
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.role = 'family-user'
-               AND u.status = 'active'
-             ORDER BY u.last_name, u.first_name
+             WHERE pt.id = $1 AND u.role = 'family-user' AND u.status = 'active'
+             ORDER BY "lastName", "firstName"
              LIMIT 500`,
             [templeId]
         );
         res.status(200).json({
             success: true,
-            data: rows.map(({id, first_name, last_name, village}) => ({
+            data: rows.map(({id, firstName, lastName, village}) => ({
                 id,
-                name: `${first_name} ${last_name}`.trim(),
+                name: `${firstName} ${lastName}`.trim(),
                 village,
             })),
         });
@@ -257,8 +280,8 @@ export const listAnnouncementVillages = async (
         requireAnnouncementManage(permissions);
         const {rows} = await pool.query<{ village: string }>(
             `SELECT DISTINCT BTRIM(u.village) AS village
-             FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
+             FROM registration.users u
+                      JOIN registration.temples rt ON rt.id = u.temple_id
                       JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
              WHERE pt.id = $1
                AND u.status = 'active'
