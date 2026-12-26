@@ -3,7 +3,7 @@ import ApiError from "./errors.js";
 export type LoginAccountState = {
     role: string;
     status: string;
-    email_verified: boolean;
+    email_verified: boolean | null;
 };
 
 /** Validate login eligibility without changing the account or its stored credentials. */
@@ -28,7 +28,7 @@ export const loginPolicy = (user: LoginAccountState): {pendingApproval: boolean}
         });
     }
 
-    if (!user.email_verified) {
+    if (user.email_verified === false) {
         throw new ApiError(403, "Confirm your email address before signing in.", {
             code: "EMAIL_NOT_VERIFIED",
         });

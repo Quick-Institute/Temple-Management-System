@@ -3,6 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { auth } from "../middleware/auth.js";
 
 import {
+    getAnnouncementAccess,
     listAnnouncements,
     getAnnouncement,
     createAnnouncement,
@@ -52,6 +53,12 @@ const announcementLimiter = rateLimit({
 router.use(announcementLimiter);
 
 // Announcement Management
+
+router.get(
+    "/temples/:templeId/announcements/access",
+    auth,
+    getAnnouncementAccess
+);
 
 router.get(
     "/temples/:templeId/announcements",

@@ -185,18 +185,11 @@ The backend should start at:
 
 `http://localhost:5000`
 
-### 6. Create the database tables
+### 6. Use the existing public database
 
-Apply the schema - every table in `public`, plus the 15 temples the sign-up form offers:
-
-```bash
-cd backend
-npm run seed
-```
-
-Expected output: `Done. temples: 15, users: 0`
-
-To recreate everything from scratch: `npm run reset` (drops the tables first, then re-seeds).
+The application expects its existing PostgreSQL tables in `public`. Application seed commands do not
+create or alter database objects. The checked database lacks storage for email verification, password
+reset, OAuth, and some registration profile fields; those API operations return an explicit `503`.
 
 ### 7. Verify the API
 
@@ -214,10 +207,8 @@ cd backend
 npm run seed:demo
 ```
 
-Six verified, active accounts - one per role the screens are built around - are written to
-`public.users` on *Sri Sambodhi Maha Viharaya*. The passwords are in
-[login-credentials.md](login-credentials.md); the script prints the emails and roles only.
-Idempotent: run it again after changing a name or password and the rows are updated in place.
+The script inserts missing demo accounts into `public.users` and leaves existing rows unchanged.
+The passwords are in [login-credentials.md](login-credentials.md); the script prints emails and roles.
 
 ### 9. Start the frontend
 
@@ -226,10 +217,9 @@ cd frontend
 npm run dev
 ```
 
-Open `http://localhost:5173`. Sign-in and registration now call the API for real: the sign-in screen
-posts to `/api/auth/login`, the registration form to `/api/auth/register`, the emailed link to
-`/api/auth/verify-email`, "send a new link" to `/api/auth/resend-verification`, "Forgot password" to
-`/api/auth/forgot-password`, and the new-password form to `/api/auth/reset-password`.
+Open `http://localhost:5173`. Sign-in posts to `/api/auth/login`. Registration, email verification,
+password reset, and OAuth return explicit unavailable responses until their required storage exists in
+the existing public schema.
 
 The dev server proxies `/api` to `http://localhost:5000` (`vite.config.ts`), so the browser only
 talks to its own origin and no CORS setup is needed in development. `VITE_API_URL` is optional - set
@@ -266,21 +256,21 @@ The admin module shares the same app and port and owns the rest of the surface -
 
 | Method & path                                   | Purpose                                                                                             |
 |-------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `POST /api/auth/register`                       | Register `temple-admin`, `committee-member` or `family-user` (sends a confirmation email)           |
-| `POST /api/auth/login`                          | Sign in with email + password → JWT (role `super-admin` for the seeded Super Administrator)         |
-| `GET/POST /api/auth/verify-email`               | Confirm an email address with the emailed token                                                     |
-| `POST /api/auth/resend-verification`            | Send a fresh confirmation link                                                                      |
-| `POST /api/auth/forgot-password`                | Email a 30-minute reset link (same answer whether or not the address has an account)                |
-| `POST /api/auth/reset-password`                 | Set a new password with that link - single use, no sign-in needed                                   |
+| `POST /api/auth/register`                       | `503` until public verification and full registration profile storage exists                        |
+| `POST /api/auth/login`                          | Sign in with an existing public user email and password                                             |
+| `GET/POST /api/auth/verify-email`               | `503` until public verification-token storage exists                                                |
+| `POST /api/auth/resend-verification`            | `503` until public verification-token storage exists                                                |
+| `POST /api/auth/forgot-password`                | `503` until public password-reset token storage exists                                              |
+| `POST /api/auth/reset-password`                 | `503` until public password-reset token storage exists                                              |
 | `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                             |
 | `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                                      |
-| `GET /api/auth/social/providers`                | Which sign-in providers this deployment is configured for - the buttons are drawn from this         |
-| `GET /api/auth/:provider/status`                | The same for one provider (`google` \| `facebook`): is its button worth drawing?                    |
-| `GET /api/auth/:provider/start`                 | Begin the hand-off: `state` (+ `nonce` and PKCE for Google), redirect out (`?mode=link` to connect) |
-| `GET /api/auth/:provider/callback`              | The provider's answer: verify the identity, decide the account, hand back a one-time code           |
-| `POST /api/auth/:provider/exchange`             | Turn that code into a normal session token (single use, two minutes)                                |
-| `GET` / `DELETE /api/auth/:provider/link`       | Is it connected to this account? / disconnect it (refused if it is the only way in)                 |
-| `GET` / `PUT /api/auth/profile-completion`      | Read / save the details a Google account still owes, against the account itself                     |
+| `GET /api/auth/social/providers`                | Provider sign-in is unavailable while public OAuth storage is absent                               |
+| `GET /api/auth/:provider/status`                | Provider sign-in is unavailable while public OAuth storage is absent                               |
+| `GET /api/auth/:provider/start`                 | Provider sign-in is unavailable while public OAuth storage is absent                               |
+| `GET /api/auth/:provider/callback`              | Provider sign-in is unavailable while public OAuth storage is absent                               |
+| `POST /api/auth/:provider/exchange`             | Provider sign-in is unavailable while public OAuth storage is absent                               |
+| `GET` / `DELETE /api/auth/:provider/link`       | Provider account linking is unavailable while public OAuth storage is absent                       |
+| `GET` / `PUT /api/auth/profile-completion`      | Profile completion is unavailable for fields absent from public.users                              |
 | `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                          |
 | `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries              |
 | `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                          |
@@ -488,11 +478,10 @@ Still on the local demo store (next to integrate): the family-transfer card.
 
 | Script                    | What it does                                                                       |
 |---------------------------|------------------------------------------------------------------------------------|
-| `npm run seed`            | Apply every file in `db/` - all tables in `public` and the 15 temples - idempotent |
-| `npm run seed:demo`       | Create the six demo sign-in accounts (verified + active) - idempotent              |
-| `npm run seed:admin`      | Create or refresh the Super Administrator only - idempotent                        |
+| `npm run seed`            | Insert the Super Administrator only if absent; does not apply schema SQL            |
+| `npm run seed:demo`       | Insert missing demo accounts in `public.users`; existing users are left unchanged   |
+| `npm run seed:admin`      | Insert the Super Administrator only if absent; existing account is left unchanged   |
 | `npm run reset`           | Drop the `public` tables, then re-run `seed`                                       |
-| `npm run migrate:unified` | One-off: copy an old `registration` schema into `public`, then drop it             |
 | `npm run dev`             | Start API with auto-reload (port 5000)                                             |
 
 The frontend is connected to the API: `frontend/src/services/authApi.ts` holds the calls,

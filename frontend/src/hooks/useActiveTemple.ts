@@ -25,6 +25,8 @@ export type MyTemple = {
     status: TempleStatus
     village: string
     district: string
+    /** Resolved by the API from the signed-in account's assignment, never inferred from a label. */
+    isCoAdmin: boolean
 }
 
 /* ---------------------------------------------------------------------------
@@ -99,6 +101,7 @@ const toMineTemple = (row: {
     status: TempleStatus
     village: string | null
     district: string | null
+    access?: {isCoAdmin?: boolean}
 }): MyTemple => ({
     id: row.id,
     name: row.name,
@@ -106,6 +109,7 @@ const toMineTemple = (row: {
     status: row.status,
     village: row.village ?? '',
     district: row.district ?? '',
+    isCoAdmin: row.access?.isCoAdmin === true,
 })
 
 /**
@@ -250,6 +254,7 @@ export const useActiveTemple = (): {
         status: record.status,
         village: record.village,
         district: record.district,
+        isCoAdmin: false,
     }))
 
     const temples = state.temples.length ? state.temples : seeded

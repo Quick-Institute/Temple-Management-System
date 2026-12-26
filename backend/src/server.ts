@@ -15,11 +15,14 @@ if (process.env.NODE_ENV !== "test") {
     connectDB()
         .then(async () => {
             await verifyMailer();
-            /* Temple retention purge is intentionally not started here: it is destructive and
-             * its service is absent. Keep application startup independent of that purge. */
-            startAnnouncementScheduler();
-            /* The deletion window is swept on start, then hourly - see templeRetention. */
-            startTempleRetention();
+            /* These background jobs can publish/archive communications and purge expired temples.
+             * Local verification can disable them to keep existing database records untouched. */
+            if (process.env.TMS_DISABLE_BACKGROUND_JOBS !== "true") {
+                startAnnouncementScheduler();
+                startTempleRetention();
+            } else {
+                console.log("Background jobs disabled by TMS_DISABLE_BACKGROUND_JOBS=true");
+            }
             app.listen(PORT, () => {
                 console.log(`Server running at http://localhost:${PORT}`);
             });

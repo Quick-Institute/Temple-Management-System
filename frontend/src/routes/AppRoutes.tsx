@@ -19,7 +19,7 @@ import {SettingsPage} from '../pages/settings.page'
 import {PlatformSettingsPage} from '../pages/platform-settings.page'
 import {adminRoutes} from './adminRoutes'
 import {authRoutes} from './authRoutes'
-import {AccessDenied, RequirePermission, RequirePermissionShell} from './guards'
+import {AccessDenied, RequireAnnouncementPermissionShell, RequirePermission, RequirePermissionShell} from './guards'
 import {RequireCompleteProfile} from './RequireCompleteProfile'
 import {usePermissions} from '../hooks/usePermissions'
 import {useAuth} from '../context/AuthContext'
@@ -45,7 +45,11 @@ import MyBookingsPage from '../pages/family/MyBookingsPage'
 import MyFamilyPage from '../pages/family/MyFamilyPage'
 import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage'
 import AnnouncementsPage from '../pages/communications/announcements/AnnouncementsPage'
-import NotificationsPage from '../pages/communications/notifications/NotificationsPage'
+const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
+const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
+const NotificationsPage = lazy(() => import('../pages/communications/notifications/NotificationsPage'))
+
+
 //User and  families pages
 // Temple Admin Management Pages
 import FamiliesPage from '../pages/admin/families/FamiliesPage.tsx';
@@ -57,10 +61,6 @@ import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
 import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
-
-const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
-const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
-
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
@@ -317,23 +317,31 @@ export const AppRoutes = () => (
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
             <Route path={adminRoutes.events}
-                   element={<AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading
-                       activities…</div>}><ActivitiesPage/></Suspense></AppShell>}/>
+                   element={
+                    <RequirePermissionShell permission="manageEvents">
+                      <AppShell>
+                        <Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities...</div>}>
+                          <ActivitiesPage />
+                        </Suspense>
+                      </AppShell>
+                    </RequirePermissionShell>
+                  }
+                  />
             <Route
                 path={adminRoutes.announcements}
                 element={
-                    <RequirePermissionShell permission="manageAnnouncements">
+                    <RequireAnnouncementPermissionShell>
                         <AppShell>
                             <AnnouncementsPage/>
                         </AppShell>
-                    </RequirePermissionShell>
+                    </RequireAnnouncementPermissionShell>
                 }
             />
             <Route path={adminRoutes.notifications}
                    element={
-                       <RequirePermissionShell permission="manageAnnouncements">
-                           <AppShell><NotificationsPage/></AppShell>
-                       </RequirePermissionShell>
+                       <RequireAnnouncementPermissionShell>
+                           <AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading notifications…</div>}><NotificationsPage/></Suspense></AppShell>
+                       </RequireAnnouncementPermissionShell>
                    }/>
             <Route path={adminRoutes.families}
                    element={<RequirePermissionShell

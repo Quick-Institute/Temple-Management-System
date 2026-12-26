@@ -48,6 +48,39 @@ export type OAuthStateRow = {
 const ACCOUNT_COLUMNS = `"id", "userId", "provider", "providerAccountId", "providerEmail",
                           "providerEmailVerified", "createdAt", "lastLoginAt"`;
 
+/** OAuth is optional for a deployment that has not installed its existing OAuth tables. */
+export const storageAvailable = async (): Promise<boolean> => {
+    const {rows} = await pool.query<{
+        accounts: string | null;
+        states: string | null;
+        exchangeCodes: string | null;
+        userReferences: boolean;
+    }>(
+        `SELECT to_regclass('public.oauth_accounts')::text AS accounts,
+                to_regclass('public.oauth_states')::text AS states,
+                to_regclass('public.oauth_exchange_codes')::text AS "exchangeCodes",
+                (
+                    SELECT COUNT(*) = 3
+                    FROM (VALUES ('oauth_accounts'), ('oauth_states'), ('oauth_exchange_codes')) AS required(table_name)
+                    WHERE EXISTS (
+                        SELECT 1
+                        FROM pg_constraint c
+                        JOIN pg_attribute source_column
+                          ON source_column.attrelid = c.conrelid AND source_column.attname = 'userId'
+                        JOIN pg_attribute target_column
+                          ON target_column.attrelid = c.confrelid AND target_column.attname = 'id'
+                        WHERE c.conrelid = to_regclass('public.' || required.table_name)
+                          AND c.confrelid = to_regclass('public.users')
+                          AND c.contype = 'f'
+                          AND c.conkey = ARRAY[source_column.attnum]::smallint[]
+                          AND c.confkey = ARRAY[target_column.attnum]::smallint[]
+                    )
+                ) AS "userReferences"`
+    );
+    const row = rows[0];
+    return Boolean(row?.accounts && row.states && row.exchangeCodes && row.userReferences);
+};
+
 /* ------------------------------------------------------------------ states */
 
 export const createState = async (input: {

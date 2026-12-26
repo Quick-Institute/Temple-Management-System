@@ -4,34 +4,22 @@ import * as User from "../src/models/User.js";
 import {hashPassword} from "../src/utils/password.js";
 
 /**
- * Creates the Super Administrator without touching anything else in the database.
+ * Inserts the Super Administrator if absent; an existing account is left unchanged.
  *   npm run seed:admin
  *
- * `npm run seed` already does this (plus the schema and the 15 temples); this script exists for the
- * case where the database is already populated and you only need the account, or you want to reset
- * its password. Safe to run repeatedly: the role check is re-applied and the account is upserted.
+ * This script never applies schema SQL or changes an existing account password or role.
  *
  * Email and password come from backend/.env:
  *   SUPER_ADMIN_EMAIL     default superadmin@quicksolution.lk
  *   SUPER_ADMIN_PASSWORD  no default in code - set it in backend/.env
  */
 const run = async () => {
-    const exists = await pool.query("SELECT to_regclass('users') AS table");
+    const exists = await pool.query("SELECT to_regclass('public.users') AS table");
     if (!exists.rows[0].table) {
-        console.error("users does not exist yet - run `npm run seed` first (it creates the tables).");
+        console.error("public.users does not exist; initialize the approved database separately.");
         process.exitCode = 1;
         return;
     }
-
-    /* Older databases only allow the three sign-up roles, so widen the check before inserting. */
-    console.log("Allowing the super-admin role ...");
-    await pool.query(`
-        ALTER TABLE users
-            DROP CONSTRAINT IF EXISTS users_role_check;
-        ALTER TABLE users
-            ADD CONSTRAINT users_role_check
-                CHECK (role IN ('temple-admin', 'committee-member', 'family-user', 'super-admin'));
-    `);
 
     const email = process.env.SUPER_ADMIN_EMAIL ?? "superadmin@quicksolution.lk";
     const password = process.env.SUPER_ADMIN_PASSWORD ?? "super@2026";

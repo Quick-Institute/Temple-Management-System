@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import pool from "../config/database.js";
+import {eventListOrderBy, type EventListSort} from "../services/eventLifecycle.js";
 
 export type EventStatus =
     | "draft"
@@ -140,13 +141,14 @@ export const findById = async (
 };
 
 export const listByTemple = async (
-    templeId: string
+    templeId: string,
+    sort: EventListSort = "newest_created"
 ): Promise<EventRow[]> => {
     const { rows } = await pool.query<EventRow>(
         `SELECT ${COLUMNS}
          FROM public.communication_events
          WHERE "templeId" = $1
-         ORDER BY "startAt" DESC`,
+         ORDER BY ${eventListOrderBy(sort)}`,
         [templeId]
     );
 

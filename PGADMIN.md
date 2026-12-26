@@ -41,8 +41,9 @@ It takes about 20 minutes.
 There is one schema: `public`. Accounts people register with, the temples they belong to, the
 families, and the audit log all sit in it, so a table is simply `public.users` or `public.temples`.
 
-Earlier versions of this project had a second schema called `registration`. It is gone: `npm run
-migrate:unified` copies anything still in it into `public` and drops it, once.
+The application runtime uses only `public`. Seed commands do not create or migrate schemas.
+Registration verification, password reset, OAuth and some profile fields remain unavailable because
+the inspected public database does not contain their required storage.
 
 ---
 
@@ -375,7 +376,7 @@ SELECT COUNT(*)
 FROM public.temples;
 
 -- the last few people who signed up
-SELECT id, email, role, email_verified, created_at
+SELECT "id", "email", "role", "status", "createdAt" FROM public.users;
 FROM public.users
 ORDER BY created_at DESC
 LIMIT 20;
@@ -415,8 +416,7 @@ Stop `npm run dev`, close extra query tabs, and try again.
 | `could not connect to server: Connection refused`                                                                                                                      | PostgreSQL is not running. Windows: start the `postgresql-x64-18` service. macOS: `brew services start postgresql@18`. Linux: `sudo systemctl start postgresql`                                                                                                                                                                                                                                                                                         |
 | `database "temple_management" does not exist`                                                                                                                          | You skipped Step 3, or the name is spelled differently                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `database "temple_db" does not exist`                                                                                                                                  | `.env` still has the example name. Write the database you really made                                                                                                                                                                                                                                                                                                                                                                                   |
-| `schema "registration" does not exist`                                                                                                                                 | An older build of the backend is running against a database that was already folded into `public`. Pull the latest code and run `npm run seed`. The other way round - an old database, new code - is fixed by `npm run migrate:unified`                                                                                                                                                                                                                 |
-| `relation "temples" does not exist`                                                                                                                                    | The tables were never created in this database. Run Step 4 (`npm run seed`) and check `.env` points at `temple_management`                                                                                                                                                                                                                                                                                                                              |
+| `relation "public.temples" does not exist`                                                                                                                             | The existing database is not initialized for this application. `npm run seed` does not apply schema SQL; use the separately approved database setup process.                                                                                                                                                                                                                                                                                              |
 | The table list looks empty                                                                                                                                             | The list is old. Refresh: `F5` in pgAdmin, `Ctrl+F5` / `⌘F5` in DataGrip                                                                                                                                                                                                                                                                                                                                                                                |
 | DataGrip shows only `public`                                                                                                                                           | Correct - the project has only that one schema. If the table list looks empty, click **Reload** on the data source                                                                                                                                                                                                                                                                                                                                      |
 | DataGrip says driver files are missing                                                                                                                                 | Click **Download missing driver files** (needs internet once)                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -438,7 +438,7 @@ Tick these off as you go:
 - [x] My program (pgAdmin 4 or DataGrip) connects to `localhost:5432` as `postgres`
 - [x] `SELECT version();` shows `PostgreSQL 18`
 - [x] The database `temple_management` exists
-- [x] `npm run seed` printed `Done. temples: 15, users: 0`
+- [x] `npm run seed` uses public tables only and does not apply schema SQL
 - [x] The `public` tables are visible: `users`, `temples`, `email_verification_tokens`, `families`
 - [x] `Schemas` shows `public` only - no `registration`
 - [x] `backend/.env` has `DATABASE_URL` pointing at `localhost:5432/temple_management`

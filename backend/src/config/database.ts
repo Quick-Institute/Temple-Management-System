@@ -2,7 +2,7 @@ import "dotenv/config";
 import {Pool, type PoolConfig} from "pg";
 
 /**
- * The one PostgreSQL pool for the backend: the admin module and the registration module both use it.
+ * The one PostgreSQL pool for the backend. Runtime queries resolve only against public.
  *
  * Local:
  *   postgresql://postgres:YOUR_PASSWORD@localhost:5432/temple_management
@@ -30,6 +30,8 @@ const sslRequired =
 
 const config: PoolConfig = {
     connectionString,
+    /* Unqualified legacy queries are resolved against the sole application schema. */
+    options: "-c search_path=public",
     /* A serverless function should hold one or two connections, not ten: the pooler is shared. */
     max: Number(process.env.DB_POOL_MAX ?? 10),
     idleTimeoutMillis: 30_000,

@@ -1,6 +1,5 @@
 ﻿import type {NextFunction, Request, Response} from "express";
 import {
-    recordPlatformEventAccess,
     requireEventManage,
     requireEventParticipation,
     requireEventView,
@@ -15,7 +14,7 @@ import {notifyCommunicationAudience} from "../services/announcementNotification.
 import pool from "../config/database.js";
 import {logCommunicationAudit} from "../services/communicationAudit.service.js";
 import {randomUUID} from "node:crypto";
-import {canTransitionEventStatus} from "../services/eventLifecycle.js";
+import {canTransitionEventStatus, isEventCompletionDue, isEventListSort, type EventListSort} from "../services/eventLifecycle.js";
 
 const EVENT_STATUSES: EventStatus[] = ["draft", "scheduled", "published", "cancelled", "completed"];
 
@@ -32,23 +31,9 @@ const validateEventAudience = async (
     }
     if (type === "public") return {type: "public"};
     if (type === "village") {
-        const village = typeof audience.village === "string" ? audience.village.trim() : "";
-        if (!village || village.length > 150) {
-            throw ApiError.badRequest("Select a village for this event.");
-        }
-        const {rowCount} = await pool.query(
-            `SELECT 1
-             FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.status = 'active'
-               AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($2)
-             LIMIT 1`,
-            [templeId, village]
-        );
-        if (!rowCount) throw ApiError.badRequest("The selected village has no active community accounts in this temple.");
-        return {...audience, type, village};
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
     }
     if (type === "specific_families") {
         const rawIds = Array.isArray(audience.userIds) ? audience.userIds : [];
@@ -58,20 +43,50 @@ const validateEventAudience = async (
         const userIds = [...new Set(rawIds as string[])];
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
         const {rows} = await pool.query<{ id: string }>(
-            `SELECT u.id::text AS id
-             FROM public.users u
-                      JOIN public."temples" rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.status = 'active'
-               AND u.role = 'family-user'
-               AND u.id::text = ANY ($2::text[])`,
+            `SELECT u."id"::text AS id FROM public.users u
+             WHERE LOWER(u."status") = 'active' AND u."role" = 'family-user'
+               AND u."templeId"::text = $1::text AND u."id"::text = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) throw ApiError.badRequest("Every selected recipient must be an active family account belonging to this temple.");
         return {...audience, type, userIds};
     }
     return {...audience, type};
+};
+
+export const listEventAudienceRecipients = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const templeId = getRouteParam(req, "templeId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventManage(permissions);
+        const {rows} = await pool.query<{id: string; firstName: string; lastName: string; village: string | null}>(
+            `SELECT u."id"::text AS id, u."firstName" AS "firstName", u."lastName" AS "lastName", NULL::text AS village
+             FROM public.users u
+             WHERE u."templeId"::text = $1::text AND LOWER(u."status") = 'active' AND u."role" = 'family-user'
+             ORDER BY "lastName", "firstName"
+             LIMIT 500`, [templeId]
+        );
+        res.json({success: true, data: rows.map(({id, firstName, lastName, village}) => ({id, name: `${firstName} ${lastName}`.trim(), village}))});
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const listEventAudienceVillages = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
+        const templeId = getRouteParam(req, "templeId");
+        const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
+        requireEventManage(permissions);
+        const {rows} = await pool.query<{village: string}>(
+            `SELECT NULL::text AS village WHERE FALSE`
+        );
+        res.json({success: true, data: rows.map((row) => row.village)});
+    } catch (error) {
+        next(error);
+    }
 };
 
 const publicEventDetails = (event: Event.EventRow) => ({
@@ -88,7 +103,6 @@ const publicEventDetails = (event: Event.EventRow) => ({
 
 const permittedEventDetails = (event: Event.EventRow, role: string) => {
     if (role === "templeAdmin" || role === "coAdmin") return Event.publicEvent(event);
-    if (role === "superAdmin") return Event.publicEvent(event);
     return {
         id: event.id,
         templeId: event.templeId,
@@ -204,23 +218,30 @@ export const listEvents = async (
             throw ApiError.badRequest("Temple ID is required.");
         }
 
+        const requestedSort = req.query.sort;
+        if (requestedSort !== undefined && !isEventListSort(requestedSort)) {
+            throw ApiError.badRequest("Invalid event sort option.");
+        }
+        const sort: EventListSort = isEventListSort(requestedSort) ? requestedSort : "newest_created";
+
         const permissions = await resolveEventPermissions(
             req as AuthedRequest,
             templeId
         );
         requireEventView(permissions);
 
-        const events = (await Event.listByTemple(templeId)).filter((event) =>
+        const events = (await Event.listByTemple(templeId, sort)).filter((event) =>
             canViewEvent(event, permissions.role, user.id, permissions.village)
         );
-        if (permissions.role === "superAdmin") {
-            await Promise.all(events.map((event) => recordPlatformEventAccess(permissions, user.id, event.id, "platform_list_viewed", {status: event.status})));
-        }
-
         res.status(200).json({
             success: true,
             count: events.length,
             data: events.map((event) => permittedEventDetails(event, permissions.role)),
+            permissions: {
+                canViewEvents: permissions.canViewEvents,
+                canManageEvents: permissions.canManageEvents,
+                canParticipate: permissions.canParticipate,
+            },
         });
     } catch (error) {
         handleError(next, error);
@@ -255,8 +276,6 @@ export const getEvent = async (
         if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) {
             throw ApiError.notFound("Event not found.");
         }
-        await recordPlatformEventAccess(permissions, user.id, event.id, "platform_event_viewed", {status: event.status});
-
         res.status(200).json({
             success: true,
             data: permittedEventDetails(event, permissions.role),
@@ -640,7 +659,7 @@ export const updateEvent = async (
 
         if (Object.hasOwn(body, "status")) {
             input.status = body.status as EventStatus;
-            if (input.status === "completed" && (!existing.endAt || existing.endAt > new Date())) {
+            if (input.status === "completed" && !isEventCompletionDue(existing.status, existing.endAt)) {
                 throw ApiError.badRequest("An event can be completed after its end time.");
             }
             if (input.status === "scheduled") {
@@ -673,7 +692,7 @@ export const updateEvent = async (
             if (input.status && !canTransitionEventStatus(lockedEvent.status, input.status)) {
                 throw ApiError.badRequest(`An event cannot move from ${lockedEvent.status} to ${input.status}.`);
             }
-            if (input.status === "completed" && (!lockedEvent.endAt || lockedEvent.endAt > new Date())) {
+            if (input.status === "completed" && !isEventCompletionDue(lockedEvent.status, lockedEvent.endAt)) {
                 throw ApiError.badRequest("An event can be completed after its end time.");
             }
             updated = await Event.update(templeId, eventId, input, client);
@@ -811,30 +830,27 @@ export const eventRegistrations = async (req: Request, res: Response, next: Next
         requireEventView(permissions);
         const event = await Event.findById(templeId, eventId);
         if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
-        await recordPlatformEventAccess(permissions, user.id, eventId, "platform_registrations_viewed");
         const admin = permissions.canManageEvents;
         const {rows} = await pool.query(
-            `SELECT r."id",
+            `WITH users AS (
+                 SELECT "id"::text AS id, "firstName" AS first_name, "lastName" AS last_name, "email"
+                 FROM public.users
+             )
+             SELECT r."id",
                     r."eventId",
                     r."userId",
                     r."status",
                     r."createdAt",
-                    NULLIF(TRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS "participantName",
-                    u."email"                                                       AS "participantEmail"
+                    NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS "participantName",
+                    u."email" AS "participantEmail"
              FROM public.event_registrations r
-                      LEFT JOIN public.users u ON u."id"::text = r."userId"
+                      LEFT JOIN users u ON u.id = r."userId"
              WHERE r."templeId" = $1
                AND r."eventId" = $2 ${admin ? "" : "AND r.\"userId\" = $3"}
              ORDER BY r."createdAt"`,
             admin ? [templeId, eventId] : [templeId, eventId, user.id]
         );
-        const data = permissions.role === "superAdmin" ? rows.map(({id, eventId, status, createdAt}) => ({
-            id,
-            eventId,
-            status,
-            createdAt
-        })) : rows;
-        res.json({success: true, data});
+        res.json({success: true, data: rows});
     } catch (error) {
         next(error);
     }
@@ -850,11 +866,13 @@ export const registerForEvent = async (req: Request, res: Response, next: NextFu
         let event = await Event.findById(templeId, eventId);
         if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
         if (event.status !== "published") throw ApiError.badRequest("Registration is closed for this event.");
+        if (event.endAt && event.endAt <= new Date()) throw ApiError.badRequest("Registration is closed because the event has ended.");
         if (event.registrationDeadline && event.registrationDeadline <= new Date()) throw ApiError.badRequest("The registration deadline has passed.");
         await client.query("BEGIN");
         const lockedEvent = await Event.findById(templeId, eventId, client, true);
         if (!lockedEvent || !canViewEvent(lockedEvent, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
         if (lockedEvent.status !== "published") throw ApiError.badRequest("Registration is closed for this event.");
+        if (lockedEvent.endAt && lockedEvent.endAt <= new Date()) throw ApiError.badRequest("Registration is closed because the event has ended.");
         if (lockedEvent.registrationDeadline && lockedEvent.registrationDeadline <= new Date()) throw ApiError.badRequest("The registration deadline has passed.");
         event = lockedEvent;
         const existing = await client.query(`SELECT "id"
@@ -1071,7 +1089,6 @@ export const eventHistory = async (req: Request, res: Response, next: NextFuncti
         requireEventManage(permissions);
         const event = await Event.findById(templeId, eventId);
         if (!event || !canViewEvent(event, permissions.role, user.id, permissions.village)) throw ApiError.notFound("Event not found.");
-        await recordPlatformEventAccess(permissions, user.id, eventId, "platform_history_viewed");
         const {rows} = await pool.query(`SELECT *
                                          FROM public.event_history
                                          WHERE "templeId" = $1
@@ -1147,7 +1164,8 @@ export const myEventActivity = async (req: Request, res: Response, next: NextFun
 
 export const eventReport = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const user = getUser(req), templeId = getRouteParam(req, "templeId");
+        getUser(req);
+        const templeId = getRouteParam(req, "templeId");
         const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
         requireEventManage(permissions);
         const {rows} = await pool.query(`SELECT e."id",
@@ -1164,7 +1182,6 @@ export const eventReport = async (req: Request, res: Response, next: NextFunctio
                                          WHERE e."templeId" = $1
                                          GROUP BY e."id"
                                          ORDER BY e."startAt" DESC`, [templeId]);
-        if (permissions.role === "superAdmin") await Promise.all(rows.map((row) => recordPlatformEventAccess(permissions, user.id, String(row.id), "platform_report_viewed")));
         res.json({success: true, data: rows});
     } catch (error) {
         next(error);
