@@ -13,12 +13,14 @@ import type {RoleKey} from '../data/permissions'
 import {usePermissions} from '../hooks/usePermissions'
 import {type ShellFooter, ShellFooterContext} from './useShellFooter'
 import {useActiveTemple} from '../hooks/useActiveTemple'
+import {useRailCollapsed} from '../hooks/useRailCollapsed'
 import {ProfileIncompleteBanner} from '../components/ProfileIncompleteBanner'
 import {PendingApprovalBanner} from '../components/PendingApprovalBanner'
 import {assignedTemplesFor} from '../data/templeAccess'
 import {LanguageToggle} from '../components/LanguageToggle'
 import {useTranslation} from 'react-i18next'
 import {useAuth} from '../context/AuthContext'
+import {isRoleUnconfirmed, useProfileCompletion} from '../data/profileCompletion'
 import {adminRoutes} from '../routes/adminRoutes'
 import {authRoutes} from '../routes/authRoutes'
 import {UserAvatar} from '../components/UserAvatar'
@@ -50,6 +52,14 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
     const {t} = useTranslation()
     const {user, signOut} = useAuth()
     const {can, role, roleLabel: roleLabelFromMatrix} = usePermissions()
+    /*
+     * "Family Member" in this bar is the value the API stores for every provider sign-up, not an
+     * answer the person gave: the role is only chosen on the profile portal. Until that is saved the
+     * chip says the role is still open rather than presenting the placeholder as a fact.
+     */
+    const {draft: profileDraft} = useProfileCompletion()
+    const rolePending = isRoleUnconfirmed(profileDraft)
+    const roleText = rolePending ? t('shell.rolePending') : (user?.roleLabel ?? 'Temple Admin')
     /* The platform administrator holds the whole register, not one temple - see the chip below. */
     const isPlatform = role === 'superAdmin'
     const [registered, setRegistered] = useState<number | null>(null)
@@ -78,26 +88,11 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
             live = false
         }
     }, [isPlatform])
-    /* The desktop rail folds to an icon strip; the choice survives a reload. */
-    const [railCollapsed, setRailCollapsed] = useState(() => {
-        try {
-            return localStorage.getItem('tms.rail.collapsed') === '1'
-        } catch {
-            return false
-        }
-    })
-
-    const toggleRail = () => {
-        setRailCollapsed((current) => {
-            const next = !current
-            try {
-                localStorage.setItem('tms.rail.collapsed', next ? '1' : '0')
-            } catch {
-                /* private mode - collapsing still works for this session */
-            }
-            return next
-        })
-    }
+    /*
+     * The desktop rail folds to an icon strip; the choice survives a reload. The state lives in
+     * useRailCollapsed so the screens that draw their own <Sidebar> fold with the same answer.
+     */
+    const {collapsed: railCollapsed, toggle: toggleRail} = useRailCollapsed()
     const [menu, setMenu] = useState(false)
     const [bell, setBell] = useState(false)
     const bellRef = useRef<HTMLDivElement>(null)
@@ -548,7 +543,7 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                         <span
                                             className="block text-[0.82rem] leading-tight font-semibold text-ink">{user?.shortName ?? 'Temple Admin'}</span>
                                         <span
-                                            className="block text-[0.68rem] leading-tight text-muted">{user?.roleLabel ?? 'Temple Admin'}</span>
+                                            className="block text-[0.68rem] leading-tight text-muted">{roleText}</span>
                                     </span>
                                         <ChevronDown size={15} className="hidden text-muted md:block"/>
                                     </button>
@@ -570,16 +565,23 @@ export const AppShell = ({children, footer}: { children: ReactNode; footer?: Rea
                                                         className="block truncate text-[0.72rem] text-muted">{user?.identifier ?? '-'}</span>
                                                 </span>
                                                 </div>
-                                                <div
-                                                    className="mt-2 flex items-center gap-1.5 text-[0.72rem] text-muted">
-                                                    <Landmark size={13}
-                                                              strokeWidth={1.8}/> {user?.templeName ?? 'Sri Sambodhi Maha Viharaya'}
-                                                </div>
+                                                {/* No temple line before a temple is chosen - "Temple not set"
+                                                    is a placeholder, and the old fallback printed a seeded one. */}
+                                                {!rolePending && user?.templeName && user.templeName !== 'Temple not set' && (
+                                                    <div
+                                                        className="mt-2 flex items-center gap-1.5 text-[0.72rem] text-muted">
+                                                        <Landmark size={13}
+                                                                  strokeWidth={1.8}/> {user.templeName}
+                                                    </div>
+                                                )}
                                                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                                 <span
-                                                    className="badge badge-muted text-[0.68rem]">{roleLabelFromMatrix}</span>
-                                                    <span
-                                                        className="badge badge-muted text-[0.68rem]">{can('manageUserRoles') ? 'Can manage users' : 'Own temple only'}</span>
+                                                    className="badge badge-muted text-[0.68rem]">{rolePending ? roleText : roleLabelFromMatrix}</span>
+                                                    {/* No scope to promise before a role is chosen. */}
+                                                    {!rolePending && (
+                                                        <span
+                                                            className="badge badge-muted text-[0.68rem]">{can('manageUserRoles') ? 'Can manage users' : 'Own temple only'}</span>
+                                                    )}
                                                 </div>
                                             </div>
 

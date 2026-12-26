@@ -1,17 +1,19 @@
-// Reference-design sample data. Replace these exports with API data when available.
-export const summaryCards = [
+// Card definitions for the family dashboard. The values come from GET /api/dashboard/family.
+import type {FamilyDashboardData, FeedItem} from '../../services/dashboardApi';
+
+export const summaryCards = (data?: FamilyDashboardData) => [
     {
         title: 'My Temple',
-        value: 'Kataragama Temple',
-        detail: 'Kataragama, Monaragala',
+        value: data ? data.temple?.name ?? 'Not assigned' : '-',
+        detail: data?.temple?.location || 'No location yet',
         icon: 'landmark',
         tone: 'mint',
-        to: '/temple-information',
+        to: '/temple',
         location: true
     },
     {
         title: 'Upcoming Dana',
-        value: '1 Booking',
+        value: data ? `${data.upcomingDanaCount} ${data.upcomingDanaCount === 1 ? 'Booking' : 'Bookings'}` : '-',
         detail: 'In next 7 days',
         icon: 'calendar-days',
         tone: 'mint',
@@ -19,7 +21,7 @@ export const summaryCards = [
     },
     {
         title: 'Family Members',
-        value: '4 Registered',
+        value: data ? `${data.memberCount} Registered` : '-',
         detail: 'Family accounts',
         icon: 'users',
         tone: 'green',
@@ -27,23 +29,13 @@ export const summaryCards = [
     },
     {
         title: 'Upcoming Events',
-        value: '3 This month',
+        value: data ? `${data.eventsThisMonth} This month` : '-',
         detail: 'At your temple',
         icon: 'calendar-days',
         tone: 'purple',
-        to: '/events'
+        to: '/my-events'
     },
 ];
-export const booking = {
-    day: '15',
-    month: 'NOV',
-    year: '2026',
-    title: 'Morning Dana',
-    temple: 'Kataragama Temple',
-    time: '8:00 AM - 9:00 AM',
-    status: 'Pending',
-    message: 'Your booking request has been submitted. You will be notified once it is approved.'
-};
 export const actions = [
     {
         title: 'Book a Dana',
@@ -59,62 +51,25 @@ export const actions = [
         tone: 'blue',
         to: '/my-bookings'
     },
-    {title: 'View Events', detail: 'See upcoming events', icon: 'calendar-check', tone: 'orange', to: '/events'},
+    {title: 'View Events', detail: 'See upcoming events', icon: 'calendar-check', tone: 'orange', to: '/my-events'},
     {
         title: 'Temple Information',
         detail: 'Explore your temple',
         icon: 'landmark-dome',
         tone: 'purple',
-        to: '/temple-information'
+        to: '/temple'
     },
 ];
-export const events = [
-    {
-        id: 'dhamma-sermon',
-        day: '22',
-        month: 'OCT',
-        title: 'Dhamma Sermon',
-        temple: 'Kataragama Temple',
-        time: '10:00 AM - 12:00 PM',
-        image: '/event-1.png',
-        alt: 'White lotus blossom',
-        status: 'Upcoming'
-    },
-    {
-        id: 'poson-programme',
-        day: '28',
-        month: 'OCT',
-        title: 'Poson Programme',
-        temple: 'Kataragama Temple',
-        time: '06:00 PM - 08:00 PM',
-        image: '/event-2.png',
-        alt: 'Buddhist flags beside a temple stupa',
-        status: 'Upcoming'
-    },
+export const eventImages = [
+    {image: '/event-1.png', alt: 'White lotus blossom'},
+    {image: '/event-2.png', alt: 'Buddhist flags beside a temple stupa'},
 ];
-export const notifications = [
-    {
-        id: 'booking',
-        title: 'Your dana booking request has been received.',
-        detail: '15 Nov 2026 · Morning Dana · Kataragama Temple',
-        time: '10:15 AM',
-        icon: 'file-lines',
-        tone: 'gold'
-    },
-    {
-        id: 'event',
-        title: 'New event added: Dhamma Sermon.',
-        detail: '22 Oct 2026 · Kataragama Temple',
-        time: '08:30 AM',
-        icon: 'calendar-days',
-        tone: 'purple'
-    },
-    {
-        id: 'family',
-        title: 'Your new family member account has been approved.',
-        detail: 'Nimal Perera · Family Member',
-        time: 'Yesterday',
-        icon: 'users',
-        tone: 'green'
-    },
-];
+
+export const feedStyle: Record<FeedItem['kind'], { icon: string; tone: string }> = {
+    booking: {icon: 'file-lines', tone: 'gold'},
+    event: {icon: 'calendar-days', tone: 'purple'},
+    family: {icon: 'users', tone: 'green'},
+    temple: {icon: 'users', tone: 'green'},
+    user: {icon: 'users', tone: 'green'},
+    notice: {icon: 'calendar-days', tone: 'purple'},
+};

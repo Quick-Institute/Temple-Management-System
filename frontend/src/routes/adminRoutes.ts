@@ -32,6 +32,8 @@ export const adminRoutes = {
     users: '/user-management',
     reports: '/reports',
     settings: '/settings',
+    /* The Super Administrator's system-wide console, kept apart from the personal /settings. */
+    platformSettings: '/platform-settings',
 } as const
 
 /** The module ids the placeholder screens are keyed by. */

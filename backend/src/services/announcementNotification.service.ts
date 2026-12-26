@@ -1,9 +1,11 @@
 ﻿import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
+import { allowsNotice, normalisePreferences } from "../utils/notificationPreferences.js";
 
 type Recipient = {
     id: string;
+    preferences: unknown;
 };
 
 type DispatchInput = {
@@ -23,6 +25,9 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
     let eligibleRecipients = 0;
     let createdNotifications = 0;
     let duplicatesSkipped = 0;
+    /* How many notices a person's own switches kept back - the visible proof the page is wired. */
+    let bellSuppressed = 0;
+    let emailSuppressed = 0;
     const failedRecipients: string[] = [];
     try {
         const details = input.audienceDetails ?? {};
@@ -77,6 +82,13 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
             }
         }
         if (failedRecipients.length) throw new Error(`Notification dispatch failed for ${failedRecipients.length} recipient(s).`);
+        if (bellSuppressed || emailSuppressed) {
+            console.info(
+                `[notifications] ${input.entityType} ${input.entityId}: ` +
+                `${eligibleRecipients} eligible, ${createdNotifications} in-app created, ` +
+                `${bellSuppressed} bell(s) off, ${emailSuppressed} email(s) off by preference.`
+            );
+        }
         await DispatchAttempt.finish(attempt.id, {
             status: "completed",
             eligibleRecipients,
@@ -91,6 +103,8 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         throw error;
     }
 };
+
+
 
 export const notifyPublishedAnnouncement = async (input: {
     templeId: string;

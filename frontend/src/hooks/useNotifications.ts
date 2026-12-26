@@ -1,28 +1,35 @@
-import {useCallback, useEffect, useMemo, useSyncExternalStore} from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  useRef,
+  useState,
+} from 'react'
 import {useActiveTemple} from './useActiveTemple'
 import {useAuth} from '../context/AuthContext'
-import {communicationsApi, type CommunicationNotification} from '../services/communicationsApi'
+import {type CommunicationNotification, communicationsApi} from '../services/communicationsApi'
 import {notificationDestination} from './notificationDestination.mjs'
 import {useTranslation} from 'react-i18next'
 
 export const NOTIFICATIONS_CHANGED_EVENT = 'tms:notifications-changed'
 
 export type NotificationItem = {
-  id: string
-  title: string
-  body: string
-  time: string
-  read: boolean
-  to: string
+    id: string
+    title: string
+    body: string
+    time: string
+    read: boolean
+    to: string
 }
 
 export const mapNotification = (item: CommunicationNotification, locale = 'en'): NotificationItem => ({
-  id: item.id,
-  title: item.title,
-  body: item.message,
-  time: new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(item.createdAt)),
-  read: Boolean(item.readAt) || item.status === 'read',
-  to: notificationDestination(item.relatedEntityType, item.relatedEntityId),
+    id: item.id,
+    title: item.title,
+    body: item.message,
+    time: new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(item.createdAt)),
+    read: Boolean(item.readAt) || item.status === 'read',
+    to: notificationDestination(item.relatedEntityType, item.relatedEntityId),
 })
 
 export type NotificationsChangedDetail = {
@@ -148,41 +155,83 @@ export const dispatchNotificationsChanged = (detail: NotificationsChangedDetail)
 
 /** One module-wide state and lifecycle shared by AppShell and DashboardHeader. */
 export const useNotifications = () => {
-  const {token} = useAuth()
+  const {token, user} = useAuth()
   const {i18n} = useTranslation()
   const {temple} = useActiveTemple()
   const templeId = temple?.id
+  const scoped = Boolean(templeId) && user?.role !== 'superAdmin'
+
+  useEffect(() => {
+    setContext(token, scoped ? templeId : undefined)
+  }, [token, scoped, templeId])
+
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 
-  useEffect(() => { setContext(token, templeId) }, [token, templeId])
-
-  const markRead = useCallback(async (id: string) => {
-    if (!templeId) return
-    const prior = state.data.find(item => item.id === id)
-    if (prior && (prior.readAt || prior.status === 'read')) return
-    try {
-      const updated = await communicationsApi.notifications.markRead(templeId, id)
-      const unread = Math.max(0, state.unread - 1)
-      dispatchNotificationsChanged({templeId, notifications: [updated], unread})
-    } catch (failure) {
-      updateState({...state, error: failure instanceof Error ? failure.message : 'Could not mark this notification as read.'})
-    }
-  }, [templeId])
-
-  const markAllRead = useCallback(async () => {
-    if (!templeId) return
-    try {
-      const {data} = await communicationsApi.notifications.markAllRead(templeId)
-      dispatchNotificationsChanged({templeId, notifications: data, unread: 0})
-    } catch (failure) {
-      updateState({...state, error: failure instanceof Error ? failure.message : 'Some notifications could not be marked as read.'})
-    }
-  }, [templeId])
-
   const items = useMemo(
-    () => snapshot.data.filter(item => item.channel === 'in_app').map(item => mapNotification(item, i18n.resolvedLanguage || i18n.language)),
-    [snapshot.data, i18n.resolvedLanguage, i18n.language],
+    () => snapshot.data
+      .filter(item => item.channel === 'in_app')
+      .map(item => mapNotification(item, i18n.resolvedLanguage || i18n.language)),
+    [snapshot.data, i18n.resolvedLanguage, i18n.language]
   )
 
-  return {items, unread: snapshot.unread, loading: snapshot.loading, error: snapshot.error, refresh, markRead, markAllRead}
+  const markRead = useCallback(async (id: string) => {
+    if (!scoped || !templeId) return
+
+    try {
+      const updated = await communicationsApi.notifications.markRead(templeId, id)
+      const unread = await communicationsApi.notifications.unreadCount(templeId)
+
+      if (activeTempleId === templeId) {
+        updateState({
+          ...state,
+          data: state.data.map(item => item.id === id ? updated : item),
+          unread,
+          error: '',
+        })
+      }
+    } catch (failure) {
+      updateState({
+        ...state,
+        error: failure instanceof Error
+          ? failure.message
+          : 'Could not mark this notification as read.',
+      })
+    }
+  }, [scoped, templeId])
+
+  const markAllRead = useCallback(async () => {
+    if (!scoped || !templeId) return
+
+    try {
+      const {data} = await communicationsApi.notifications.markAllRead(templeId)
+
+      if (activeTempleId === templeId) {
+        const byId = new Map(data.map(item => [item.id, item]))
+
+        updateState({
+          ...state,
+          data: state.data.map(item => byId.get(item.id) ?? item),
+          unread: 0,
+          error: '',
+        })
+      }
+    } catch (failure) {
+      updateState({
+        ...state,
+        error: failure instanceof Error
+          ? failure.message
+          : 'Some notifications could not be marked as read.',
+      })
+    }
+  }, [scoped, templeId])
+
+  return {
+    items,
+    unread: scoped ? snapshot.unread : 0,
+    loading: scoped && snapshot.loading,
+    error: snapshot.error,
+    refresh,
+    markRead,
+    markAllRead,
+  }
 }

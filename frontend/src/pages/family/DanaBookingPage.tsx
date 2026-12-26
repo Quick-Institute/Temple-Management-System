@@ -1,12 +1,13 @@
-import type {FormEvent, ReactNode} from 'react';
-import {useEffect, useMemo, useState} from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import '../../components/dashboard/dashboard-fonts.css';
-import {Link, Navigate, useLocation, useNavigate} from 'react-router-dom';
-import {Icon} from '@iconify/react';
-import {bookDanaSlot, formatDanaDate, getDanaAvailability} from '../../components/dana-schedule/danaService';
-import type {UserPageProps} from '../../types';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Icon } from '@iconify/react';
+import { bookDanaSlot, formatDanaDate, getDanaAvailability } from '../../components/dana-schedule/danaService';
+import type { UserPageProps } from '../../types';
 
 const STORAGE_KEY = 'danaBookingSelection';
+const CONFIRMATION_STORAGE_KEY = 'danaBookingConfirmation';
 const PHONE_PATTERN = /^\+?[0-9][0-9\s-]{7,16}$/;
 const LOTUS_SRC = '/SVG/lotus_main.svg';
 
@@ -42,12 +43,14 @@ function readSelection(state) {
 }
 
 /* Participants are people attending; the limit follows the selected slot's capacity (e.g. 15 for Midday). */
-const getMaxParticipants = (slot) => Math.max(1, slot?.capacity ?? 1);
-
+/* Maximum participants depend on the selected Dana type. */
+/* Maximum participants depend on the selected Dana session. */
+const getMaxParticipants = (slot) =>
+    slot?.id === 'morning' ? 8 : 10;
 const inputBox = 'flex h-9 items-center gap-2.5 rounded-lg border bg-white px-3 text-[14px] font-semibold text-[#17323f] transition-shadow focus-within:ring-2 focus-within:ring-[#46a6c9]/50';
 const stepBtn = 'flex w-10 items-center justify-center text-[#143d52] hover:bg-[#edf2f3] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3997b9] disabled:cursor-not-allowed disabled:text-[#aec4cf]';
 
-function Field({label, required = false, error, htmlFor, children}: {
+function Field({ label, required = false, error, htmlFor, children }: {
     label: string;
     required?: boolean;
     error?: string;
@@ -65,10 +68,10 @@ function Field({label, required = false, error, htmlFor, children}: {
     );
 }
 
-function DetailRow({icon, label, value}) {
+function DetailRow({ icon, label, value }) {
     return (
         <div className="grid grid-cols-[20px_68px_1fr] items-center gap-x-2.5 text-[14px] leading-5 text-[#17323f]">
-            <Icon icon={icon} aria-hidden="true" className="size-5 text-[#143d52]"/>
+            <Icon icon={icon} aria-hidden="true" className="size-5 text-[#143d52]" />
             <span className="font-bold">{label}</span>
             <span className="font-medium text-[#2d424c]">{value}</span>
         </div>
@@ -81,7 +84,7 @@ interface BookingErrors {
     participants?: string;
 }
 
-export default function DanaBookingPage({user}: UserPageProps) {
+export default function DanaBookingPage({ user }: UserPageProps) {
     const location = useLocation();
     const navigate = useNavigate();
     const selection = useMemo(() => readSelection(location.state), [location.state]);
@@ -104,7 +107,7 @@ export default function DanaBookingPage({user}: UserPageProps) {
     useEffect(() => {
         if (!templeId || !date || !slot) return undefined;
         let ignore = false;
-        getDanaAvailability({templeId, date})
+        getDanaAvailability({ templeId, date })
             .then((slots) => {
                 const fresh = slots.find((s) => s.id === slot.id);
                 if (!ignore && fresh) setAvailable(fresh.available);
@@ -116,7 +119,7 @@ export default function DanaBookingPage({user}: UserPageProps) {
         };
     }, [templeId, date, slot]);
 
-    if (!selection?.slot || !selection?.temple || !selection?.date) return <Navigate to="/dana-schedule" replace/>;
+    if (!selection?.slot || !selection?.temple || !selection?.date) return <Navigate to="/dana-schedule" replace />;
 
     const full = available <= 0;
     const clamp = (n: number) => Math.min(maxParticipants, Math.max(1, Number.isFinite(n) ? n : 1));
@@ -135,6 +138,12 @@ export default function DanaBookingPage({user}: UserPageProps) {
     const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setSubmitError('');
+
+        try {
+            sessionStorage.removeItem(CONFIRMATION_STORAGE_KEY);
+        } catch {
+            // Storage unavailable
+        }
         if (full) {
             setSubmitError('Sorry, this Dana slot has reached its maximum capacity.');
             return;
@@ -165,19 +174,25 @@ export default function DanaBookingPage({user}: UserPageProps) {
                 },
             });
         } catch (error) {
-            setSubmitError(error.message);
+            setSubmitError(
+                error instanceof Error
+                    ? error.message
+                    : 'Unable to submit your Dana booking. Please try again.',
+            );
             setSubmitting(false);
         }
     };
 
-    const goBack = () => navigate('/dana-schedule', {state: {templeId, date}});
+
+
+    const goBack = () => navigate('/dana-schedule', { state: { templeId, date } });
 
     return (
         <div className="family-dana-booking font-lora text-[#284553]">
             {/* Heading */}
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] font-bold text-[#17323f]">
                 <Link to="/dana-schedule" className="hover:underline">Dana Schedule</Link>
-                <Icon icon={ICON.chevron} aria-hidden="true" className="size-4"/>
+                <Icon icon={ICON.chevron} aria-hidden="true" className="size-4" />
                 <span aria-current="page">Dana Booking</span>
             </nav>
             <h1 className="mt-1.5 text-[26px] font-bold leading-8 text-[#143d52] xl:text-[30px] xl:leading-9">Dana
@@ -187,17 +202,17 @@ export default function DanaBookingPage({user}: UserPageProps) {
             </p>
 
             <form onSubmit={handleSubmit} noValidate
-                  className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-5">
+                className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-5">
                 {/* Left column */}
                 <div className="flex flex-col gap-3">
                     <section aria-labelledby="selected-dana-heading"
-                             className="overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(35, 60, 73,0.10)]">
+                        className="overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(35, 60, 73,0.10)]">
                         <header className="relative flex h-12 items-center gap-3 overflow-hidden bg-[#0f3c52] px-4">
-                            <Icon icon={ICON.calendar} aria-hidden="true" className="size-6 shrink-0 text-[#4abbe4]"/>
+                            <Icon icon={ICON.calendar} aria-hidden="true" className="size-6 shrink-0 text-[#4abbe4]" />
                             <h2 id="selected-dana-heading" className="text-[18px] font-bold text-white">Selected Dana
                                 Details</h2>
                             <img src={LOTUS_SRC} alt="" aria-hidden="true"
-                                 className="pointer-events-none absolute right-3 top-1/2 h-9 w-auto -translate-y-1/2"/>
+                                className="pointer-events-none absolute right-3 top-1/2 h-9 w-auto -translate-y-1/2" />
                         </header>
 
                         <div className="p-4">
@@ -210,22 +225,22 @@ export default function DanaBookingPage({user}: UserPageProps) {
                                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
                                     <p className="w-fit rounded-lg bg-[#c4eaf8] px-4 py-1.5 text-[20px] font-bold leading-7 text-[#143d52]">{slot.name}</p>
                                     <div className="flex flex-col gap-2.5">
-                                        <DetailRow icon={ICON.calendar} label="Date" value={formatDanaDate(date)}/>
-                                        <DetailRow icon={ICON.clock} label="Time" value={slot.time}/>
+                                        <DetailRow icon={ICON.calendar} label="Date" value={formatDanaDate(date)} />
+                                        <DetailRow icon={ICON.clock} label="Time" value={slot.time} />
                                         <DetailRow icon={ICON.users} label="Capacity"
-                                                   value={`${slot.capacity} Bookings`}/>
+                                            value={`${slot.capacity} Bookings`} />
                                     </div>
                                 </div>
                             </div>
 
-                            <hr className="my-3 border-[#dfe9ec]"/>
+                            <hr className="my-3 border-[#dfe9ec]" />
                             <div className="flex justify-center">
                                 <p
                                     role="status"
                                     className={`inline-flex h-10 items-center gap-2 rounded-full px-6 text-[16px] font-bold ${full ? 'bg-[#FDE7E4] text-[#B3281C]' : 'bg-[#cce8f6] text-[#234e64]'}`}
                                 >
                                     <Icon icon={ICON.check} aria-hidden="true"
-                                          className={`size-6 ${full ? 'text-[#B3281C]' : 'text-[#143d52]'}`}/>
+                                        className={`size-6 ${full ? 'text-[#B3281C]' : 'text-[#143d52]'}`} />
                                     {full ? 'Fully Booked' : `Available Slots: ${available}`}
                                 </p>
                             </div>
@@ -233,8 +248,8 @@ export default function DanaBookingPage({user}: UserPageProps) {
                     </section>
 
                     <div role="note"
-                         className="flex items-center gap-3 rounded-xl border border-[#c2d8e3] bg-[#e6f1f7] px-4 py-2.5">
-                        <Icon icon={ICON.info} aria-hidden="true" className="size-6 shrink-0 text-[#143d52]"/>
+                        className="flex items-center gap-3 rounded-xl border border-[#c2d8e3] bg-[#e6f1f7] px-4 py-2.5">
+                        <Icon icon={ICON.info} aria-hidden="true" className="size-6 shrink-0 text-[#143d52]" />
                         <p className="text-[14px] font-medium leading-5 text-[#17323f]">
                             Please make sure the details are correct before submitting your booking request.
                         </p>
@@ -244,10 +259,10 @@ export default function DanaBookingPage({user}: UserPageProps) {
                 {/* Right column */}
                 <div className="flex flex-col gap-3">
                     <section aria-labelledby="booking-info-heading"
-                             className="overflow-hidden rounded-2xl border border-[#6ec3e2] bg-[#f2fcff] shadow-[0_2px_10px_rgba(35, 60, 73,0.08)]">
+                        className="overflow-hidden rounded-2xl border border-[#6ec3e2] bg-[#f2fcff] shadow-[0_2px_10px_rgba(35, 60, 73,0.08)]">
                         <header
                             className="flex h-12 items-center gap-2.5 border-b border-[#aedeef] bg-linear-to-b from-[#d2f0fb] to-[#e8f7fd] px-4">
-                            <Icon icon={ICON.user} aria-hidden="true" className="size-6 text-[#2f617a]"/>
+                            <Icon icon={ICON.user} aria-hidden="true" className="size-6 text-[#2f617a]" />
                             <h2 id="booking-info-heading" className="text-[18px] font-bold text-[#143d52]">Booking
                                 Information</h2>
                         </header>
@@ -256,9 +271,9 @@ export default function DanaBookingPage({user}: UserPageProps) {
                             <Field label="Family Name" required htmlFor="family-name" error={errors.familyName}>
                                 <div className={`${inputBox} border-[#c3d3db] bg-[#f3f6f8]`}>
                                     <Icon icon={ICON.users} aria-hidden="true"
-                                          className="size-5 shrink-0 text-[#4b6c7d]"/>
+                                        className="size-5 shrink-0 text-[#4b6c7d]" />
                                     <input id="family-name" value={familyName} readOnly aria-required="true"
-                                           className="w-full min-w-0 bg-transparent outline-none"/>
+                                        className="w-full min-w-0 bg-transparent outline-none" />
                                 </div>
                             </Field>
 
@@ -266,7 +281,7 @@ export default function DanaBookingPage({user}: UserPageProps) {
                                 <div
                                     className={`${inputBox} ${errors.contact ? 'border-[#B3281C]' : 'border-[#c3d3db]'}`}>
                                     <Icon icon={ICON.phone} aria-hidden="true"
-                                          className="size-5 shrink-0 text-[#4b6c7d]"/>
+                                        className="size-5 shrink-0 text-[#4b6c7d]" />
                                     <input
                                         id="contact-number" type="tel" inputMode="tel" autoComplete="tel"
                                         value={contact}
@@ -279,15 +294,15 @@ export default function DanaBookingPage({user}: UserPageProps) {
                             </Field>
 
                             <Field label="Number of Participants" required htmlFor="participants"
-                                   error={errors.participants}>
+                                error={errors.participants}>
                                 <div className="flex flex-wrap items-center gap-2.5">
                                     <div
                                         className={`flex h-9 w-40 items-stretch overflow-hidden rounded-lg border bg-white ${errors.participants ? 'border-[#B3281C]' : 'border-[#c3d3db]'}`}>
                                         <button type="button" aria-label="Decrease participants"
-                                                disabled={participants <= 1}
-                                                onClick={() => setParticipants((n) => clamp(n - 1))}
-                                                className={stepBtn}>
-                                            <Icon icon={ICON.minus} className="size-5"/>
+                                            disabled={participants <= 1}
+                                            onClick={() => setParticipants((n) => clamp(n - 1))}
+                                            className={stepBtn}>
+                                            <Icon icon={ICON.minus} className="size-5" />
                                         </button>
                                         <input
                                             id="participants" type="text" inputMode="numeric"
@@ -301,24 +316,24 @@ export default function DanaBookingPage({user}: UserPageProps) {
                                             className="w-full min-w-0 border-x border-[#c3d3db] bg-transparent text-center text-[15px] font-bold text-[#17323f] outline-none"
                                         />
                                         <button type="button" aria-label="Increase participants"
-                                                disabled={participants >= maxParticipants}
-                                                onClick={() => setParticipants((n) => clamp(n + 1))}
-                                                className={stepBtn}>
-                                            <Icon icon={ICON.plus} className="size-5"/>
+                                            disabled={participants >= maxParticipants}
+                                            onClick={() => setParticipants((n) => clamp(n + 1))}
+                                            className={stepBtn}>
+                                            <Icon icon={ICON.plus} className="size-5" />
                                         </button>
                                     </div>
                                     <span
                                         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#c4eaf8] px-3 text-[13px] font-medium text-[#17323f]">
-                    <Icon icon={ICON.users} aria-hidden="true" className="size-4.5"/>
-                    (Max: {maxParticipants})
-                  </span>
+                                        <Icon icon={ICON.users} aria-hidden="true" className="size-4.5" />
+                                        (Max: {maxParticipants})
+                                    </span>
                                 </div>
                             </Field>
 
                             <Field label="Additional Notes (Optional)" htmlFor="notes">
                                 <div className="relative">
                                     <Icon icon={ICON.edit} aria-hidden="true"
-                                          className="pointer-events-none absolute left-3 top-2.5 size-5 text-[#4b6c7d]"/>
+                                        className="pointer-events-none absolute left-3 top-2.5 size-5 text-[#4b6c7d]" />
                                     <textarea
                                         id="notes" rows={3} value={notes} maxLength={300}
                                         onChange={(e) => setNotes(e.target.value)}
@@ -331,16 +346,16 @@ export default function DanaBookingPage({user}: UserPageProps) {
                     </section>
 
                     {submitError && <p role="alert"
-                                       className="rounded-lg bg-[#FDE7E4] px-3 py-2 text-[13px] text-[#B3281C]">{submitError}</p>}
+                        className="rounded-lg bg-[#FDE7E4] px-3 py-2 text-[13px] text-[#B3281C]">{submitError}</p>}
 
                     <div className="flex flex-wrap justify-end gap-3">
                         <button type="button" onClick={goBack} disabled={submitting}
-                                className="inline-flex h-11 min-w-32.5 items-center justify-center gap-2 rounded-xl border-2 border-[#143d52] bg-white px-5 text-[16px] font-bold text-[#143d52] transition-colors hover:bg-[#eef3f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3997b9] disabled:opacity-60">
-                            <Icon icon={ICON.close} aria-hidden="true" className="size-5"/> Cancel
+                            className="inline-flex h-11 min-w-32.5 items-center justify-center gap-2 rounded-xl border-2 border-[#143d52] bg-white px-5 text-[16px] font-bold text-[#143d52] transition-colors hover:bg-[#eef3f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3997b9] disabled:opacity-60">
+                            <Icon icon={ICON.close} aria-hidden="true" className="size-5" /> Cancel
                         </button>
                         <button type="submit" disabled={submitting || full}
-                                className="inline-flex h-11 min-w-45 items-center justify-center gap-2 rounded-xl bg-[#0f384d] px-6 text-[16px] font-bold text-white shadow-[0_2px_6px_rgba(15, 56, 77,0.3)] transition-colors hover:bg-[#0a2a3a] active:bg-[#07202c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3997b9] disabled:cursor-not-allowed disabled:shadow-none">
-                            <Icon icon={ICON.check} aria-hidden="true" className="size-5"/>
+                            className="inline-flex h-11 min-w-45 items-center justify-center gap-2 rounded-xl bg-[#0f384d] px-6 text-[16px] font-bold text-white shadow-[0_2px_6px_rgba(15, 56, 77,0.3)] transition-colors hover:bg-[#0a2a3a] active:bg-[#07202c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3997b9] disabled:cursor-not-allowed disabled:shadow-none">
+                            <Icon icon={ICON.check} aria-hidden="true" className="size-5" />
                             {submitting ? 'Submitting…' : 'Submit Booking'}
                         </button>
                     </div>

@@ -4,8 +4,9 @@
 
    Sign-in itself now goes through the API (src/services/authService.tsx),
    so this list is only a reference for the layout work and for
-   `homeFor()`. The passwords in it are the demo logins created by
-   `npm run seed:demo` in the backend - the browser never keeps a password
+   `homeFor()`. It holds no credentials: the sample accounts behind it are
+   created by `npm run seed:demo` in the backend, and the browser never keeps
+   a password
    once somebody is signed in.
    ------------------------------------------------------------------ */
 
@@ -17,7 +18,6 @@ export type DemoUser = {
     /** The email address the person signs in with. */
     identifier: string
     /** Only the sample records carry this; a signed-in session never does. */
-    password?: string
     id: string
     name: string
     shortName: string
@@ -29,6 +29,8 @@ export type DemoUser = {
     /** The uploaded profile picture; null when the person has not set one. */
     avatarUrl?: string | null
     templeName: string
+    templeId?: string
+    templeCode?: string
     familyName?: string
     contactNumber: string
 }
@@ -38,7 +40,6 @@ const TEMPLE = 'Sri Sambodhi Maha Viharaya'
 export const demoUsers: DemoUser[] = [
     {
         identifier: 'family@temple.lk',
-        password: 'family@2026',
         id: 'fam-0001',
         name: 'Nimal Perera',
         shortName: 'Nimal Perera',
@@ -52,7 +53,6 @@ export const demoUsers: DemoUser[] = [
     },
     {
         identifier: 'templeadmin@temple.lk',
-        password: 'temple@2026',
         id: '198512304567',
         name: 'Ven. Kamburugamuwa Dhammika Thero',
         shortName: 'Ven. Dhammika Thero',
@@ -69,7 +69,6 @@ export const demoUsers: DemoUser[] = [
          * temples as the chief incumbent - only the person and the sign-in differ.
          */
         identifier: 'templeadmin02@temple.lk',
-        password: 'temple@2026',
         id: '198760412345',
         name: 'Ven. Kithalagama Sumana Thero',
         shortName: 'Ven. Sumana Thero',
@@ -82,7 +81,6 @@ export const demoUsers: DemoUser[] = [
     },
     {
         identifier: 'coadmin@temple.lk',
-        password: 'coadmin@2026',
         id: '198512304568',
         name: 'Sunil Fernando',
         shortName: 'Sunil Fernando',
@@ -95,7 +93,6 @@ export const demoUsers: DemoUser[] = [
     },
     {
         identifier: 'committee@temple.lk',
-        password: 'committee@2026',
         id: '198512304569',
         name: 'Kamala Silva',
         shortName: 'Kamala Silva',
@@ -108,7 +105,6 @@ export const demoUsers: DemoUser[] = [
     },
     {
         identifier: 'monk@temple.lk',
-        password: 'monk@2026',
         id: '198512304570',
         name: 'Ven. Ananda Thero',
         shortName: 'Ven. Ananda Thero',
@@ -121,7 +117,6 @@ export const demoUsers: DemoUser[] = [
     },
     {
         identifier: 'superadmin@quicksolution.lk',
-        password: 'super@2026',
         id: 'QS-SA-0001',
         name: 'Isuru Bandara',
         shortName: 'Isuru Bandara',
@@ -134,17 +129,13 @@ export const demoUsers: DemoUser[] = [
     },
 ]
 
-/** "family@temple.lk" or "family" both resolve to the same sample record. */
-const normalise = (value: string) => value.trim().toLowerCase()
-
-export const findDemoUser = (identifier: string, password: string): DemoUser | null => {
-    const key = normalise(identifier)
-    const match = demoUsers.find((user) =>
-        normalise(user.identifier) === key || normalise(user.identifier.split('@')[0]) === key,
-    )
-    if (!match || match.password !== password) return null
-    return match
-}
+/*
+ * There is no browser-side credential check any more.
+ *
+ * This file used to expose `findDemoUser(email, password)`, and the sample records carried the demo
+ * passwords. Both are gone: sign-in happens at POST /api/auth/login, so no password - demo or
+ * otherwise - is ever part of the frontend build.
+ */
 
 /** Where each user type lands after signing in. */
 export const homeFor = (role: DemoRole): string => {

@@ -48,6 +48,15 @@ export const TempleCombobox = ({
 }) => {
     const [open, setOpen] = useState(false)
     const [active, setActive] = useState(-1)
+    /*
+     * Where the list goes. It used to always hang below the field, which on a page that sits low
+     * in the window pushed it past the bottom edge - the last temples were below the fold and the
+     * panel itself ran off the page. When there is no room underneath, the list opens upwards
+     * instead, and either way its height is capped to the space that really exists, so it always
+     * stays inside the window.
+     */
+    const [dropUp, setDropUp] = useState(false)
+    const [listMax, setListMax] = useState(256)
     const wrapRef = useRef<HTMLDivElement>(null)
     const inputRef = useRef<HTMLInputElement>(null)
     const listId = useId()
@@ -58,6 +67,32 @@ export const TempleCombobox = ({
             ? filterTemples(pool, value)
             : suggestTemples(value)
         : []
+
+    useEffect(() => {
+        if (!open) return
+
+        const placeList = () => {
+            const box = wrapRef.current?.getBoundingClientRect()
+            if (!box) return
+            /* Room between the field and the edge of the window, in both directions. */
+            const margin = 16
+            const below = window.innerHeight - box.bottom - margin
+            const above = box.top - margin
+            /* Turn the list around when the space below cannot hold a usable number of rows. */
+            const up = below < 180 && above > below
+            setDropUp(up)
+            setListMax(Math.min(256, Math.max(96, up ? above : below)))
+        }
+
+        placeList()
+        window.addEventListener('resize', placeList)
+        /* Captured: the shell and the page both scroll, and the field moves under the list. */
+        window.addEventListener('scroll', placeList, true)
+        return () => {
+            window.removeEventListener('resize', placeList)
+            window.removeEventListener('scroll', placeList, true)
+        }
+    }, [open])
 
     useEffect(() => {
         if (!open) return
@@ -154,7 +189,10 @@ export const TempleCombobox = ({
                         id={listId}
                         role="listbox"
                         aria-label={label}
-                        className="absolute inset-x-0 z-50 top-[calc(100%+8px)] max-h-64 overflow-y-auto overscroll-contain rounded-[10px] border border-[#6f9db8]/30 bg-white p-2.5 shadow-[0_18px_38px_rgba(8,47,73,.20)]">
+                        style={{maxHeight: listMax}}
+                        className={`absolute inset-x-0 z-50 overflow-y-auto overscroll-contain rounded-[10px] border border-[#6f9db8]/30 bg-white p-2.5 shadow-[0_18px_38px_rgba(8,47,73,.20)] ${
+                            dropUp ? 'bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)]'
+                        }`}>
                         {suggestions.map((temple, index) => (
                             <div
                                 id={`${listId}-${index}`}

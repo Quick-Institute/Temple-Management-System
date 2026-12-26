@@ -81,7 +81,7 @@ const ALIASES = {
         password: en['auth.password'], passwordPlaceholder: en['auth.passwordPlaceholder'],
         remember: en['auth.remember'], forgot: en['auth.forgot'],
         signIn: en['auth.signIn'], signingIn: en['auth.signingIn'],
-        continueGoogle: en['auth.continueGoogle'], continueFacebook: en['auth.continueFacebook'],
+        continueGoogle: en['auth.continueWith'],
         createAccount: en['auth.createAccount'],
     },
     si: {
@@ -90,7 +90,7 @@ const ALIASES = {
         password: si['auth.password'], passwordPlaceholder: si['auth.passwordPlaceholder'],
         remember: si['auth.remember'], forgot: si['auth.forgot'],
         signIn: si['auth.signIn'], signingIn: si['auth.signingIn'],
-        continueGoogle: si['auth.continueGoogle'], continueFacebook: si['auth.continueFacebook'],
+        continueGoogle: si['auth.continueWith'],
         createAccount: si['auth.createAccount'],
     },
 };
@@ -102,6 +102,16 @@ const resources = {
 
 /** Where the chosen language is remembered, shared with the older screens. */
 export const LANGUAGE_KEY = 'temple_lang';
+
+/** Null when nothing has been chosen yet, so the platform default can apply. */
+export const storedLanguage = (): Locale | null => {
+    try {
+        const stored = localStorage.getItem(LANGUAGE_KEY);
+        return stored === 'si' || stored === 'en' ? stored : null;
+    } catch {
+        return null;
+    }
+};
 
 export const readLanguage = (): Locale => {
     try {
@@ -115,10 +125,11 @@ export const readLanguage = (): Locale => {
  * Sinhala needs its own face: Petrona only carries Latin letters, so the browser falls back to a
  * Sinhala font for those glyphs. Setting `lang` on <html> is what tells it to.
  */
-const applyLanguage = (language: string) => {
+const applyLanguage = (language: string, remember = true) => {
     const next: Locale = language === 'si' ? 'si' : 'en';
     document.documentElement.lang = next;
     document.documentElement.dataset.lang = next;
+    if (!remember) return;
     try {
         localStorage.setItem(LANGUAGE_KEY, next);
     } catch {
@@ -126,14 +137,41 @@ const applyLanguage = (language: string) => {
     }
 };
 
+/**
+ * Switches the screens and, unless told not to, remembers the choice.
+ *
+ * `remember: false` is for the platform default: a first visit that starts in the administrator's
+ * language must not lock that visitor into it, or the default could never be changed again for
+ * anyone who had ever used the app.
+ */
+/* Set while a change is being made that must not be remembered; the listener below reads it. */
+let suppressRemember = false;
+
+export const setLanguage = (language: Locale, remember = true): void => {
+    suppressRemember = !remember;
+    void i18n.changeLanguage(language).finally(() => {
+        suppressRemember = false;
+    });
+    applyLanguage(language, remember);
+};
+
 i18n.use(initReactI18next).init({
     resources,
     lng: readLanguage(),
     fallbackLng: 'en',
     interpolation: {escapeValue: false},
+    /*
+     * A key with no entry is drawn as the key itself, which is how the notifications screen shipped
+     * reading "communications.notifications.adminEyebrow". Nothing is missing now, but the next page
+     * that forgets a key will say so in the console during development instead of in a screenshot.
+     */
+    saveMissing: import.meta.env.DEV,
+    missingKeyHandler: (languages: readonly string[], _namespace: string, key: string) => {
+        if (import.meta.env.DEV) console.warn(`[i18n] no translation for "${key}" (${languages.join(', ')})`);
+    },
 });
 
 applyLanguage(i18n.language);
-i18n.on('languageChanged', applyLanguage);
+i18n.on('languageChanged', (language: string) => applyLanguage(language, !suppressRemember));
 
 export default i18n;

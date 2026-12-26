@@ -7,9 +7,11 @@ export interface AppUser {
   avatarSrc?: string;
   familyName?: string;
   contactNumber?: string;
+  templeId?: string;
+  templeName?: string;
+  templeCode?: string;
   [key: string]: unknown;
 }
-
 export interface MainLayoutProps {
   children: import("react").ReactNode;
   role?: UserRole;

@@ -1,5 +1,12 @@
 import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
+import {
+    normalisePreferences,
+    NOTICE_TYPES,
+    type NoticeChannel,
+    type Preferences,
+    type PreferencesPatch,
+} from "../utils/notificationPreferences.js";
 
 /**
  * Everything that touches the `users` table.
@@ -13,7 +20,8 @@ export type UserRow = {
     last_name: string;
     email: string;
     phone: string;
-    password_hash: string;
+    /** NULL for an account created by Google: it signs in with the provider until a password is set. */
+    password_hash: string | null;
     temple_id: string | null;
     temple_name: string | null;
     temple_code: string | null;
@@ -31,6 +39,9 @@ export type UserRow = {
     avatar_public_id: string | null;
     email_verified: boolean;
     email_verified_at: Date | null;
+    /** False until the profile-completion portal has everything the chosen role needs. */
+    profile_completed: boolean;
+    profile_completed_at: Date | null;
     status: string;
     created_at: Date;
     updated_at: Date;
@@ -60,7 +71,8 @@ const COLUMNS = `
     committee_name, custom_committee_name,
     nic, address, village, district, postal_code,
     avatar_url, avatar_public_id,
-    email_verified, email_verified_at, status, created_at, updated_at
+    email_verified, email_verified_at, profile_completed, profile_completed_at,
+    status, created_at, updated_at
 `;
 
 export const publicUser = (row: Partial<UserRow> | null | undefined) => {
@@ -89,6 +101,10 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
         avatarUrl: row.avatar_url ?? null,
         emailVerified: Boolean(row.email_verified),
         emailVerifiedAt: row.email_verified_at ?? null,
+        /* Whether the details this role needs are all stored - the portal and the banner both read it. */
+        profileCompleted: Boolean(row.profile_completed),
+        /* False for a Google account that has never set a password, so the UI can offer one. */
+        hasPassword: Boolean(row.password_hash),
         status: row.status,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -237,6 +253,232 @@ export const create = async (user: NewUser): Promise<UserRow> => {
     return rows[0];
 };
 
+/**
+ * Creates an account from a verified provider identity.
+ *
+ * No password is written - an account that signs in with Google has no password until its owner sets
+ * one - and the address counts as confirmed, because the provider confirmed it. `status` is left to
+ * the column default, exactly like the registration form, so a provider sign-up starts in the same
+ * state as every other one; a Temple Admin leaves it as `pending` until the office approves it
+ * (see utils/oauthRules.ts).
+ */
+export const createFromProvider = async (input: {
+    role: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    displayName: string;
+}): Promise<UserRow> => {
+    const {rows} = await pool.query<UserRow>(
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     email_verified, email_verified_at, profile_completed)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, TRUE, now(), FALSE)
+         RETURNING ${COLUMNS}`,
+        [
+            input.role,
+            input.firstName,
+            input.lastName,
+            input.displayName || `${input.firstName} ${input.lastName}`.trim() || input.email,
+            input.email.trim().toLowerCase(),
+        ]
+    );
+    return rows[0];
+};
+
+/** Everything the completion portal may write. Name and email are not in this list on purpose. */
+export type CompletionUpdate = {
+    role: string;
+    phone: string;
+    /** Only filled when Google returned no surname and the portal asked for one. */
+    lastName?: string;
+    templeId: string | null;
+    templeName: string | null;
+    templeCode: string | null;
+    designation: string | null;
+    designationOther: string | null;
+    committee: string | null;
+    committeeOther: string | null;
+    nic: string | null;
+    address: string | null;
+    village: string | null;
+    district: string | null;
+    postalCode: string | null;
+    /** Forced by the caller when the chosen role needs approval. */
+    status?: string;
+    profileCompleted: boolean;
+};
+
+/**
+ * Saves the completion portal's answers onto the account.
+ *
+ * `first_name` and `email` cannot appear here: they are what the provider verified, and the portal is
+ * not allowed to rewrite identity. Everything else is the person's own data.
+ */
+export const saveProfileCompletion = async (
+    id: string,
+    patch: CompletionUpdate
+): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET role                  = $2,
+             phone                 = $3,
+             last_name             = COALESCE($4, last_name),
+             name                  = TRIM(first_name || ' ' || COALESCE($4, last_name)),
+             temple_id             = $5,
+             temple_name           = $6,
+             temple_code           = $7,
+             designation           = $8,
+             designation_other     = $9,
+             committee_name        = $10,
+             custom_committee_name = $11,
+             nic                   = $12,
+             address               = $13,
+             village               = $14,
+             district              = $15,
+             postal_code           = $16,
+             status                = COALESCE($17, status),
+             profile_completed     = $18,
+             profile_completed_at  = CASE WHEN $18 THEN NOW() ELSE profile_completed_at END,
+             updated_at            = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [
+            id,
+            patch.role,
+            patch.phone,
+            patch.lastName ?? null,
+            patch.templeId,
+            patch.templeName,
+            patch.templeCode,
+            patch.designation,
+            patch.designationOther,
+            patch.committee,
+            patch.committeeOther,
+            patch.nic,
+            patch.address,
+            patch.village,
+            patch.district,
+            patch.postalCode,
+            patch.status ?? null,
+            patch.profileCompleted,
+        ]
+    );
+    return rows[0];
+};
+
+/**
+ * Creates an account from a verified provider identity.
+ *
+ * No password is written - an account that signs in with Google has no password until its owner sets
+ * one - and the address counts as confirmed, because the provider confirmed it. `status` is left to
+ * the column default, exactly like the registration form, so a provider sign-up starts in the same
+ * state as every other one; a Temple Admin leaves it as `pending` until the office approves it
+ * (see utils/oauthRules.ts).
+ */
+export const createFromProvider = async (input: {
+    role: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    displayName: string;
+}): Promise<UserRow> => {
+    const {rows} = await pool.query<UserRow>(
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     email_verified, email_verified_at, profile_completed)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, TRUE, now(), FALSE)
+         RETURNING ${COLUMNS}`,
+        [
+            input.role,
+            input.firstName,
+            input.lastName,
+            input.displayName || `${input.firstName} ${input.lastName}`.trim() || input.email,
+            input.email.trim().toLowerCase(),
+        ]
+    );
+    return rows[0];
+};
+
+/** Everything the completion portal may write. Name and email are not in this list on purpose. */
+export type CompletionUpdate = {
+    role: string;
+    phone: string;
+    /** Only filled when Google returned no surname and the portal asked for one. */
+    lastName?: string;
+    templeId: string | null;
+    templeName: string | null;
+    templeCode: string | null;
+    designation: string | null;
+    designationOther: string | null;
+    committee: string | null;
+    committeeOther: string | null;
+    nic: string | null;
+    address: string | null;
+    village: string | null;
+    district: string | null;
+    postalCode: string | null;
+    /** Forced by the caller when the chosen role needs approval. */
+    status?: string;
+    profileCompleted: boolean;
+};
+
+/**
+ * Saves the completion portal's answers onto the account.
+ *
+ * `first_name` and `email` cannot appear here: they are what the provider verified, and the portal is
+ * not allowed to rewrite identity. Everything else is the person's own data.
+ */
+export const saveProfileCompletion = async (
+    id: string,
+    patch: CompletionUpdate
+): Promise<UserRow | undefined> => {
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET role                  = $2,
+             phone                 = $3,
+             last_name             = COALESCE($4, last_name),
+             name                  = TRIM(first_name || ' ' || COALESCE($4, last_name)),
+             temple_id             = $5,
+             temple_name           = $6,
+             temple_code           = $7,
+             designation           = $8,
+             designation_other     = $9,
+             committee_name        = $10,
+             custom_committee_name = $11,
+             nic                   = $12,
+             address               = $13,
+             village               = $14,
+             district              = $15,
+             postal_code           = $16,
+             status                = COALESCE($17, status),
+             profile_completed     = $18,
+             profile_completed_at  = CASE WHEN $18 THEN NOW() ELSE profile_completed_at END,
+             updated_at            = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [
+            id,
+            patch.role,
+            patch.phone,
+            patch.lastName ?? null,
+            patch.templeId,
+            patch.templeName,
+            patch.templeCode,
+            patch.designation,
+            patch.designationOther,
+            patch.committee,
+            patch.committeeOther,
+            patch.nic,
+            patch.address,
+            patch.village,
+            patch.district,
+            patch.postalCode,
+            patch.status ?? null,
+            patch.profileCompleted,
+        ]
+    );
+    return rows[0];
+};
+
 /** Saves a new password hash. Used by POST /api/auth/reset-password. */
 export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
     const result = isRegistrationId(id)
@@ -311,23 +553,16 @@ export type ProfilePatch = {
     postal_code?: string | null;
 };
 
-/** The switches and the language the Settings page keeps for this account. */
-export type Preferences = {
-    language: "en" | "si";
-    /** An email when something on the temple happens. */
-    emailUpdates: boolean;
-    /** A reminder the day before a dana session the temple booked. */
-    danaReminders: boolean;
-    /** A text message for the same things, once a gateway is wired up. */
-    smsAlerts: boolean;
-};
-
-export const DEFAULT_PREFERENCES: Preferences = {
-    language: "en",
-    emailUpdates: true,
-    danaReminders: true,
-    smsAlerts: false,
-};
+/*
+ * The preferences document (`users.preferences`, JSONB) belongs to utils/notificationPreferences:
+ * the shape, the defaults, the translation of the older flat switches and the entity-type mapping
+ * all live there, so the Settings page, the dispatcher and the reminder sweep cannot disagree
+ * about what "off" means.
+ */
+export type {
+    Preferences, NoticePreference, NoticeType, NoticeChannel, PreferencesPatch
+} from "../utils/notificationPreferences.js";
+export {DEFAULT_PREFERENCES} from "../utils/notificationPreferences.js";
 
 /** True for "column does not exist" - a database created before `preferences` was added. */
 const missingColumn = (error: unknown): boolean =>
@@ -382,22 +617,38 @@ export const setPassword = async (id: string, passwordHash: string): Promise<voi
  */
 export const readPreferences = async (id: string): Promise<Preferences> => {
     try {
-        const {rows} = await pool.query<{ preferences: Partial<Preferences> | null }>(
+        const {rows} = await pool.query<{ preferences: unknown }>(
             `SELECT preferences
              FROM ${USERS_TABLE}
              WHERE id = $1`,
             [id]
         );
-        return {...DEFAULT_PREFERENCES, ...(rows[0]?.preferences ?? {})};
+        /* Whatever is stored - nothing, the old flat switches, half a matrix - becomes this shape. */
+        return normalisePreferences(rows[0]?.preferences);
     } catch (error) {
-        if (missingColumn(error)) return DEFAULT_PREFERENCES;
+        if (missingColumn(error)) return normalisePreferences(null);
         throw error;
     }
 };
 
-/** Merges a partial change into the document, so a half-sent payload keeps the other switches. */
-export const writePreferences = async (id: string, patch: Partial<Preferences>): Promise<Preferences> => {
-    const merged = {...(await readPreferences(id)), ...patch};
+/**
+ * Merges a partial change into the document, so a half-sent payload keeps the other switches.
+ *
+ * The matrix is merged a cell at a time: sending `{notices: {events: {bell: false}}}` leaves the
+ * email column for events - and every other row - exactly as it was.
+ */
+export const writePreferences = async (id: string, patch: PreferencesPatch): Promise<Preferences> => {
+    const current = await readPreferences(id);
+    const notices = {...current.notices};
+    for (const type of NOTICE_TYPES) {
+        const sent = patch.notices?.[type];
+        if (!sent) continue;
+        for (const channel of ["bell", "email"] as NoticeChannel[]) {
+            if (typeof sent[channel] !== "boolean") continue;
+            notices[type] = {...notices[type], [channel]: sent[channel] as boolean};
+        }
+    }
+    const merged: Preferences = {language: patch.language ?? current.language, notices};
     try {
         await pool.query(
             `UPDATE ${USERS_TABLE}

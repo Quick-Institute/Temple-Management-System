@@ -1,3 +1,4 @@
+import {fetchShared} from './fetchShared'
 /*
  * HTTP client for the temple-information endpoints (backend/src/controllers/templeRecords.ts).
  *
@@ -8,7 +9,6 @@
  * Base URL: `VITE_API_URL` when set, otherwise the relative `/api` that the Vite dev server proxies
  * to Express (vite.config.ts) - so the browser never needs the API's host.
  */
-
 import {ApiRequestError} from './authApi'
 import {authService} from './authService'
 import type {TempleAccess} from '../data/templeStatus'
@@ -228,6 +228,7 @@ export type CoAdminResult = { success: true; message?: string; coAdmin: TempleAp
 
 export type {TempleAccess}
 
+
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 type RequestOptions = {
@@ -244,7 +245,7 @@ async function request<T>(path: string, {method = 'GET', body, signedIn = false,
 
     let response: Response
     try {
-        response = await fetch(`${BASE_URL}${path}`, {
+        response = await fetchShared(`${BASE_URL}${path}`, {
             method,
             ...(cache ? {cache} : {}),
             headers: {

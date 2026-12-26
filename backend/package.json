@@ -13,6 +13,7 @@
     "migrate:temples": "tsx script/migrate-temples.ts",
     "purge:temples": "tsx script/purge-temples.ts",
     "db:communications": "tsx script/apply-communications.ts",
+    "db:platform": "tsx script/apply-platform-settings.ts",
     "seed:admin": "tsx script/seed-super-admin.ts",
     "seed:demo": "tsx script/seed-demo-users.ts",
     "seed:requests": "tsx script/seed-temple-admin-requests.ts",
@@ -35,10 +36,10 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "express-rate-limit": "^8.7.5",
+    "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^10.6.7",
     "pg": "^8.23.1"
   },
   "devDependencies": {
@@ -47,10 +48,10 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }

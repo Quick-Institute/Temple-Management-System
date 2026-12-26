@@ -201,7 +201,9 @@ export const StepRail = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {steps.map((step, index) => (
                     <button
-                        key={step.id}
+                        /* Two steps may point at the same section (the counters, the queue), so the id
+                           alone is not unique - key on the position to keep React quiet. */
+                        key={`${step.id}-${index}`}
                         type="button"
                         onClick={() => document.getElementById(step.id)?.scrollIntoView({
                             behavior: 'smooth',
@@ -266,7 +268,11 @@ export const FormCard = ({
     <div className="card overflow-hidden animate-fade-up border border-sky-100 shadow-md bg-white">
         <div className="h-1.5 w-full bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#0369A1]"/>
 
-        <div className="p-6 md:p-8 flex items-start gap-5 border-b bg-[#F0F9FF] border-sky-100">
+        {/* The header stacks on a phone: the icon and the heading get the width, the status strip and
+            its buttons sit under them. Side by side, a 360 px screen gave the description a column
+            two words wide and crushed the heading onto three lines. */}
+        <div
+            className="flex flex-col items-start gap-4 border-b border-sky-100 bg-[#F0F9FF] p-4 sm:flex-row sm:gap-5 sm:p-6 md:p-8">
             <div
                 className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm bg-white text-[#0284C7] border-2 border-sky-300">
                 <span className="material-symbols-outlined text-[26px]">{icon}</span>
@@ -282,7 +288,7 @@ export const FormCard = ({
                 <h2 className="text-[17px] sm:text-[19px] font-bold leading-tight text-[#0C4A6E]">{heading}</h2>
                 {description && <p className="text-[13px] mt-1 text-sky-800/80">{description}</p>}
             </div>
-            {side && <div className="flex-none">{side}</div>}
+            {side && <div className="w-full min-w-0 sm:w-auto sm:flex-none">{side}</div>}
         </div>
 
         <div className="p-6 md:p-8 space-y-8">{children}</div>

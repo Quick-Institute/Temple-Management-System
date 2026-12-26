@@ -1,3 +1,4 @@
+import {fetchShared} from './fetchShared'
 /*
  * HTTP client for the Temple Admin approval queue (backend/src/controllers/templeAdminApprovals.ts).
  *
@@ -9,9 +10,9 @@
  * Every call sends the session JWT; the server refuses anyone but the Super Administrator, so this
  * client cannot widen access even if a screen forgot to hide a button.
  */
-
 import {ApiRequestError, type ApiUser} from './authApi'
 import {authService} from './authService'
+
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
@@ -74,7 +75,7 @@ async function request<T>(path: string, {method = 'GET', body}: Options = {}): P
 
     let response: Response
     try {
-        response = await fetch(`${BASE_URL}${path}`, {
+        response = await fetchShared(`${BASE_URL}${path}`, {
             method,
             headers: {
                 Accept: 'application/json',

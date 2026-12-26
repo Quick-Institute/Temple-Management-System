@@ -56,7 +56,7 @@ export const authRoutes = {
     verifyEmailPath: VERIFY_EMAIL,
     verifyEmail: verifyEmailUrl,
 
-    /** After a Google / Facebook sign-up: the details a provider cannot give us. */
+    /** After the first Google or Facebook sign-up: the details a provider cannot give us. */
     completeProfile: authPath('complete-profile'),
 
     forgotPassword: authPath('forgot-password'),
@@ -64,7 +64,13 @@ export const authRoutes = {
     resetPassword: resetPasswordUrl,
     terms: '/terms',
     privacy: '/privacy',
+    /** The launcher: asks the API for the provider's address, then leaves the app. */
     google: authPath('google'),
+    /** Where Google sends the browser back; trades the one-time code for a session. */
+    googleCallback: authPath('google/callback'),
+    /** The same two steps for Facebook. Both exist whether or not the deployment has credentials -
+     *  the launcher explains when it does not, and no button is drawn for it anywhere. */
     facebook: authPath('facebook'),
+    facebookCallback: authPath('facebook/callback'),
     dashboard: '/dashboard',
 } as const

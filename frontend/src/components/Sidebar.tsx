@@ -27,9 +27,10 @@ import {usePermissions} from '../hooks/usePermissions'
 import {useAnnouncementAccess} from '../hooks/useAnnouncementAccess'
 import {useTranslation} from 'react-i18next'
 import {LanguageToggle} from './LanguageToggle'
-import {type IconKey, NAV_BY_ROLE, type NavItemDef, navLabel, SUBNAV_BY_ROLE} from '../data/navigation'
+import {type IconKey, navForRole, type NavItemDef, navLabel, SUBNAV_BY_ROLE} from '../data/navigation'
 import {type RoleKey, roleShortLabels} from '../data/permissions'
 import {useAuth} from '../context/AuthContext'
+import {isRoleUnconfirmed, useProfileCompletion} from '../data/profileCompletion'
 import {SUB_ICONS} from './navIcons'
 
 /* Thin line icons, matching the reference sidebar: one glyph per menu row. */
@@ -102,7 +103,13 @@ const NavRow = ({item, compact = false, onClick, isActive, subnavLabel = false}:
               className={`inline-flex shrink-0 items-center justify-center ${compact ? 'size-6' : 'size-5'}`}>
             <span className="transition-transform duration-200 group-hover:scale-110">{ICONS[item.icon]}</span>
         </span>
-            {!compact && <span className="min-w-0 flex-1 truncate">{label}</span>}
+            {/*
+              * `truncate` clips at the line box, so the row's leading-none (line-height 1) used to
+              * cut the top of tall letters and the tails of g, y and j - and Sinhala, which needs
+              * more room above and below than Latin. The label carries its own leading so the box
+              * it clips in is taller than the type, while the row is still centred by the flex box.
+              */}
+            {!compact && <span className="min-w-0 flex-1 truncate leading-[1.55]">{label}</span>}
             {!compact && subnavLabel && (
                 <ChevronRight size={15}
                               className={`shrink-0 text-sky-200/70 transition ${isActive ? 'rotate-90' : ''}`}/>
@@ -141,14 +148,21 @@ function Sidebar({
     const {t} = useTranslation()
     const activeRole: RoleKey = role ?? permissions.role
 
-    const navItems = NAV_BY_ROLE[activeRole].filter((item) => {
+    /*
+     * An account that has not finished the profile portal has not chosen a role, so it is shown the
+     * short menu only - Dashboard and Settings - instead of the screens of a role it never picked.
+     */
+    const {draft} = useProfileCompletion()
+    const profilePending = isRoleUnconfirmed(draft)
+
+    const navItems = navForRole(activeRole, profilePending).filter((item) => {
         const roleOk = !item.roles || item.roles.includes(activeRole)
         const permissionOk = item.permission === 'manageAnnouncements'
             ? announcementAccess.canView
             : !item.permission || permissions.can(item.permission)
         return roleOk && permissionOk
     })
-    const subnav = SUBNAV_BY_ROLE[activeRole]
+    const subnav = profilePending ? {} : SUBNAV_BY_ROLE[activeRole]
 
     const isRowActive = (item: NavItemDef) => {
         const prefixes = PARENT_PREFIXES[item.label]
@@ -210,7 +224,7 @@ function Sidebar({
                             {t('nav.brandLine')}
                         </p>
                         <p className="mt-1 inline-block rounded-full border border-sky-300/40 px-2 py-0.5 text-[0.62rem] font-semibold tracking-[0.12em] text-sky-300 uppercase">
-                            {user?.roleLabel ?? roleShortLabels[activeRole]}
+                            {profilePending ? t('shell.profilePending') : user?.roleLabel ?? roleShortLabels[activeRole]}
                         </p>
                     </div>
                 )}
@@ -298,26 +312,6 @@ function Sidebar({
                 </div>
             )}
 
-            {/* Collapse / expand - desktop only, remembered per browser */}
-            {!isMobile && onToggleCollapse && (
-                <div className={`mt-2 border-t border-white/10 pt-2 ${collapsed ? 'px-0' : 'px-1'}`}>
-                    <button
-                        type="button"
-                        onClick={onToggleCollapse}
-                        aria-expanded={!collapsed}
-                        aria-controls="primary-navigation"
-                        aria-label={collapsed ? t('nav.expand') : t('nav.collapseAria')}
-                        title={collapsed ? t('nav.expand') : t('nav.collapseAria')}
-                        className={`group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[0.84rem] font-semibold text-sage-100 transition hover:bg-white/10 hover:text-white ${
-                            collapsed ? 'justify-center px-0' : ''
-                        }`}>
-                        <Icon icon={collapsed ? 'fa6-solid:angles-right' : 'fa6-solid:angles-left'}
-                              className="size-4 shrink-0"/>
-                        {!collapsed && <span className="truncate">{t('nav.collapse')}</span>}
-                    </button>
-                </div>
-            )}
-
             {/* Bottom decoration - repository lotus + quotation, as upstream */}
             <div
                 className={`mt-auto flex flex-col items-center pt-[clamp(6px,1.6vh,16px)] pb-[clamp(0px,0.8vh,8px)] text-center ${collapsed ? 'hidden' : ''}`}>
@@ -342,6 +336,30 @@ function Sidebar({
                     className="mt-[clamp(3px,0.8vh,9px)] w-[clamp(132px,10vw,176px)] object-contain"
                 />
             </div>
+
+            {/*
+              * Collapse / expand - desktop only, remembered per browser. It closes the rail, so it
+              * sits at the very end of it: below the blessing, as the last thing in the column,
+              * rather than between the menu and the decoration where it was read as another row.
+              */}
+            {!isMobile && onToggleCollapse && (
+                <div className={`mt-2 border-t border-white/10 pt-2 ${collapsed ? 'px-0' : 'px-1'}`}>
+                    <button
+                        type="button"
+                        onClick={onToggleCollapse}
+                        aria-expanded={!collapsed}
+                        aria-controls="primary-navigation"
+                        aria-label={collapsed ? t('nav.expand') : t('nav.collapseAria')}
+                        title={collapsed ? t('nav.expand') : t('nav.collapseAria')}
+                        className={`group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[0.84rem] font-semibold text-sage-100 transition hover:bg-white/10 hover:text-white ${
+                            collapsed ? 'justify-center px-0' : ''
+                        }`}>
+                        <Icon icon={collapsed ? 'fa6-solid:angles-right' : 'fa6-solid:angles-left'}
+                              className="size-4 shrink-0"/>
+                        {!collapsed && <span className="truncate">{t('nav.collapse')}</span>}
+                    </button>
+                </div>
+            )}
         </aside>
     )
 }

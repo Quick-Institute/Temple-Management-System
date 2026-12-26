@@ -1,4 +1,4 @@
-import {useSyncExternalStore} from 'react'
+import { useSyncExternalStore } from 'react'
 
 /*
  * Dana management store for the Temple Admin screens.
@@ -17,7 +17,7 @@ import {useSyncExternalStore} from 'react'
  */
 
 export type DanaKind = 'morning' | 'midday'
-export type BookingStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled'
+export type BookingStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled' | 'Completed'
 
 export type DanaSlotRecord = {
     /** `date|kind`, so a day can only ever hold one morning and one midday offer. */
@@ -77,7 +77,11 @@ export type DanaBookingRecord = {
     village: string
     /** Full number, as the family gave it on the register form. */
     contact: string
+    registeredContact: string
+    bookingContact: string
+    bookingSource: 'family' | 'admin'
     participants: number
+    notes: string
     status: BookingStatus
     createdAt: string
 }
@@ -91,12 +95,16 @@ export type LimitedAssignee = {
     familyName: string
     village: string
     participants: number
+    notes: string
     status: BookingStatus
     /**
      * The full number, digits only: the admin rings it to verify a place, so it is not masked.
      * `formatContact` lays it out as 077 123 4567 for the screen.
      */
     contact: string
+    registeredContact: string
+    bookingContact: string
+    bookingSource: 'family' | 'admin'
 }
 
 export type SlotSummary = {
@@ -129,8 +137,8 @@ export type ChartGranularity = 'day' | 'week' | 'month'
 export const DANA_KINDS: DanaKind[] = ['morning', 'midday']
 
 export const KIND_META: Record<DanaKind, { startTime: string; endTime: string; defaultCapacity: number }> = {
-    morning: {startTime: '06:30', endTime: '08:00', defaultCapacity: 10},
-    midday: {startTime: '10:30', endTime: '12:00', defaultCapacity: 15},
+    morning: { startTime: '06:30', endTime: '08:00', defaultCapacity: 10 },
+    midday: { startTime: '10:30', endTime: '12:00', defaultCapacity: 15 },
 }
 
 const STORAGE_KEY = 'tms.dana.admin.v1'
@@ -180,7 +188,7 @@ export const addMonths = (iso: string, months: number): string => {
 
 export const monthLabel = (iso: string, locale: 'en' | 'si'): string => {
     const date = fromIso(iso)
-    return date.toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', {month: 'long', year: 'numeric'})
+    return date.toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', { month: 'long', year: 'numeric' })
 }
 
 export const dayLabel = (iso: string, locale: 'en' | 'si'): string =>
@@ -189,7 +197,7 @@ export const dayLabel = (iso: string, locale: 'en' | 'si'): string =>
     })
 
 export const weekdayShort = (iso: string, locale: 'en' | 'si'): string =>
-    fromIso(iso).toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', {weekday: 'short'})
+    fromIso(iso).toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', { weekday: 'short' })
 
 /* ------------------------------------------------------------------ */
 /* Seed - a window of real-looking days around today                   */
@@ -296,7 +304,11 @@ const seedData = (): { slots: DanaSlotRecord[]; bookings: DanaBookingRecord[]; f
                     familyName: family.name,
                     village: family.village,
                     contact: family.contact,
+                    registeredContact: family.contact,
+                    bookingContact: family.contact,
+                    bookingSource: 'admin',
                     participants: 1 + Math.floor(seeded(`${date}${kind}${index}p`) * 5),
+                    notes: '',
                     status: offset < 0 ? 'Approved' : seeded(`${date}${kind}${index}s`) > 0.25 ? 'Approved' : 'Pending',
                     createdAt: new Date().toISOString(),
                 })
@@ -304,7 +316,7 @@ const seedData = (): { slots: DanaSlotRecord[]; bookings: DanaBookingRecord[]; f
         }
     }
 
-    return {slots, bookings, families}
+    return { slots, bookings, families }
 }
 
 /* ------------------------------------------------------------------ */
@@ -326,7 +338,7 @@ const defaults = (): State => {
                 /* Rows saved before this existed belong to the primary temple; a booking whose family is
                    still on file takes that family's temple instead. */
                 const families = Array.isArray(parsed.families) && parsed.families.length
-                    ? parsed.families.map((family) => ({...family, templeRef: family.templeRef ?? PRIMARY_TEMPLE_REF}))
+                    ? parsed.families.map((family) => ({ ...family, templeRef: family.templeRef ?? PRIMARY_TEMPLE_REF }))
                     : seedFamilies()
                 const templeOf = new Map(families.map((family) => [family.id, family.templeRef]))
                 return {
@@ -385,6 +397,21 @@ export const resetDanaData = (): void => {
     listeners.forEach((listener) => listener())
 }
 
+
+/**
+ * Replaces the current Dana Admin data with records loaded from the backend.
+ * This updates the subscribed screens without saving API data as demo data.
+ */
+export const replaceDanaData = (data: {
+    slots: DanaSlotRecord[]
+    bookings: DanaBookingRecord[]
+    families: DanaFamily[]
+}): void => {
+    state = data
+    listeners.forEach((listener) => listener())
+}
+
+
 /* ------------------------------------------------------------------ */
 /* Reads                                                              */
 /* ------------------------------------------------------------------ */
@@ -402,7 +429,9 @@ export const formatContact = (value: string): string => {
 
 const activeBookings = (bookings: DanaBookingRecord[], templeRef?: string): DanaBookingRecord[] =>
     bookings.filter((booking) =>
-        (booking.status === 'Approved' || booking.status === 'Pending') &&
+        (booking.status === 'Approved' ||
+            booking.status === 'Pending' ||
+            booking.status === 'Completed') &&
         (!templeRef || booking.templeRef === templeRef))
 
 export const slotsBetween = (fromDate: string, toDate: string): DanaSlotRecord[] =>
@@ -412,7 +441,7 @@ export const slotsBetween = (fromDate: string, toDate: string): DanaSlotRecord[]
 
 /** Places taken per slot, for one temple (`templeRef` omitted counts every temple). */
 export const summarise = (fromDate: string, toDate: string, templeRef?: string): SlotSummary[] => {
-    const {bookings} = snapshot()
+    const { bookings } = snapshot()
     const booked = activeBookings(bookings, templeRef)
     return slotsBetween(fromDate, toDate).map((slot) => {
         const count = booked.filter((booking) => booking.date === slot.date && booking.kind === slot.kind).length
@@ -431,21 +460,28 @@ export const summarise = (fromDate: string, toDate: string, templeRef?: string):
 export const daySummary = (date: string, templeRef?: string): SlotSummary[] => summarise(date, date, templeRef)
 
 export const findSlot = (date: string, kind: DanaKind): DanaSlotRecord | undefined =>
-    snapshot().slots.find((slot) => slot.id === slotId(date, kind))
+    snapshot().slots.find(
+        (slot) => slot.date === date && slot.kind === kind
+    )
 
 /**
  * Assigned devotees for one slot of one temple - limited details only, but the contact number in
  * full, because the admin rings a family to verify a place.
  */
 export const assigneesFor = (date: string, kind: DanaKind, templeRef?: string): LimitedAssignee[] => {
-    const {bookings} = snapshot()
+    const { bookings } = snapshot()
     return bookings
         .filter((booking) =>
             booking.date === date &&
             booking.kind === kind &&
             booking.status !== 'Cancelled' &&
             (!templeRef || booking.templeRef === templeRef))
-        .sort((a, b) => a.reference.localeCompare(b.reference))
+        .sort((a, b) => {
+            const timeA = new Date(a.createdAt).getTime()
+            const timeB = new Date(b.createdAt).getTime()
+
+            return timeB - timeA
+        })
         .map((booking) => ({
             id: booking.id,
             reference: booking.reference,
@@ -454,8 +490,12 @@ export const assigneesFor = (date: string, kind: DanaKind, templeRef?: string): 
             familyName: booking.familyName,
             village: booking.village,
             participants: booking.participants,
+            notes: booking.notes,
             status: booking.status,
             contact: booking.contact,
+            registeredContact: booking.registeredContact,
+            bookingContact: booking.bookingContact,
+            bookingSource: booking.bookingSource,
         }))
 }
 
@@ -512,7 +552,7 @@ export const createFamily = (input: {
         village,
         contact,
     }
-    commit({...current, families: [...current.families, family]})
+    commit({ ...current, families: [...current.families, family] })
     return family
 }
 
@@ -520,7 +560,7 @@ export const createFamily = (input: {
 /* Chart buckets                                                      */
 /* ------------------------------------------------------------------ */
 
-const emptyBucket = (): SlackBucket => ({booked: 0, capacity: 0, available: 0})
+const emptyBucket = (): SlackBucket => ({ booked: 0, capacity: 0, available: 0 })
 
 const addTo = (bucket: SlackBucket, summary: SlotSummary) => {
     bucket.booked += summary.booked
@@ -531,7 +571,7 @@ const addTo = (bucket: SlackBucket, summary: SlotSummary) => {
 /** Bars per day for the week that holds `iso` (Monday to Sunday). */
 const dayBuckets = (iso: string, locale: 'en' | 'si', templeRef?: string): Bucket[] => {
     const monday = startOfWeek(iso)
-    const dates = Array.from({length: 7}, (_, index) => addDays(monday, index))
+    const dates = Array.from({ length: 7 }, (_, index) => addDays(monday, index))
     const summaries = summarise(dates[0], dates[6], templeRef)
 
     return dates.map((date) => {
@@ -594,12 +634,12 @@ const weekBuckets = (iso: string, locale: 'en' | 'si', templeRef?: string): Buck
 /** Bars per month for the year that holds `iso`. */
 const monthBuckets = (iso: string, locale: 'en' | 'si', templeRef?: string): Bucket[] => {
     const year = Number(iso.slice(0, 4))
-    return Array.from({length: 12}, (_, index) => {
+    return Array.from({ length: 12 }, (_, index) => {
         const monthStart = `${year}-${String(index + 1).padStart(2, '0')}-01`
         const monthEnd = `${year}-${String(index + 1).padStart(2, '0')}-${String(daysInMonth(monthStart)).padStart(2, '0')}`
         const bucket: Bucket = {
             key: monthStart,
-            label: fromIso(monthStart).toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', {month: 'short'}),
+            label: fromIso(monthStart).toLocaleDateString(locale === 'si' ? 'si-LK' : 'en-GB', { month: 'short' }),
             sublabel: String(year),
             morning: emptyBucket(),
             midday: emptyBucket(),
@@ -664,7 +704,7 @@ export const createSlot = (input: {
         note: input.note ?? '',
         updatedAt: new Date().toISOString(),
     }
-    commit({...current, slots: [...current.slots, slot]})
+    commit({ ...current, slots: [...current.slots, slot] })
     return slot
 }
 
@@ -682,21 +722,32 @@ export const updateSlot = (id: string, patch: Partial<Pick<DanaSlotRecord, 'capa
         capacity: patch.capacity === undefined ? existing.capacity : Math.round(patch.capacity),
         updatedAt: new Date().toISOString(),
     }
-    commit({...current, slots: current.slots.map((slot) => (slot.id === id ? next : slot))})
+    commit({ ...current, slots: current.slots.map((slot) => (slot.id === id ? next : slot)) })
     return next
 }
 
 /** Removing a day's slot also cancels the devotees assigned to it, as the API will. */
 export const deleteSlot = (id: string): void => {
     const current = snapshot()
-    const [date, kind] = id.split('|')
+
+    const existing = current.slots.find((slot) => slot.id === id)
+
+    if (!existing) {
+        throw new Error('That Dana slot no longer exists.')
+    }
+
     commit({
         families: current.families,
+
         slots: current.slots.filter((slot) => slot.id !== id),
+
         bookings: current.bookings.map((booking) =>
-            booking.date === date && booking.kind === kind && booking.status !== 'Cancelled'
-                ? {...booking, status: 'Cancelled'}
-                : booking),
+            booking.date === existing.date &&
+                booking.kind === existing.kind &&
+                booking.status !== 'Cancelled'
+                ? { ...booking, status: 'Cancelled' }
+                : booking
+        ),
     })
 }
 
@@ -704,8 +755,10 @@ export const deleteSlot = (id: string): void => {
 /* CRUD - assigned devotees                                           */
 /* ------------------------------------------------------------------ */
 
-const clampParticipants = (value: number): number => Math.max(1, Math.min(20, Math.round(value) || 1))
-
+const clampParticipants = (value: number, kind: DanaKind): number => {
+    const maximum = kind === 'morning' ? 8 : 10
+    return Math.max(1, Math.min(maximum, Math.round(value) || 1))
+}
 /** Throws when the same family already holds a place in that offering. */
 const guardFamilyOnce = (bookings: DanaBookingRecord[], familyId: string, date: string, kind: DanaKind, ignoreId?: string) => {
     const clash = bookings.some((booking) =>
@@ -748,7 +801,7 @@ export const createBooking = (input: {
         if (!name) throw new Error('Enter the family name.')
         if (!village) throw new Error('Enter the village.')
         if (contact.length < 9) throw new Error('Enter a valid contact number.')
-        person = {familyId: '', temporary: true, name, village, contact}
+        person = { familyId: '', temporary: true, name, village, contact }
     } else {
         const family = findFamily(input.familyId ?? '')
         if (!family) throw new Error('Choose a family to assign.')
@@ -776,11 +829,15 @@ export const createBooking = (input: {
         familyName: person.name,
         village: person.village,
         contact: person.contact,
-        participants: clampParticipants(input.participants),
+        registeredContact: person.temporary ? '' : person.contact,
+        bookingContact: person.contact,
+        bookingSource: 'admin',
+        participants: clampParticipants(input.participants, input.kind),
+        notes: '',
         status: 'Approved',
         createdAt: new Date().toISOString(),
     }
-    commit({...current, bookings: [...current.bookings, booking]})
+    commit({ ...current, bookings: [...current.bookings, booking] })
     return booking
 }
 
@@ -795,7 +852,9 @@ export const updateBooking = (
 
     let next: DanaBookingRecord = {
         ...existing,
-        participants: patch.participants === undefined ? existing.participants : clampParticipants(patch.participants),
+        participants: patch.participants === undefined
+            ? existing.participants
+            : clampParticipants(patch.participants, existing.kind),
     }
 
     if (patch.familyId && patch.familyId !== existing.familyId) {
@@ -813,7 +872,7 @@ export const updateBooking = (
         }
     }
 
-    commit({...current, bookings: current.bookings.map((booking) => (booking.id === bookingId ? next : booking))})
+    commit({ ...current, bookings: current.bookings.map((booking) => (booking.id === bookingId ? next : booking)) })
     return next
 }
 
@@ -821,8 +880,8 @@ export const updateBookingStatus = (bookingId: string, status: BookingStatus): D
     const current = snapshot()
     const existing = current.bookings.find((booking) => booking.id === bookingId)
     if (!existing) throw new Error('That booking no longer exists.')
-    const next = {...existing, status}
-    commit({...current, bookings: current.bookings.map((booking) => (booking.id === bookingId ? next : booking))})
+    const next = { ...existing, status }
+    commit({ ...current, bookings: current.bookings.map((booking) => (booking.id === bookingId ? next : booking)) })
     return next
 }
 
@@ -844,5 +903,5 @@ export type DanaAdminApi = {
 
 export const useDanaAdmin = (): DanaAdminApi => {
     const data = useSyncExternalStore(subscribe, snapshot, snapshot)
-    return {slots: data.slots, bookings: data.bookings, families: data.families, reset: resetDanaData}
+    return { slots: data.slots, bookings: data.bookings, families: data.families, reset: resetDanaData }
 }

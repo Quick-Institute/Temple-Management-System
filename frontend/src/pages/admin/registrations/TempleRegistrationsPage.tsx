@@ -45,6 +45,7 @@ import {
     type ApprovalStatus,
     type TempleAdminRequest,
 } from '../../../services/registrationApprovalApi'
+import {dropSharedReads} from '../../../services/fetchShared'
 import {prettyDate} from '../../../data/templeStatus'
 import {usePermissions} from '../../../hooks/usePermissions'
 import {AccessDenied} from '../../../routes/guards'
@@ -379,7 +380,7 @@ const RequestForm = ({
                             {row.status === 'pending' && (
                                 <>
                                     <button type="button" onClick={onApprove} disabled={busy}
-                                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sage-600 px-4 text-[12.5px] font-bold text-white shadow-md shadow-sky-600/25 transition-all hover:bg-[#0369A1] disabled:cursor-wait disabled:opacity-60">
+                                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sage-600 px-4 text-[12.5px] font-bold text-white shadow-md shadow-sky-600/25 transition-all hover:bg-sage-700 disabled:cursor-wait disabled:opacity-60">
                                         {busy ? <RefreshCw size={15} className="animate-spin"/> :
                                             <BadgeCheck size={15}/>}
                                         {t('reg.approve')}
@@ -517,7 +518,11 @@ export const TempleRegistrationsPage = () => {
     /* If a decision moved the row out of this tab, the id stops matching - the form closes itself. */
     const staleOpen = openId !== null && !loading && opened === null && requests.length > 0
 
-    const reload = useCallback(() => setAttempt((value) => value + 1), [])
+    /* The shared read cache would hand back what is already on screen; a refresh must ask again. */
+    const reload = useCallback(() => {
+        dropSharedReads()
+        setAttempt((value) => value + 1)
+    }, [])
 
     /** Every decision ends the same way: write, say what happened, re-read the queue. */
     const decide = async (id: string, action: () => Promise<{ message?: string }>, doneKey: string) => {
@@ -598,7 +603,7 @@ export const TempleRegistrationsPage = () => {
 
     return (
         <AppShell>
-            <div className="temple-portal temple-info-scope mx-auto flex w-full max-w-[1550px] flex-col gap-6">
+            <div className="temple-portal temple-info-scope flex w-full flex-col gap-6">
 
                 <PageHero
                     backTo={adminRoutes.dashboard}
@@ -693,7 +698,7 @@ export const TempleRegistrationsPage = () => {
                                 heading={t('reg.queueHeading')}
                                 description={t('reg.queueDescription')}
                                 side={
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                                         <span
                                             className="px-2.5 py-1 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-white text-sky-800 border border-sky-300 whitespace-nowrap">
                                             {t('reg.queueCount', {total})}

@@ -60,6 +60,8 @@ The seed applies, in this order:
 
 ```
 db/schema.sql                             module tables (public.users, public."temples", ...)
+db/oauth.sql                              Google sign-in: oauth_accounts, oauth_states, exchange codes,
+                                          plus profile_completed / profile_completed_at on public.users
 db/temple-records.sql                     temple record columns and the temple register
 db/communications.sql                     announcements, events, notifications
 db/announcement.cancellation.history.sql  cancellation history + dispatch retry columns
@@ -192,6 +194,14 @@ Production **and** Preview:
 | `EXPOSE_VERIFICATION_LINK`                                                | `false` (with SMTP configured, links go by email only)                                                                                                                          |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | your mail provider                                                                                                                                                              |
 | `CLOUDINARY_CLOUD_NAME` `CLOUDINARY_API_KEY` `CLOUDINARY_API_SECRET`      | profile pictures; without them uploads answer 503 and nothing else breaks                                                                                                       |
+| `GOOGLE_AUTH_ENABLED`                                                     | `false` until the credentials below are in place. `true` = **Continue with Google** is live. See [SOCIAL-SIGN-IN.md](SOCIAL-SIGN-IN.md).                                        |
+| `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`                                 | the Web application client from the Google Cloud console. The secret is used server-side only.                                                                                  |
+| `GOOGLE_REDIRECT_URI`                                                     | `https://<api-host>/api/auth/google/callback` - must match the console **exactly** (no trailing slash)                                                                          |
+| `FACEBOOK_AUTH_ENABLED`                                                   | `false` until the values below are in place. `true` = **Continue with Facebook** is live. Independent of Google.                                                                |
+| `FACEBOOK_APP_ID` `FACEBOOK_APP_SECRET`                                   | the Meta app's id and secret (Settings → Basic). The secret is used server-side only.                                                                                           |
+| `FACEBOOK_REDIRECT_URI`                                                   | `https://<api-host>/api/auth/facebook/callback` - must match the console **exactly**                                                                                            |
+| `FACEBOOK_GRAPH_VERSION`                                                  | optional, default `v27.0`. Meta retires a version about two years after the next ships.                                                                                         |
+| `OAUTH_RATE_LIMIT_MAX`                                                    | requests per window on the sign-in endpoints, shared by both providers. Default `30`                                                                                            |
 
 You do **not** need `PORT` (Vercel ignores it) or `UPLOAD_DIR` (it defaults to `/tmp/uploads` there).
 
@@ -211,6 +221,16 @@ curl -X POST https://temple-api.vercel.app/api/auth/login `
 `/api/health` answering **503** with *“The API cannot reach its database right now”* means Vercel
 cannot reach Supabase - almost always the direct `db.…supabase.co` host instead of the pooler, or a
 password with `@`/`#` in it that needs URL-encoding (`@` → `%40`).
+
+## Google and Facebook sign-in
+
+Both providers ship **off**, and each one can be turned on without the other. The steps are the same
+three: run `npm run seed` (adds `db/oauth.sql`), set that provider's flag plus its three credentials,
+and register its exact redirect URI in the provider's console (Google Cloud / Meta for Developers).
+Facebook also needs the `email` permission approved, or sign-in is refused with `OAUTH_NO_EMAIL`. Full
+instructions, including both consent screens and the acceptance checks:
+
+- [`backend/SOCIAL-SIGN-IN.md`](SOCIAL-SIGN-IN.md)
 
 ## Troubleshooting
 

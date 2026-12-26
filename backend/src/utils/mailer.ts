@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import * as PlatformSettings from "../models/PlatformSettings.js";
 
 /**
  * SMTP mail delivery.
@@ -48,13 +49,29 @@ export const mail = async (
         return {sent: false, error};
     }
 
+    /*
+     * The display name and the reply-to address are platform settings: they are what a recipient
+     * sees and where a reply lands, so they belong on the administrator's page rather than in an
+     * environment file. A settings read that fails must not stop the mail, so it falls back to the
+     * environment values it used before.
+     */
+    let fromName = "";
+    let replyTo = "";
+    try {
+        const envelope = await PlatformSettings.mailEnvelope();
+        fromName = envelope.fromName;
+        replyTo = envelope.replyTo;
+    } catch {
+        /* defaults below */
+    }
+
     try {
         const info = await transporter.sendMail({
             from:
                 process.env.MAIL_FROM ||
-                `Temple Management System <${process.env.SMTP_USER || "no-reply@temple.local"}>`,
+                `${fromName || "Temple Management System"} <${process.env.SMTP_USER || "no-reply@temple.local"}>`,
             sender: process.env.SMTP_USER,
-            replyTo: process.env.MAIL_REPLY_TO || process.env.SMTP_USER,
+            replyTo: process.env.MAIL_REPLY_TO || replyTo || process.env.SMTP_USER,
             to,
             subject,
             text,

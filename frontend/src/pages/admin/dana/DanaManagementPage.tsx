@@ -1,38 +1,36 @@
-import {useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
 import {CalendarDays, Clock} from 'lucide-react'
-import {AssignedFamiliesPanel} from '../../../components/dana-admin/AssignedFamiliesPanel.tsx'
-import {DanaAdminHelp} from '../../../components/dana-admin/DanaAdminHelp.tsx'
-import {useShellFooter} from '../../../layouts/useShellFooter.ts'
-import TempleFooterWave from '../../../components/TempleFooterWave.tsx'
-import {DanaBarChart} from '../../../components/dana-admin/DanaBarChart.tsx'
-import {useActiveTemple} from '../../../hooks/useActiveTemple.ts'
+import {useEffect, useMemo, useState} from 'react'
+import {useAuth} from '../../../context/AuthContext'
+import {danaAdminApi, familiesApi, resolveScopedTempleForUser, type ScopedTempleInfo,} from '../../../services/api'
+import {useTranslation} from 'react-i18next'
+import {AssignedFamiliesPanel} from '../../../components/dana-admin/AssignedFamiliesPanel'
+import {DanaAdminHelp} from '../../../components/dana-admin/DanaAdminHelp'
+import {useShellFooter} from '../../../layouts/useShellFooter'
+import TempleFooterWave from '../../../components/TempleFooterWave'
+import {DanaBarChart} from '../../../components/dana-admin/DanaBarChart'
+import {useActiveTemple} from '../../../hooks/useActiveTemple'
 import {
     addDays,
     addMonths,
     type BookingStatus,
     chartBuckets,
     type ChartGranularity,
-    createSlot,
     DANA_KINDS,
     type DanaKind,
     dayLabel,
     daysInMonth,
     daySummary,
-    deleteSlot,
     findSlot,
     fromIso,
     KIND_META,
     monthLabel,
-    slotId,
+    replaceDanaData,
     startOfMonth,
     startOfWeek,
     today,
-    updateSlot,
     useDanaAdmin,
     weekdayShort,
-} from '../../../data/danaAdminStore.ts'
-
+} from '../../../data/danaAdminStore'
 /*
  * Dana management - Temple Admin only.
  *
@@ -60,6 +58,7 @@ const STATUS_STYLE: Record<BookingStatus, string> = {
     Pending: 'bg-[#fff6e0] text-[#8a5c0f] border-[#ecd39c]',
     Rejected: 'bg-[#fdeeee] text-[#a3231c] border-[#f1c2c2]',
     Cancelled: 'bg-[#f3f3f0] text-[#5b5b52] border-line',
+    Completed: 'bg-[#e8f2ec] text-[#245640] border-[#b9d2c3]',
 }
 
 const INPUT = 'h-11 w-full rounded-lg border border-line bg-white px-3 text-[0.98rem] text-ink outline-none focus:border-sage-600 focus:ring-2 focus:ring-sage-200'
@@ -72,13 +71,17 @@ export const DanaManagementPage = () => {
     const {t, i18n} = useTranslation()
     const locale = (i18n.language === 'si' ? 'si' : 'en') as 'en' | 'si'
     const {temple} = useActiveTemple()
+    const {user} = useAuth()
+
+    const [databaseTemple, setDatabaseTemple] = useState<ScopedTempleInfo | null>(null)
     const {slots, bookings} = useDanaAdmin()
+    const [dataRefreshKey, setDataRefreshKey] = useState(0)
     /*
      * Everything below reads one temple only: the day counts on the calendar, the place count on the
      * selected day, the chart and the assigned list all pass this id, so switching temple in the top
      * bar shows that temple's Dana and nobody else's.
      */
-    const templeRef = temple?.id ?? ''
+    const templeRef = databaseTemple?.id ?? ''
 
     /* The wave ribbon goes into the shell's own footer slot - full width, under the padded content. */
     useShellFooter(TempleFooterWave)
@@ -93,6 +96,125 @@ export const DanaManagementPage = () => {
     const [newCapacity, setNewCapacity] = useState('10')
     const [error, setError] = useState('')
     const [flash, setFlash] = useState('')
+
+
+    useEffect(() => {
+        let cancelled = false
+
+        const resolveTemple = async () => {
+            try {
+                const result = await resolveScopedTempleForUser(user, temple)
+
+                if (cancelled) return
+
+                if (!result?.id) {
+                    setDatabaseTemple(null)
+                    return
+                }
+
+                setDatabaseTemple(result)
+            } catch {
+                if (cancelled) return
+
+                setDatabaseTemple(null)
+            }
+        }
+
+        void resolveTemple()
+
+        return () => {
+            cancelled = true
+        }
+    }, [user, temple])
+
+
+    useEffect(() => {
+        const templeId = databaseTemple?.id
+
+        if (!templeId) return
+
+        let cancelled = false
+
+        const loadDanaData = async () => {
+            setError('')
+
+            const fromDate = `${month.slice(0, 7)}-01`
+            const toDate = `${month.slice(0, 7)}-${String(daysInMonth(month)).padStart(2, '0')}`
+
+            try {
+                const [slotsResult, bookingsResult, familiesResult] = await Promise.all([
+                    danaAdminApi.getSlots({
+                        templeId,
+                        fromDate,
+                        toDate,
+                    }),
+                    danaAdminApi.getBookings({
+                        templeId,
+                        fromDate,
+                        toDate,
+                    }),
+                    familiesApi.getAll({templeId}),
+                ])
+
+                if (cancelled) return
+
+                replaceDanaData({
+                    slots: slotsResult.slots.map((slot) => ({
+                        id: slot.id,
+                        date: slot.slotDate,
+                        kind: slot.danaType,
+                        capacity: slot.capacity,
+                        closed: slot.status === 'Closed',
+                        note: slot.note ?? '',
+                        updatedAt: slot.updatedAt,
+                    })),
+
+                    bookings: bookingsResult.bookings.map((booking) => ({
+                        id: booking.id,
+                        reference: booking.reference,
+                        date: booking.bookingDate,
+                        kind: booking.danaType,
+                        templeRef: booking.templeId,
+                        familyId: booking.familyId,
+                        temporary: booking.temporary,
+                        familyName: booking.familyName,
+                        village: booking.village ?? '',
+                        contact: booking.contactNumber,
+                        registeredContact: booking.registeredContact ?? '',
+                        bookingContact: booking.bookingContact ?? '',
+                        bookingSource: booking.bookingSource,
+                        participants: booking.participants,
+                        notes: booking.notes ?? '',
+                        status: booking.status,
+                        createdAt: booking.createdAt,
+                    })),
+
+                    families: familiesResult.data.map((family) => ({
+                        id: family.id,
+                        templeRef: family.templeId,
+                        name: family.name,
+                        village: family.village,
+                        contact: family.phone,
+                    })),
+                })
+            } catch (problem) {
+                if (cancelled) return
+
+                setError(
+                    problem instanceof Error
+                        ? problem.message
+                        : 'Unable to load Dana management data.'
+                )
+            }
+        }
+
+        void loadDanaData()
+
+        return () => {
+            cancelled = true
+        }
+    }, [databaseTemple?.id, month, dataRefreshKey])
+
 
     /*
      * The memos below read module state (`slots`, `bookings`, `families` above are the store
@@ -136,47 +258,151 @@ export const DanaManagementPage = () => {
         setFlash('')
     }
 
-    const guard = (action: () => void) => {
-        clearMessages()
-        try {
-            action()
-        } catch (problem) {
-            setError(problem instanceof Error ? problem.message : String(problem))
-        }
-    }
 
     /* ------------------------------ day actions ------------------------------ */
 
-    const onAddSlot = (kind: DanaKind) => {
-        guard(() => {
-            createSlot({date: selectedDate, kind, capacity: Number(newCapacity) || KIND_META[kind].defaultCapacity})
+    const onAddSlot = async (kind: DanaKind) => {
+        const templeId = databaseTemple?.id
+
+        if (!templeId) {
+            setError('Temple information is not available.')
+            return
+        }
+
+        const capacity =
+            Number(newCapacity) || KIND_META[kind].defaultCapacity
+
+        try {
+            setError('')
+
+            await danaAdminApi.saveSlot({
+                templeId,
+                slotDate: selectedDate,
+                danaType: kind,
+                capacity,
+                startTime: KIND_META[kind].startTime,
+                endTime: KIND_META[kind].endTime,
+            })
+
             setAdding(null)
-            setFlash(t('danaAdmin.slotCreated', {kind: t(`danaAdmin.${kind}`), date: dayLabel(selectedDate, locale)}))
-        })
+
+            // Reload the saved slot from PostgreSQL.
+            setDataRefreshKey((previous) => previous + 1)
+
+            setFlash(
+                t('danaAdmin.slotCreated', {
+                    kind: t(`danaAdmin.${kind}`),
+                    date: dayLabel(selectedDate, locale),
+                })
+            )
+        } catch (problem) {
+            setError(
+                problem instanceof Error
+                    ? problem.message
+                    : 'Unable to save Dana slot.'
+            )
+        }
     }
 
-    const onSaveCapacity = (id: string) => {
-        guard(() => {
-            updateSlot(id, {capacity: Number(editing?.value ?? 0)})
+
+    const onSaveCapacity = async (id: string) => {
+        const templeId = databaseTemple?.id
+        const capacity = Number(editing?.value ?? 0)
+
+        if (!templeId) {
+            setError('Temple information is not available.')
+            return
+        }
+
+        if (!Number.isInteger(capacity) || capacity <= 0) {
+            setError('Capacity must be a positive whole number.')
+            return
+        }
+
+        try {
+            setError('')
+
+            await danaAdminApi.updateSlotCapacity(id, {
+                templeId,
+                capacity,
+            })
+
             setEditing(null)
+
+            // Reload the updated capacity from PostgreSQL.
+            setDataRefreshKey((previous) => previous + 1)
+
             setFlash(t('danaAdmin.capacitySaved'))
-        })
+        } catch (problem) {
+            setError(
+                problem instanceof Error
+                    ? problem.message
+                    : 'Unable to update Dana slot capacity.'
+            )
+        }
     }
 
-    const onToggleClosed = (id: string, closed: boolean) => {
-        guard(() => {
-            updateSlot(id, {closed: !closed})
-            setFlash(closed ? t('danaAdmin.slotReopened') : t('danaAdmin.slotClosed'))
-        })
-    }
 
-    const onDeleteSlot = (id: string) => {
-        guard(() => {
-            deleteSlot(id)
+    const onToggleClosed = async (id: string, closed: boolean) => {
+        const templeId = databaseTemple?.id
+
+        if (!templeId) {
+            setError('Temple information is not available.')
+            return
+        }
+
+        try {
+            setError('')
+
+            await danaAdminApi.updateSlotStatus(id, {
+                templeId,
+                status: closed ? 'Open' : 'Closed',
+            })
+
+            setDataRefreshKey((previous) => previous + 1)
+
+            setFlash(
+                closed
+                    ? t('danaAdmin.slotReopened')
+                    : t('danaAdmin.slotClosed')
+            )
+        } catch (problem) {
+            setError(
+                problem instanceof Error
+                    ? problem.message
+                    : 'Unable to update Dana slot status.'
+            )
+        }
+    }
+    const onDeleteSlot = async (id: string) => {
+        const templeId = databaseTemple?.id
+
+        if (!templeId) {
+            setError('Temple information is not available.')
+            return
+        }
+
+        try {
+            setError('')
+
+            await danaAdminApi.deleteSlot(id, templeId)
+
             setArmedDelete(null)
-            if (openSlot && slotId(openSlot.date, openSlot.kind) === id) setOpenSlot(null)
+
+            if (openSlot && findSlot(openSlot.date, openSlot.kind)?.id === id) {
+                setOpenSlot(null)
+            }
+
+            setDataRefreshKey((previous) => previous + 1)
+
             setFlash(t('danaAdmin.slotDeleted'))
-        })
+        } catch (problem) {
+            setError(
+                problem instanceof Error
+                    ? problem.message
+                    : 'Unable to delete Dana slot.'
+            )
+        }
     }
 
     const goMonth = (step: number) => {
@@ -206,7 +432,7 @@ export const DanaManagementPage = () => {
      * (86rem), which left the dana calendar 144px narrower than the pages either side of it.
      */
     return (
-        <div className="mx-auto max-w-380 pb-10 text-[1rem]">
+        <div className="w-full pb-10 text-[1rem]">
             {/* ------------------------------- header ------------------------------- */}
             <div className="card p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -247,12 +473,12 @@ export const DanaManagementPage = () => {
                 </div>
 
                 {(error || flash) && (
-                    <p className={`mt-4 rounded-lg border px-3.5 py-2.5 text-[0.95rem] font-semibold ${
-                        error ? 'border-[#f1c2c2] bg-[#fdeeee] text-[#a3231c]' : 'border-[#b9d2c3] bg-[#e8f2ec] text-[#245640]'
+                    <p className={`mt-4 rounded-lg border px-3.5 py-2.5 text-[0.95rem] font-semibold ${error ? 'border-[#f1c2c2] bg-[#fdeeee] text-[#a3231c]' : 'border-[#b9d2c3] bg-[#e8f2ec] text-[#245640]'
                     }`} role={error ? 'alert' : 'status'}>
                         {error || flash}
                     </p>
                 )}
+
             </div>
 
             <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -299,10 +525,9 @@ export const DanaManagementPage = () => {
                             return (
                                 <div
                                     key={date}
-                                    className={`min-h-26 rounded-lg border p-1.5 transition ${
-                                        isSelected
-                                            ? 'border-sage-600 bg-lotus-50 ring-2 ring-sage-300'
-                                            : 'border-line bg-white hover:border-sage-400'
+                                    className={`min-h-26 rounded-lg border p-1.5 transition ${isSelected
+                                        ? 'border-sage-600 bg-lotus-50 ring-2 ring-sage-300'
+                                        : 'border-line bg-white hover:border-sage-400'
                                     }`}>
                                     <button
                                         type="button"
@@ -548,6 +773,9 @@ export const DanaManagementPage = () => {
                             setError(isError ? text : '')
                             setFlash(isError ? '' : text)
                         }}
+                        onRefresh={() => {
+                            setDataRefreshKey((previous) => previous + 1)
+                        }}
                         onClose={() => setOpenSlot(null)}
                     />
                 </section>
@@ -564,8 +792,7 @@ export const DanaManagementPage = () => {
                                 type="button"
                                 onClick={() => setGranularity(option)}
                                 aria-pressed={granularity === option}
-                                className={`rounded-md px-3.5 py-1.5 text-[0.95rem] font-bold transition ${
-                                    granularity === option ? 'bg-white text-sage-900 shadow-sm' : 'text-ink-soft hover:text-sage-900'
+                                className={`rounded-md px-3.5 py-1.5 text-[0.95rem] font-bold transition ${granularity === option ? 'bg-white text-sage-900 shadow-sm' : 'text-ink-soft hover:text-sage-900'
                                 }`}>
                                 {t(`danaAdmin.per${option === 'day' ? 'Day' : option === 'week' ? 'Week' : 'Month'}`)}
                             </button>

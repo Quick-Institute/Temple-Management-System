@@ -5,6 +5,7 @@ import {AuthLoginPage} from '../pages/auth/auth.login'
 import {RegisterPage} from '../pages/auth/auth.register'
 import {ResetPasswordPage} from '../pages/auth/auth.reset-password'
 import {SocialSignInRoute} from '../pages/auth/auth.social'
+import {SocialCallbackPage} from '../pages/auth/auth.social-callback'
 import {CompleteProfilePage} from '../pages/auth/auth.complete-profile'
 import {VerifyEmailPage} from '../pages/auth/auth.verify-email'
 import {PrivacyPage} from '../pages/legal/legal.privacy'
@@ -15,6 +16,7 @@ import {TempleListPage} from '../pages/temple/temple.list'
 import {TempleModulePage} from '../pages/temple/temple.module'
 import {MyTemplePage} from '../pages/temple/temple.mine'
 import {SettingsPage} from '../pages/settings.page'
+import {PlatformSettingsPage} from '../pages/platform-settings.page'
 import {adminRoutes} from './adminRoutes'
 import {authRoutes} from './authRoutes'
 import {AccessDenied, RequireAnnouncementPermissionShell, RequirePermission, RequirePermissionShell} from './guards'
@@ -59,6 +61,10 @@ import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
 import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
+
+const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
+const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
+
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
@@ -176,9 +182,15 @@ const TempleFormGuard = () => {
 const DanaScheduleRoute = () => {
     const {role} = usePermissions()
     const user = usePortalUser()
-    if (role === 'templeAdmin') {
-        return <RequirePermission permission="manageDanaSlots"><DanaManagementPage/></RequirePermission>
+
+    if (role === 'templeAdmin' || role === 'coAdmin' || role === 'committeeRepresentative') {
+        return (
+            <RequirePermission permission="manageDanaSlots">
+                <DanaManagementPage/>
+            </RequirePermission>
+        )
     }
+
     return <DanaSchedulePage user={user}/>
 }
 
@@ -210,15 +222,23 @@ export const AppRoutes = () => (
             {/* Public legal pages, linked from the sign-up consent line. */}
             <Route path={authRoutes.terms} element={<TermsPage/>}/>
             <Route path={authRoutes.privacy} element={<PrivacyPage/>}/>
-            <Route path="/public/temples/:templeId/events" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><PublicActivitiesPage/></Suspense>}/>
-            <Route path="/public/temples/:templeId/events/:eventId" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><PublicActivitiesPage/></Suspense>}/>
+            <Route path="/public/temples/:templeId/events" element={<Suspense
+                fallback={<div className="p-6" role="status" aria-busy="true">Loading
+                    activities…</div>}><PublicActivitiesPage/></Suspense>}/>
+            <Route path="/public/temples/:templeId/events/:eventId" element={<Suspense
+                fallback={<div className="p-6" role="status" aria-busy="true">Loading
+                    activities…</div>}><PublicActivitiesPage/></Suspense>}/>
 
             {/*
-         * Social sign-in is a placeholder: the providers are not connected yet, so both buttons
-         * sign in as the Temple Admin demo account and open its dashboard.
+         * Provider sign-in, both halves, for both providers: the launcher sends the browser out, the
+         * callback finishes the hand-off and turns it into a normal session. The routes exist whether
+         * or not the deployment has credentials - the launcher explains when one is switched off, and
+         * no button is drawn for it.
          */}
-            <Route path={authRoutes.google} element={<SocialSignInRoute provider="Google"/>}/>
-            <Route path={authRoutes.facebook} element={<SocialSignInRoute provider="Facebook"/>}/>
+            <Route path={authRoutes.google} element={<SocialSignInRoute provider="google"/>}/>
+            <Route path={authRoutes.googleCallback} element={<SocialCallbackPage provider="google"/>}/>
+            <Route path={authRoutes.facebook} element={<SocialSignInRoute provider="facebook"/>}/>
+            <Route path={authRoutes.facebookCallback} element={<SocialCallbackPage provider="facebook"/>}/>
 
             {/* Donation Module (public) */}
             <Route path="/donation"
@@ -237,10 +257,19 @@ export const AppRoutes = () => (
                 {/* One screen, two doors: the rail says Settings, the avatar menu says my profile. */}
                 <Route path={adminRoutes.profile} element={<SettingsPage/>}/>
                 <Route path={adminRoutes.settings} element={<SettingsPage/>}/>
+                {/*
+                  * A separate screen, not a mode of the one above: it edits the deployment, and only
+                  * the Super Administrator may open it. The guard mirrors the server's own check.
+                  */}
+                <Route path={adminRoutes.platformSettings}
+                       element={<RequirePermission
+                           permission="managePlatformSettings"><PlatformSettingsPage/></RequirePermission>}/>
                 <Route path={adminRoutes.myFamily}
                        element={<RequirePermission
                            permission="changeRegisteredTemple"><MyFamilyPage/></RequirePermission>}/>
-                <Route path="/my-events" element={<Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><ActivitiesPage/></Suspense>}/>
+                <Route path="/my-events" element={<Suspense
+                    fallback={<div className="p-6" role="status" aria-busy="true">Loading
+                        activities…</div>}><ActivitiesPage/></Suspense>}/>
 
                 {/* Dana screens (upstream), permission-checked per FR-24 to FR-29. */}
                 <Route path={adminRoutes.dana}
@@ -292,7 +321,16 @@ export const AppRoutes = () => (
                        permission="manageUserRoles"><UsersRolesPage/></RequirePermissionShell>}/>
 
             <Route path={adminRoutes.events}
-                   element={<RequirePermissionShell permission="manageEvents"><AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities…</div>}><ActivitiesPage/></Suspense></AppShell></RequirePermissionShell>}/>
+                   element={
+                    <RequirePermissionShell permission="manageEvents">
+                      <AppShell>
+                        <Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities...</div>}>
+                          <ActivitiesPage />
+                        </Suspense>
+                      </AppShell>
+                    </RequirePermissionShell>
+                  }
+                  />
             <Route
                 path={adminRoutes.announcements}
                 element={
@@ -330,7 +368,6 @@ export const AppRoutes = () => (
             <Route path="/temple-suggestions"
                    element={<RequirePermissionShell permission="submitSuggestions"><TempleModulePage
                        module="suggestions"/></RequirePermissionShell>}/>
-                       
 
 
             {/* Dayaka Families Management Routes */}

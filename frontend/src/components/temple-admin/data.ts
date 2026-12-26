@@ -1,32 +1,52 @@
-// Reference sample data; replace these collections with API results when available.
-export const summary = [
-  { title: 'Registered Families', value: '248', change: '12 this month', icon: 'users', tone: 'blue', to: '/family-members' },
-  { title: 'Total Dana Bookings', value: '36', change: '8 this month', icon: 'calendar-days', tone: 'green', to: '/dana-management' },
-  { title: 'Total Donations', value: 'Rs. 125,000', change: '15% this month', icon: 'heart', tone: 'gold', to: '/donations' },
-  { title: 'Upcoming Events', value: '5', change: '2 this week', icon: 'calendar-check', tone: 'purple', to: '/event-management' },
-];
-export const temple = { name: 'Kataragama Temple', location: 'Kataragama, Monaragala', registrationId: 'TM-0001', status: 'Active', chiefIncumbent: 'Ven. Dammika Thero', contact: '+94 47 223 4567' };
-export const schedule = [
-  { time: '08:00 AM', title: 'Morning Dana', location: 'Main Hall', badge: '2 Bookings', dot: 'bg-[#006542]' },
-  { time: '10:00 AM', title: 'Lunch Dana', location: 'Main Hall', badge: '3 Bookings', dot: 'bg-[#087CFF]' },
-  { time: '11:00 AM', title: 'Children’s Dhamma Class', location: 'Education Hall', badge: 'Event', dot: 'bg-[#17C92F]' },
-  { time: '03:00 PM', title: 'Bodhi Puja', location: 'Main Hall', badge: '1 Booking', dot: 'bg-[#8334EF]' },
-];
-export const bookings = [
-  { id: 'B001', date: '15 Oct 2026', family: 'Nimal Perera', type: 'Morning Dana', time: '08:00 AM', status: 'Pending' },
-  { id: 'B002', date: '16 Oct 2026', family: 'Saman Jayasundara', type: 'Lunch Dana', time: '11:00 AM', status: 'Approved' },
-  { id: 'B003', date: '20 Oct 2026', family: 'Fernando Family', type: 'Morning Dana', time: '08:00 AM', status: 'Approved' },
-  { id: 'B004', date: '22 Oct 2026', family: 'Perera Family', type: 'Lunch Dana', time: '11:00 AM', status: 'Rejected' },
-];
+// Card definitions for the temple dashboards. The values come from GET /api/dashboard/temple.
+import type {FeedItem, TempleDashboardData} from '../../services/dashboardApi';
+
+export const summaryCards = (data?: TempleDashboardData) => {
+    const {families, dana, donations, events} = data?.summary ?? {};
+    const rupees = (amount: number) => `Rs. ${amount.toLocaleString('en-US')}`;
+    /* Before the data arrives: a dash. After it: a dash plus why the number is not shown. */
+    const missing = (reason: string) => data ? reason : 'Loading…';
+    return [
+        {
+            title: 'Registered Families', value: families ? String(families.total) : '-',
+            change: families ? `${families.month} this month` : missing('No access'),
+            icon: 'users', tone: 'blue', to: '/family-members'
+        },
+        {
+            title: 'Total Dana Bookings', value: dana ? String(dana.total) : '-',
+            change: dana ? `${dana.month} this month` : missing('No access'),
+            icon: 'calendar-days', tone: 'green', to: '/dana-management'
+        },
+        {
+            title: 'Total Donations', value: donations ? rupees(donations.total) : '-',
+            change: donations ? `${rupees(donations.month)} this month` : missing('Not available yet'),
+            icon: 'heart', tone: 'gold', to: '/donations'
+        },
+        {
+            title: 'Upcoming Events', value: events ? String(events.total) : '-',
+            change: events ? `${events.week} this week` : missing('No access'),
+            icon: 'calendar-check', tone: 'purple', to: '/event-management'
+        },
+    ];
+};
+
+export const scheduleDots: Record<string, string> = {
+    morning: 'bg-[#006542]',
+    midday: 'bg-[#087CFF]',
+    event: 'bg-[#17C92F]',
+};
+
 export const actions = [
   { title: 'Add Dana Slot', icon: 'calendar-plus', tone: 'green', to: '/dana-management', action: 'add-slot' },
   { title: 'Create Event', icon: 'calendar-check', tone: 'purple', to: '/event-management', action: 'create' },
   { title: 'Send Announcement', icon: 'megaphone', tone: 'red', to: '/announcements', action: 'create' },
   { title: 'Manage Users', icon: 'users', tone: 'blue', to: '/user-management' },
 ];
-export const notifications = [
-  { id: 'N001', title: 'New dana booking request received.', detail: 'Nimal Perera · 15 Oct 2026 · Morning Dana', time: '10:15 AM', icon: 'file-lines', tone: 'gold' },
-  { id: 'N002', title: 'New event added: Poson Programme.', detail: '22 Oct 2026 · Kataragama Temple', time: '08:30 AM', icon: 'calendar-check', tone: 'purple' },
-  { id: 'N003', title: 'New family registration request.', detail: 'Fernando Family', time: '08:30 AM', icon: 'users', tone: 'green' },
-  { id: 'N004', title: 'Donation of Rs. 5,000 received.', detail: 'Saman Jayasundara', time: '09:42 AM', icon: 'heart', tone: 'red' },
-];
+export const feedStyle: Record<FeedItem['kind'], { icon: string; tone: string }> = {
+    booking: {icon: 'file-lines', tone: 'gold'},
+    event: {icon: 'calendar-check', tone: 'purple'},
+    family: {icon: 'users', tone: 'green'},
+    temple: {icon: 'users', tone: 'green'},
+    user: {icon: 'users', tone: 'green'},
+    notice: {icon: 'megaphone', tone: 'red'},
+};
