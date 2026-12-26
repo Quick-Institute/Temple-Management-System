@@ -8,7 +8,7 @@ test('OAuth storage reports ready only when all existing OAuth tables are presen
   const statements = []
   pool.query = async sql => {
     statements.push(String(sql))
-    return {rows:[{accounts:'oauth_accounts',states:'oauth_states',exchangeCodes:null,registrationReferences:false}]}
+    return {rows:[{accounts:'oauth_accounts',states:'oauth_states',exchangeCodes:null,userReferences:false}]}
   }
   try {
     assert.equal(await OAuth.storageAvailable(), false)
@@ -19,9 +19,9 @@ test('OAuth storage reports ready only when all existing OAuth tables are presen
   }
 })
 
-test('OAuth storage reports ready only when all OAuth user references target registration.users', async () => {
+test('OAuth storage reports ready only when all OAuth user references target public.users', async () => {
   const originalQuery = pool.query
-  pool.query = async () => ({rows:[{accounts:'oauth_accounts',states:'oauth_states',exchangeCodes:'oauth_exchange_codes',registrationReferences:true}]})
+  pool.query = async () => ({rows:[{accounts:'oauth_accounts',states:'oauth_states',exchangeCodes:'oauth_exchange_codes',userReferences:true}]})
   try {
     assert.equal(await OAuth.storageAvailable(), true)
   } finally {

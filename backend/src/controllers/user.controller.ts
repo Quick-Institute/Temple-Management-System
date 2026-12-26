@@ -6,11 +6,9 @@ import bcrypt from "bcrypt";
 import pool from "../config/database.js";
 import {logAuditTrail, resolveAuditActor} from "../services/audit.service.js";
 import {normalisePhone, PHONE_MESSAGE} from "../utils/phone.js";
-import {
-    deleteRegistrationUser,
-    syncRegistrationUser,
-    syncRegistrationUserStatus,
-    updateRegistrationUserByEmail,
+import {    syncPublicUserAccount,
+    updatePublicUserAccountStatus,
+    updatePublicUserAccountByEmail,
 } from "../services/temple.service.js";
 
 // GET /api/users - List users with search & filters (FR-08, FR-09)
@@ -458,7 +456,7 @@ export async function createUser(req: AuthedRequest, res: Response) {
         const newUser = toApiUser(insertResult.rows[0]);
 
         if (!isSuperAdmin) {
-            await syncRegistrationUser({
+            await syncPublicUserAccount({
                 role: accountRole,
                 firstName: firstName.trim(),
                 lastName: lastName.trim(),
@@ -656,7 +654,7 @@ export async function updateUser(req: Request, res: Response) {
 
         const updatedUser = toApiUser(updatedRes.rows[0]);
 
-        await updateRegistrationUserByEmail(current.email, {
+        await updatePublicUserAccountByEmail(current.email, {
             firstName: updatedUser.firstName,
             lastName: updatedUser.lastName,
             email: updatedUser.email,
@@ -754,7 +752,7 @@ export async function updateUserStatus(req: Request, res: Response) {
         const user = updateRes.rows[0];
         delete user.passwordHash;
 
-        await syncRegistrationUserStatus(user.email, status === "active");
+        await updatePublicUserAccountStatus(user.email, status === "active");
 
         const actor = await resolveAuditActor(req);
 
@@ -811,10 +809,7 @@ export async function deleteUser(req: Request, res: Response) {
 
         await pool.query(`DELETE
                           FROM users
-                          WHERE "id" = $1`, [userId]);
-        await deleteRegistrationUser(user.email);
-
-        const actor = await resolveAuditActor(req);
+                          WHERE "id" = $1`, [userId]);        const actor = await resolveAuditActor(req);
 
         // Audit log
         await logAuditTrail({

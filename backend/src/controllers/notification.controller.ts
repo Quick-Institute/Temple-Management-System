@@ -303,10 +303,6 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
             SELECT u."id"::text AS user_id,
                    NULLIF(BTRIM(CONCAT_WS(' ', u."firstName", u."lastName")), '') AS recipient_name
             FROM public.users u
-            UNION ALL
-            SELECT u.id::text AS user_id,
-                   NULLIF(BTRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS recipient_name
-            FROM registration.users u
         )`;
         let searchClause = "";
         if (search) {

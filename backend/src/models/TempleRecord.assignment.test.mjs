@@ -19,7 +19,7 @@ test('applicant list query retains compatibility with legacy snake_case names', 
   assert.equal(sql.designation, 'NULL::text')
 })
 
-test('registration UUID member assignment reads registration.users then maps by temple code', async () => {
+test('UUID user subjects are rejected without querying because public.users uses integer IDs', async () => {
   const originalQuery = pool.query
   let capturedSql = ''
   let capturedValues = []
@@ -30,11 +30,9 @@ test('registration UUID member assignment reads registration.users then maps by 
   }
   try {
     const result = await memberTempleAssignment('123e4567-e89b-42d3-a456-426614174000', 'member@example.test')
-    assert.equal(result.templeId, 'temple-real-uuid')
-    assert.match(capturedSql, /FROM registration\.users u/)
-    assert.match(capturedSql, /JOIN registration\.temples rt ON rt\.id = u\.temple_id/)
-    assert.match(capturedSql, /JOIN public\."temples" pt ON LOWER\(pt\."code"\) = LOWER\(rt\.code\)/)
-    assert.deepEqual(capturedValues, ['123e4567-e89b-42d3-a456-426614174000', 'member@example.test'])
+    assert.equal(result, undefined)
+    assert.equal(capturedSql, '')
+    assert.deepEqual(capturedValues, [])
   } finally {
     pool.query = originalQuery
   }

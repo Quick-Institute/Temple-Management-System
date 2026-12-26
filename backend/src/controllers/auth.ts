@@ -78,207 +78,24 @@ const sendVerification = async (user: {
  * POST /api/auth/register
  * One endpoint for all three forms: temple-admin, committee-member, family-user.
  * ------------------------------------------------------------------------- */
-export const register = async (req: Request, res: Response) => {
-    /* The policy the Super Administrator set, not the one baked into this file. */
-    const result = validateRegistration(req.body ?? {}, await PlatformSettings.passwordPolicy());
-    if (!result.ok) {
-        throw ApiError.badRequest("Validation failed.", result.errors);
-    }
-    const data = result.data;
-
-    /*
-     * committee-member / family-user join an existing temple. The name is taken from the temple
-     * record, not the request, so stored records stay consistent with the code.
-     */
-    let templeId: string | null = null;
-    if (data.role !== "temple-admin") {
-        const temple = await Temple.findByCode(data.templeCode ?? "");
-        if (!temple) {
-            throw ApiError.badRequest("Validation failed.", {
-                templeCode:
-                    "Temple code not found. Check the code or pick a temple from GET /api/temples.",
-            });
-        }
-        if (["suspended", "rejected", "pending"].includes(temple.availability)) {
-            throw ApiError.badRequest("Validation failed.", {
-                templeCode: "That temple is not accepting registrations at the moment.",
-            });
-        }
-        templeId = temple.id;
-        data.templeName = temple.name;
-    }
-
-    if (await User.findByEmail(data.email)) {
-        throw ApiError.conflict("An account with this email already exists.", {
-            email: "This email is already registered.",
-        });
-    }
-
-    if (data.nic && (await User.findByNic(data.nic))) {
-        throw ApiError.conflict("An account with this NIC already exists.", {
-            nic: "This NIC is already registered.",
-        });
-    }
-
-    /*
-     * Ten digits, one owner. `data.phone` is already normalised by validateRegistration, so
-     * "+94 77 123 4567" and "0771234567" are the same number here as well as in the index.
-     */
-    if (await User.findByPhone(data.phone)) {
-        throw ApiError.conflict("An account with this phone number already exists.", {
-            phone: "This phone number is already registered to another account.",
-        });
-    }
-
-    const user = await User.create({
-        role: data.role,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email,
-        phone: data.phone,
-        passwordHash: await hashPassword(data.password),
-        templeId,
-        templeName: data.templeName,
-        templeCode: data.templeCode,
-        designation: data.designation,
-        designationOther: data.designationOther,
-        committee: data.committee,
-        committeeOther: data.committeeOther,
-        nic: data.nic,
-        address: data.address,
-        village: data.village,
-        district: data.district,
-        postalCode: data.postalCode,
-    });
-
-    const verification = await sendVerification({
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        templeName: user.temple_name,
-    });
-
-    res.status(201).json({
-        success: true,
-        message: verification.sent
-            ? data.role === "temple-admin"
-                ? "Registration successful. Confirm your email address, then wait for Quick Solutions (PVT) Ltd. to approve the account."
-                : "Registration successful. Check your inbox to confirm your email address."
-            : "Registration successful, but the confirmation email could not be sent. Use /auth/resend-verification once SMTP is configured.",
-        user: User.publicUser(user),
-        token: sign({id: user.id, email: user.email, role: user.role}),
-        /* The register form has no checkbox: a fresh sign-up starts as a session-only session. */
-        rememberMe: false,
-        expiresAt: expiresAtFor(false),
-        emailVerification: verification,
-    });
+export const register = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Registration is unavailable because public.users lacks the registration form profile fields and email-verification token storage.", {code: "REGISTRATION_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------
  * GET|POST /api/auth/verify-email?token=…
  * The emailed link hits this once. A second visit answers ALREADY_VERIFIED.
  * ------------------------------------------------------------------------- */
-export const verify = async (req: Request, res: Response) => {
-    const token =
-        (typeof req.query.token === "string" && req.query.token.trim()) ||
-        (typeof req.body?.token === "string" && req.body.token.trim()) ||
-        "";
-
-    if (!token) {
-        throw new ApiError(400, "A verification token is required.", {
-            code: "TOKEN_REQUIRED",
-        });
-    }
-
-    const record = await Token.findByHash(hashToken(token));
-    if (!record) {
-        throw new ApiError(400, "This confirmation link is not valid.", {
-            code: "TOKEN_INVALID",
-        });
-    }
-
-    const user = await User.findById(record.user_id);
-    if (!user) {
-        throw new ApiError(400, "This confirmation link is not valid.", {
-            code: "TOKEN_INVALID",
-        });
-    }
-
-    /* Used before, or the account is already confirmed: not a dead end, just say so. */
-    if (record.consumed_at || user.email_verified) {
-        res.json({
-            success: true,
-            code: "ALREADY_VERIFIED",
-            message: "This email address was already confirmed.",
-            user: User.publicUser(user),
-        });
-        return;
-    }
-
-    if (new Date(record.expires_at).getTime() < Date.now()) {
-        throw new ApiError(
-            410,
-            `This confirmation link has expired. Links stay open for ${VERIFICATION_TTL_HOURS} hours.`,
-            {code: "TOKEN_EXPIRED"}
-        );
-    }
-
-    await Token.consume(record.id);
-    const confirmed = await User.markEmailVerified(user.id);
-
-    /*
-     * A quiet confirmation email - failure here is not worth failing the request. It says which of the
-     * two things happens next: a Temple Admin's account is still reviewed after this click, so a
-     * "your account is now active" note would be wrong for them.
-     */
-    const firstName = confirmed?.first_name ?? user.first_name;
-    const followUp =
-        (confirmed?.role ?? user.role) === "temple-admin"
-            ? awaitingApproval(firstName)
-            : emailConfirmed(firstName);
-    void mail(user.email, followUp.subject, followUp.html, followUp.text);
-
-    res.json({
-        success: true,
-        code: "EMAIL_VERIFIED",
-        message: "Email address confirmed. Thank you.",
-        user: User.publicUser(confirmed),
-    });
+export const verify = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Email verification is unavailable because public verification-token storage is not installed.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------
  * POST /api/auth/resend-verification
  * Always answers the same way, so it cannot be used to discover accounts.
  * ------------------------------------------------------------------------- */
-export const resendVerification = async (req: Request, res: Response) => {
-    const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-
-    if (!email) {
-        throw ApiError.badRequest("Email is required.", {
-            email: "Enter the email address you registered with.",
-        });
-    }
-
-    const user = await User.findByEmail(email);
-    const generic = {
-        success: true,
-        message:
-            "If that address has an unconfirmed account, a new confirmation email is on its way.",
-    };
-
-    if (!user || user.email_verified) {
-        res.json(generic);
-        return;
-    }
-
-    const verification = await sendVerification({
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        templeName: user.temple_name,
-    });
-
-    res.json({...generic, emailVerification: verification});
+export const resendVerification = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Email verification is unavailable because public verification-token storage is not installed.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------
@@ -288,65 +105,8 @@ export const resendVerification = async (req: Request, res: Response) => {
  * find out who is registered. A real account gets a single-use link that lives for
  * PASSWORD_RESET_TTL_MINUTES; asking twice replaces the first link.
  * ------------------------------------------------------------------------- */
-export const forgotPassword = async (req: Request, res: Response) => {
-    const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-
-    if (!email) {
-        throw ApiError.badRequest("Email is required.", {
-            email: "Enter the email address you registered with.",
-        });
-    }
-    if (!isValidEmail(email)) {
-        throw ApiError.badRequest("Enter a valid email address.", {
-            email: "Enter a valid email address, for example you@example.com.",
-        });
-    }
-
-    const generic = {
-        success: true,
-        message:
-            "If that address has an account, a link to reset the password is on its way.",
-        expiresInMinutes: RESET_TTL_MINUTES,
-    };
-
-    const user = await User.findByEmail(email);
-    if (!user) {
-        res.json(generic);
-        return;
-    }
-
-    /* A suspended account keeps its password: Quick Solutions (PVT) Ltd. has to lift the suspension. */
-    if (user.status === "suspended") {
-        res.json(generic);
-        return;
-    }
-
-    const token = randomToken();
-    const expiresAt = new Date(Date.now() + RESET_TTL_MINUTES * 60 * 1000);
-    await ResetToken.replace(user.id, hashToken(token), expiresAt);
-
-    const resetUrl = `${frontendUrl()}/auth/reset-password?token=${token}`;
-    const template = passwordResetEmail({
-        firstName: user.first_name,
-        templeName: user.temple_name,
-        resetUrl,
-        expiresInMinutes: RESET_TTL_MINUTES,
-        recipientEmail: user.email,
-    });
-
-    const result = await mail(user.email, template.subject, template.html, template.text);
-
-    res.json({
-        ...generic,
-        reset: {
-            sent: result.sent,
-            expiresInMinutes: RESET_TTL_MINUTES,
-            expiresAt,
-            messageId: result.messageId,
-            error: result.error,
-            ...(exposeLink() ? {resetUrl, token} : {}),
-        },
-    });
+export const forgotPassword = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Password reset is unavailable because public password-reset token storage is not installed.", {code: "PASSWORD_RESET_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------
@@ -408,20 +168,8 @@ const resetTokenProblem = async (token: string): Promise<ResetTokenProblem | und
  * the right panel straight away instead of a password form that cannot work. It reads, it never
  * writes: the token is only spent by POST /api/auth/reset-password.
  * ------------------------------------------------------------------------- */
-export const validateResetToken = async (req: Request, res: Response) => {
-    const token = typeof req.query?.token === "string" ? req.query.token.trim() : "";
-
-    const problem = await resetTokenProblem(token);
-    if (problem) throw new ApiError(problem.status, problem.message, {code: problem.code});
-
-    const record = await ResetToken.findByHash(hashToken(token));
-
-    res.json({
-        success: true,
-        valid: true,
-        expiresAt: record?.expires_at,
-        expiresInMinutes: RESET_TTL_MINUTES,
-    });
+export const validateResetToken = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Password reset is unavailable because public password-reset token storage is not installed.", {code: "PASSWORD_RESET_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------
@@ -431,46 +179,8 @@ export const validateResetToken = async (req: Request, res: Response) => {
  * or 410 with a code the reset screen understands, and the password rules are the same ones the
  * registration form describes.
  * ------------------------------------------------------------------------- */
-export const resetPassword = async (req: Request, res: Response) => {
-    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const confirmPassword =
-        typeof req.body?.confirmPassword === "string" ? req.body.confirmPassword : "";
-
-    if (!token) {
-        throw new ApiError(400, "A reset token is required.", {code: "TOKEN_REQUIRED"});
-    }
-
-    const errors: Record<string, string> = {};
-    const passwordErrors = validatePassword(password, await PlatformSettings.passwordPolicy());
-    if (passwordErrors.length > 0) errors.password = passwordErrors.join(" ");
-    if (!confirmPassword) errors.confirmPassword = "Please confirm your password.";
-    else if (password !== confirmPassword)
-        errors.confirmPassword = "Passwords do not match.";
-    if (Object.keys(errors).length > 0) throw ApiError.badRequest("Validation failed.", errors);
-
-    const problem = await resetTokenProblem(token);
-    if (problem) throw new ApiError(problem.status, problem.message, {code: problem.code});
-
-    const record = await ResetToken.findByHash(hashToken(token));
-    const user = record ? await User.findById(record.user_id) : undefined;
-    if (!record || !user) {
-        throw new ApiError(400, "This reset link is not valid.", {code: "TOKEN_INVALID"});
-    }
-
-    await User.updatePassword(user.id, await hashPassword(password));
-    await ResetToken.consume(record.id);
-    /*
-     * Any other outstanding link for this account stops working now. The used row stays (marked
-     * consumed) so opening the same link again says "already used" rather than "not valid".
-     */
-    await ResetToken.removeOthers(user.id, record.id);
-
-    res.json({
-        success: true,
-        message: "Password updated. You can sign in with the new password.",
-        user: User.publicUser(user),
-    });
+export const resetPassword = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Password reset is unavailable because public password-reset token storage is not installed.", {code: "PASSWORD_RESET_STORAGE_UNAVAILABLE"});
 };
 
 /* ---------------------------------------------------------------------------

@@ -6,11 +6,9 @@ import type { AuthedRequest } from "../middleware/auth.js";
 import { logAuditTrail, resolveAuditActor } from "../services/audit.service.js";
 import {
   getOrCreateTemple,
-  syncRegistrationUser,
-  updateRegistrationUserByEmail,
-  syncRegistrationUserStatus,
-  deleteRegistrationUser,
-} from "../services/temple.service.js";
+  syncPublicUserAccount,
+  updatePublicUserAccountByEmail,
+  updatePublicUserAccountStatus,} from "../services/temple.service.js";
 
 // Helper to generate cryptographically secure identifiers
 function generateSecureId(prefix: string): string {
@@ -458,7 +456,7 @@ export async function updateMyFamily(req: AuthedRequest, res: Response) {
 
     await client.query("COMMIT");
 
-    await updateRegistrationUserByEmail(userEmail, {
+    await updatePublicUserAccountByEmail(userEmail, {
       firstName: cleanFirst,
       lastName: cleanLast,
       phone: phone.trim(),
@@ -707,7 +705,7 @@ export async function createFamily(req: Request, res: Response) {
     await client.query("COMMIT");
 
     if (cleanEmail && passwordHash) {
-      await syncRegistrationUser({
+      await syncPublicUserAccount({
         role: "family-user",
         firstName: firstName.trim(),
         lastName: lastName.trim(),
@@ -854,7 +852,7 @@ export async function updateFamily(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
-    await updateRegistrationUserByEmail(current.email, {
+    await updatePublicUserAccountByEmail(current.email, {
       firstName: firstName ? firstName.trim() : undefined,
       lastName: lastName ? lastName.trim() : undefined,
       email: email ? email.trim().toLowerCase() : undefined,
@@ -934,7 +932,7 @@ export async function updateFamilyStatus(req: Request, res: Response) {
       [status, isDeactivating ? deactivateReason.trim() : null, isDeactivating ? deactivateNotes.trim() : null, family.id]
     );
 
-    await syncRegistrationUserStatus(family.email, status === "Active");
+    await updatePublicUserAccountStatus(family.email, status === "Active");
 
     const actor = await resolveAuditActor(req);
 
@@ -1300,7 +1298,7 @@ export async function acceptIncomingTransfer(req: Request, res: Response) {
     const updatedFamily = updatedFamilyRes.rows[0];
     delete updatedFamily.passwordHash;
 
-    await updateRegistrationUserByEmail(updatedFamily.email, {
+    await updatePublicUserAccountByEmail(updatedFamily.email, {
       templeId: destTempleId,
       templeName: destinationTempleName || tr.destinationTemple,
       templeCode: destinationTempleCode || tr.destinationTempleCode,
@@ -1437,10 +1435,7 @@ export async function deleteFamily(req: Request, res: Response) {
     const family = checkRes.rows[0];
 
     // Cascade delete handles members and transfers
-    await pool.query(`DELETE FROM families WHERE "id" = $1`, [family.id]);
-    await deleteRegistrationUser(family.email);
-
-    const actor = await resolveAuditActor(req);
+    await pool.query(`DELETE FROM families WHERE "id" = $1`, [family.id]);    const actor = await resolveAuditActor(req);
 
     // Audit log
     await logAuditTrail({

@@ -39,25 +39,15 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         const village = typeof details.village === "string" ? details.village.trim() : "";
 
         const {rows} = await pool.query<Recipient>(
-            `WITH accounts AS (
-                 SELECT u.id::text AS id, u.status, u.role, u."templeId" AS temple_id, NULL::text AS village
-                 FROM public.users u
-                 UNION ALL
-                 SELECT u.id::text AS id, u.status, u.role, pt.id AS temple_id, u.village
-                 FROM registration.users u
-                          JOIN registration.temples rt ON rt.id = u.temple_id
-                          JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             )
-             SELECT id
-             FROM accounts
-             WHERE temple_id = $1 AND status = 'active'
+            `SELECT u."id"::text AS id
+             FROM public.users u
+             WHERE u."templeId" = $1 AND u."status" = 'active'
                AND (
-                 ($2 = 'all_families' AND role IN ('family-user', 'committee-member'))
-                     OR ($2 = 'committee' AND role = 'committee-member')
-                     OR ($2 = 'village' AND $3 <> '' AND LOWER(BTRIM(COALESCE(village, ''))) = LOWER($3))
-                     OR ($2 = 'specific_families' AND role = 'family-user' AND id = ANY ($4::text[]))
+                 ($2 = 'all_families' AND u."role" IN ('family-user', 'committee-member'))
+                     OR ($2 = 'committee' AND u."role" = 'committee-member')
+                     OR ($2 = 'specific_families' AND u."role" = 'family-user' AND u."id"::text = ANY ($4::text[]))
                  )
-             ORDER BY id`,
+             ORDER BY u."id"`,
             [input.templeId, input.audienceType, village, specificIds]
         );
         eligibleRecipients = rows.length;

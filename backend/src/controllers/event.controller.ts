@@ -31,24 +31,9 @@ const validateEventAudience = async (
     }
     if (type === "public") return {type: "public"};
     if (type === "village") {
-        const village = typeof audience.village === "string" ? audience.village.trim() : "";
-        if (!village || village.length > 150) {
-            throw ApiError.badRequest("Select a village for this event.");
-        }
-        const {rowCount} = await pool.query(
-            `SELECT 1
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt."id" = $1
-               AND LOWER(u.status) = 'active'
-               AND u.role IN ('family-user', 'committee-member')
-               AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($2)
-             LIMIT 1`,
-            [templeId, village]
-        );
-        if (!rowCount) throw ApiError.badRequest("The selected village has no active community accounts in this temple.");
-        return {...audience, type, village};
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
     }
     if (type === "specific_families") {
         const rawIds = Array.isArray(audience.userIds) ? audience.userIds : [];
@@ -58,19 +43,9 @@ const validateEventAudience = async (
         const userIds = [...new Set(rawIds as string[])];
         if (userIds.length !== rawIds.length) throw ApiError.badRequest("The recipient list contains duplicates.");
         const {rows} = await pool.query<{ id: string }>(
-            `WITH eligible_users AS (
-                 SELECT u."id"::text AS id
-                 FROM public.users u
-                 WHERE LOWER(u."status") = 'active' AND u."role" = 'family-user'
-                   AND u."templeId"::text = $1::text
-                 UNION ALL
-                 SELECT u.id::text AS id
-                 FROM registration.users u
-                          JOIN registration.temples rt ON rt.id = u.temple_id
-                          JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-                 WHERE pt."id" = $1 AND LOWER(u.status) = 'active' AND u.role = 'family-user'
-             )
-             SELECT id FROM eligible_users WHERE id = ANY ($2::text[])`,
+            `SELECT u."id"::text AS id FROM public.users u
+             WHERE LOWER(u."status") = 'active' AND u."role" = 'family-user'
+               AND u."templeId"::text = $1::text AND u."id"::text = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) throw ApiError.badRequest("Every selected recipient must be an active family account belonging to this temple.");
@@ -88,12 +63,6 @@ export const listEventAudienceRecipients = async (req: Request, res: Response, n
             `SELECT u."id"::text AS id, u."firstName" AS "firstName", u."lastName" AS "lastName", NULL::text AS village
              FROM public.users u
              WHERE u."templeId"::text = $1::text AND LOWER(u."status") = 'active' AND u."role" = 'family-user'
-             UNION ALL
-             SELECT u.id::text AS id, u.first_name AS "firstName", u.last_name AS "lastName", u.village
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt."id" = $1 AND LOWER(u.status) = 'active' AND u.email_verified = TRUE AND u.role = 'family-user'
              ORDER BY "lastName", "firstName"
              LIMIT 500`, [templeId]
         );
@@ -105,18 +74,14 @@ export const listEventAudienceRecipients = async (req: Request, res: Response, n
 
 export const listEventAudienceVillages = async (req: Request, res: Response, next: NextFunction) => {
     try {
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
         const templeId = getRouteParam(req, "templeId");
         const permissions = await resolveEventPermissions(req as AuthedRequest, templeId);
         requireEventManage(permissions);
         const {rows} = await pool.query<{village: string}>(
-            `SELECT DISTINCT BTRIM(u.village) AS village
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt."id" = $1 AND LOWER(u.status) = 'active' AND u.email_verified = TRUE
-               AND u.role IN ('family-user', 'committee-member')
-               AND BTRIM(COALESCE(u.village, '')) <> ''
-             ORDER BY village`, [templeId]
+            `SELECT NULL::text AS village WHERE FALSE`
         );
         res.json({success: true, data: rows.map((row) => row.village)});
     } catch (error) {
@@ -870,9 +835,6 @@ export const eventRegistrations = async (req: Request, res: Response, next: Next
             `WITH users AS (
                  SELECT "id"::text AS id, "firstName" AS first_name, "lastName" AS last_name, "email"
                  FROM public.users
-                 UNION ALL
-                 SELECT id::text AS id, first_name, last_name, email
-                 FROM registration.users
              )
              SELECT r."id",
                     r."eventId",

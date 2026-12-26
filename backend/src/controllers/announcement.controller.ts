@@ -50,18 +50,10 @@ const validateAnnouncementAudience = async (
             throw ApiError.badRequest("The recipient list contains duplicates.");
         }
         const {rows} = await pool.query<{ id: string }>(
-            `WITH accounts AS (
-                 SELECT u.id::text AS id, u.role, u.status, u."templeId" AS temple_id
-                 FROM public.users u
-                 UNION ALL
-                 SELECT u.id::text AS id, u.role, u.status, pt.id AS temple_id
-                 FROM registration.users u
-                          JOIN registration.temples rt ON rt.id = u.temple_id
-                          JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             )
-             SELECT id FROM accounts
-             WHERE temple_id = $1 AND status = 'active' AND role = 'family-user'
-               AND id = ANY ($2::text[])`,
+            `SELECT u."id"::text AS id
+             FROM public.users u
+             WHERE u."templeId" = $1 AND u."status" = 'active' AND u."role" = 'family-user'
+               AND u."id"::text = ANY ($2::text[])`,
             [templeId, userIds]
         );
         if (rows.length !== userIds.length) {
@@ -70,24 +62,9 @@ const validateAnnouncementAudience = async (
         return {userIds};
     }
     if (audienceType === "village") {
-        const village = typeof details.village === "string" ? details.village.trim() : "";
-        if (!village || village.length > 150) {
-            throw ApiError.badRequest("Select a village for this announcement.");
-        }
-        const {rowCount} = await pool.query(
-            `SELECT 1
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.status = 'active'
-               AND u.role IN ('family-user', 'committee-member')
-               AND LOWER(BTRIM(COALESCE(u.village, ''))) = LOWER($2)
-             LIMIT 1`,
-            [templeId, village]
-        );
-        if (!rowCount) throw ApiError.badRequest("The selected village has no active community accounts in this temple.");
-        return {village};
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
     }
     return {};
 };
@@ -241,15 +218,9 @@ export const listAnnouncementRecipients = async (
             lastName: string;
             village: string | null;
         }>(
-            `SELECT u.id::text AS id, u."firstName", u."lastName", NULL::text AS village
+            `SELECT u."id"::text AS id, u."firstName", u."lastName", NULL::text AS village
              FROM public.users u
              WHERE u."templeId" = $1 AND u.role = 'family-user' AND u.status = 'active'
-             UNION ALL
-             SELECT u.id::text AS id, u.first_name AS "firstName", u.last_name AS "lastName", u.village
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1 AND u.role = 'family-user' AND u.status = 'active'
              ORDER BY "lastName", "firstName"
              LIMIT 500`,
             [templeId]
@@ -273,21 +244,16 @@ export const listAnnouncementVillages = async (
     next: NextFunction
 ) => {
     try {
+        throw new ApiError(503, "Village audiences are unavailable because public.users has no village field.", {
+            code: "VILLAGE_STORAGE_UNAVAILABLE",
+        });
         getUser(req);
         const templeId = getRouteParam(req.params.templeId);
         if (!templeId) throw ApiError.badRequest("Temple ID is required.");
         const permissions = await resolveCommunicationPermissions(req as AuthedRequest, templeId);
         requireAnnouncementManage(permissions);
         const {rows} = await pool.query<{ village: string }>(
-            `SELECT DISTINCT BTRIM(u.village) AS village
-             FROM registration.users u
-                      JOIN registration.temples rt ON rt.id = u.temple_id
-                      JOIN public."temples" pt ON LOWER(pt.code) = LOWER(rt.code)
-             WHERE pt.id = $1
-               AND u.status = 'active'
-               AND u.role IN ('family-user', 'committee-member')
-               AND NULLIF(BTRIM(u.village), '') IS NOT NULL
-             ORDER BY village`,
+            `SELECT NULL::text AS village WHERE FALSE`,
             [templeId]
         );
         res.status(200).json({success: true, data: rows.map((row) => row.village)});

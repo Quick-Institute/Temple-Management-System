@@ -19,7 +19,7 @@ export interface CommunicationPermissionResult {
     village: string | null;
 }
 
-type RegistrationUser = {
+type PublicUser = {
     id: string;
     role: string;
     designation: string | null;
@@ -52,29 +52,16 @@ export const resolveCommunicationPermissions = async (
         };
     }
 
-    // Accounts come from two live stores: UUID registration accounts and integer public users.
-    // Resolve the source from the JWT subject and alias both schemas to the same permission shape.
-    const isRegistrationId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(user.id);
-    const {rows} = isRegistrationId
-        ? await pool.query<RegistrationUser>(
-            `SELECT id::text AS id, role, designation, temple_id::text AS temple_id, village
-             FROM registration.users
-             WHERE id = $1::uuid AND LOWER(email) = LOWER($2) AND status = 'active'
-               AND email_verified = TRUE LIMIT 1`,
-            [user.id, user.email]
-        )
-        : /^\d+$/.test(user.id)
-            ? await pool.query<RegistrationUser>(
-                `SELECT "id"::text AS id, "role", "designation", "templeId" AS temple_id, NULL::text AS village
-                 FROM public.users
-                 WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "status" = 'active' LIMIT 1`,
-                [user.id, user.email]
-            )
-            : {rows: [] as RegistrationUser[]};
+    const {rows} = await pool.query<PublicUser>(
+        `SELECT "id"::text AS id, "role", "designation", "templeId" AS temple_id, NULL::text AS village
+         FROM public.users
+         WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "status" = 'active' LIMIT 1`,
+        [user.id, user.email]
+    );
 
-    const registrationUser = rows[0];
+    const publicUser = rows[0];
 
-    if (!registrationUser) {
+    if (!publicUser) {
         throw new ApiError(403, "The active account could not be verified.", {code: "COMMUNICATION_ACCOUNT_DENIED"});
     }
 
@@ -102,9 +89,8 @@ export const resolveCommunicationPermissions = async (
         };
     }
 
-    // Temple Admin accounts initially have no registration.temple_id because they register a new
-    // temple themselves. Authorize that role by the explicit owner assignment instead.
-    if (registrationUser.role === "temple-admin") {
+    // Temple Admin tenant ownership is an explicit public.temple_owners assignment.
+    if (publicUser.role === "temple-admin") {
         const ownerResult = await pool.query(
             `SELECT 1
              FROM public."temple_owners"
@@ -119,27 +105,15 @@ export const resolveCommunicationPermissions = async (
                 role: "templeAdmin",
                 manageAnnouncements: "ownTemple",
                 templeId,
-                village: registrationUser.village,
+                village: publicUser.village,
             };
         }
     }
 
-    // Member accounts use public.temples UUIDs; map through the shared temple code rather
-    // than comparing the UUID to the separate public temple registrationId string.
-    const templeResult = isRegistrationId
-        ? await pool.query(
-            `SELECT 1
-             FROM public."temples" pt
-                      JOIN registration.temples rt ON LOWER(rt.code) = LOWER(pt.code)
-             WHERE pt."id" = $1 AND rt.id = $2::uuid LIMIT 1`,
-            [templeId, registrationUser.temple_id]
-        )
-        : await pool.query(
-            `SELECT 1
-             FROM public."temples" pt
-             WHERE pt."id" = $1 AND pt.id = $2 LIMIT 1`,
-            [templeId, registrationUser.temple_id]
-        );
+    const templeResult = await pool.query(
+        `SELECT 1 FROM public."temples" pt WHERE pt."id" = $1 AND pt."id" = $2 LIMIT 1`,
+        [templeId, publicUser.temple_id]
+    );
 
     if (templeResult.rows.length === 0) {
         throw new ApiError(403, "This account does not belong to the requested temple.", {code: "COMMUNICATION_TEMPLE_ACCESS_DENIED"});
@@ -147,35 +121,35 @@ export const resolveCommunicationPermissions = async (
 
     // Religious Representative
     if (
-        registrationUser.role === "committee-member" &&
-        registrationUser.designation?.trim().toLowerCase() ===
+        publicUser.role === "committee-member" &&
+        publicUser.designation?.trim().toLowerCase() ===
         "authorized religious representative"
     ) {
         return {
             role: "religiousRepresentative",
             manageAnnouncements: "limited",
             templeId,
-            village: registrationUser.village,
+            village: publicUser.village,
         };
     }
 
     // Committee / Donor Representative
-    if (registrationUser.role === "committee-member") {
+    if (publicUser.role === "committee-member") {
         return {
             role: "committeeRepresentative",
             manageAnnouncements: "limited",
             templeId,
-            village: registrationUser.village,
+            village: publicUser.village,
         };
     }
 
     // Family / Community User
-    if (registrationUser.role === "family-user") {
+    if (publicUser.role === "family-user") {
         return {
             role: "family",
             manageAnnouncements: "limited",
             templeId,
-            village: registrationUser.village,
+            village: publicUser.village,
         };
     }
 
@@ -183,7 +157,7 @@ export const resolveCommunicationPermissions = async (
         role: "family",
         manageAnnouncements: "none",
         templeId,
-        village: registrationUser.village,
+        village: publicUser.village,
     };
 };
 

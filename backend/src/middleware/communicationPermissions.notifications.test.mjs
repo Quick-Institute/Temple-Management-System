@@ -36,12 +36,12 @@ test('notification management endpoints use the grant and active temple assignme
   assert.match(controller, /n\."templeId" = \$1/)
 })
 
-test('notification recipient reports support both configured user schemas without dropping tenant filters', async () => {
+test('notification recipient reports read public user names and retain tenant filters', async () => {
   const controller = await readFile(new URL('../controllers/notification.controller.ts', import.meta.url), 'utf8')
   assert.ok(controller.includes('WITH accounts AS ('))
   assert.ok(controller.includes('u."firstName", u."lastName"'))
-  assert.ok(controller.includes('FROM registration.users u'))
-  assert.ok(controller.includes('u.first_name, u.last_name'))
+  assert.ok(controller.includes('FROM public.users u'))
+  assert.doesNotMatch(controller,/registration\./)
   assert.match(controller, /LEFT JOIN accounts u ON u\.user_id = n\."recipientUserId"/)
   assert.match(controller, /n\."templeId" = \$1 AND n\."channel" = 'in_app'[\s\S]{0,140}n\."relatedEntityId" = \$3/)
 })
@@ -51,7 +51,8 @@ test('communication dispatch persists only tenant-scoped in-app notifications', 
     readFile(new URL('../services/announcementNotification.service.ts', import.meta.url), 'utf8'),
     readFile(new URL('../controllers/notification.controller.ts', import.meta.url), 'utf8'),
   ])
-  assert.match(dispatch, /WHERE temple_id = \$1 AND status = 'active'/)
+  assert.match(dispatch, /FROM public\.users u[\s\S]*?WHERE u\."templeId" = \$1 AND u\."status" = 'active'/)
+  assert.doesNotMatch(dispatch,/registration\./)
   assert.match(dispatch, /channel: "in_app"/)
   assert.match(dispatch, /Notification\.createOnce\(/)
   assert.doesNotMatch(dispatch, /mailConfigured|claimEmailNotification|deliverEmailNotice|channel: "email"/)

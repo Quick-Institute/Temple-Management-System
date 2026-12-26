@@ -3,7 +3,6 @@ import * as User from "../models/User.js";
 import * as Temple from "../models/Temple.js";
 import * as OAuth from "../models/OAuthAccount.js";
 import ApiError from "../utils/errors.js";
-import {hashPassword} from "../utils/password.js";
 import {expiresAtFor, hashToken, randomToken, sign} from "../utils/tokens.js";
 import {loginPolicy} from "../utils/loginPolicy.js";
 import {decideProviderAccount, safeReturnTo,} from "../utils/oauthRules.js";
@@ -297,23 +296,7 @@ export const callback = async (req: Request, res: Response) => {
             if (!user) return fail("OAUTH_ACCOUNT_NOT_LINKED");
             if (accountForSubject) await OAuth.touchLastLogin(accountForSubject.id);
         } else {
-            user = await User.createFromProvider({
-                role: "family-user",
-                /* A provider that returned no usable given name still has to produce a row. */
-                firstName: identity.firstName || label,
-                lastName: identity.lastName,
-                email: identity.email,
-                displayName: identity.displayName || identity.email,
-                passwordHash: await hashPassword(randomToken()),
-            });
-
-            await OAuth.link({
-                userId: user.id,
-                provider: key,
-                providerAccountId: identity.subject,
-                providerEmail: identity.email,
-                providerEmailVerified: identity.emailVerified,
-            });
+            return fail("OAUTH_STORAGE_UNAVAILABLE");
         }
 
         /*
@@ -492,6 +475,11 @@ export const unlink = async (req: AuthedRequest, res: Response) => {
  * needs. Nothing here comes from the browser: it is the account row plus its provider link.
  */
 export const readProfileCompletion = async (req: AuthedRequest, res: Response) => {
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, "Profile completion is unavailable because public OAuth and profile storage is not installed.", {
+            code: "PROFILE_STORAGE_UNAVAILABLE",
+        });
+    }
     if (!req.user) throw ApiError.unauthorized("Sign in first.");
 
     const user = await User.findById(req.user.id);
@@ -537,6 +525,11 @@ export const readProfileCompletion = async (req: AuthedRequest, res: Response) =
  * What it cannot do: change the confirmed name or email, or award a privileged role.
  */
 export const saveProfileCompletion = async (req: AuthedRequest, res: Response) => {
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, "Profile completion is unavailable because public OAuth and profile storage is not installed.", {
+            code: "PROFILE_STORAGE_UNAVAILABLE",
+        });
+    }
     if (!req.user) throw ApiError.unauthorized("Sign in first.");
 
     const user = await User.findById(req.user.id);

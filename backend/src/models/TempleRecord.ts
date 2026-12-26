@@ -1182,28 +1182,13 @@ export const memberTempleAssignment = async (
     userId: string,
     email: string
 ): Promise<{ templeId: string } | undefined> => {
-    const registrationId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId);
-    const publicId = /^\d+$/.test(userId);
-    if (!registrationId && !publicId) return undefined;
-
-    const query = registrationId
-        ? `SELECT pt."id" AS "templeId"
-           FROM registration.users u
-                    JOIN registration.temples rt ON rt.id = u.temple_id
-                    JOIN public."temples" pt ON LOWER(pt."code") = LOWER(rt.code)
-           WHERE u.id = $1::uuid
-             AND LOWER(u.email) = LOWER($2)
-             AND u.status = 'active'
-             AND u.email_verified = TRUE
-           LIMIT 1`
-        : `SELECT pt."id" AS "templeId"
-           FROM public.users u
-                    JOIN public."temples" pt ON pt."id" = u."templeId"
-           WHERE u."id" = $1::integer
-             AND LOWER(u."email") = LOWER($2)
-             AND u."status" = 'active'
-           LIMIT 1`;
-    const {rows} = await pool.query<{ templeId: string }>(query, [userId, email]);
+    if (!/^\d+$/.test(userId)) return undefined;
+    const {rows} = await pool.query<{ templeId: string }>(
+        `SELECT pt."id" AS "templeId"
+         FROM public.users u JOIN public."temples" pt ON pt."id" = u."templeId"
+         WHERE u."id" = $1::integer AND LOWER(u."email") = LOWER($2) AND u."status" = 'active'
+         LIMIT 1`, [userId, email]
+    );
     return rows[0];
 };
 

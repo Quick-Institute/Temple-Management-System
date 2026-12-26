@@ -844,7 +844,7 @@ export const SettingsPage = () => {
                                         {t('settings.email')}
                                     </dt>
                                     <dd className="mt-0.5 wrap-break-word text-ink">{profile.email}</dd>
-                                    <dd className="mt-1 flex items-center gap-1.5 text-[0.86rem]">
+                                    {profile.emailVerified !== null && <dd className="mt-1 flex items-center gap-1.5 text-[0.86rem]">
                                         {profile.emailVerified ? (
                                             <span className="inline-flex items-center gap-1 text-accent-green">
                                                     <BadgeCheck size={13}/> {t('settings.verified')}
@@ -854,7 +854,7 @@ export const SettingsPage = () => {
                                                     <CircleAlert size={13}/> {t('settings.unverified')}
                                                 </span>
                                         )}
-                                    </dd>
+                                    </dd>}
                                 </div>
                             </div>
 

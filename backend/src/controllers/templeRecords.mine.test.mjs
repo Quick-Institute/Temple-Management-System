@@ -14,7 +14,6 @@ const runMine = async ({assignment = activeCoAdmin, registrationAssignment = nul
     if (query.includes('FROM public."temple_co_admins" c') && query.includes('JOIN public."temples" t')) {
       return {rows: assignment?.status === 'Active' ? [{templeId:assignment.templeId,templeName:assignment.templeName}] : []}
     }
-    if (query.includes('FROM registration.users u')) return {rows: registrationAssignment ? [{templeId:registrationAssignment}] : []}
     if (query.includes('FROM information_schema.columns')) {
       return {rows:['email','firstName','lastName','phone','designation'].map(column_name=>({column_name}))}
     }

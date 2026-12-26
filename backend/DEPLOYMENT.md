@@ -31,76 +31,25 @@ Two traps here:
 
 * **Use the pooler host** (`aws-0-ap-south-1.pooler.supabase.com`), not `db.<ref>.supabase.co`. The
   direct host is IPv6-only and a Vercel function will simply time out.
-* **Transaction mode (6543)** for the running API. Session mode (5432) is fine for the one-off schema
+* **Transaction mode (6543)** for the running API.
   load in step 2, and is what you should use if a script complains about a closed connection.
 
 SSL is switched on automatically for a `supabase.com` host by `src/config/database.ts`, so the
 URL does not need `?sslmode=require` - adding it is harmless.
 
-## 2. Build the tables in Supabase
+## 2. Use the existing public database
 
-The same files `npm run seed` applies are in `db`. Fastest path is to run the seed from
-your machine against Supabase - it creates every table **and** the Super Administrator.
-
-**PowerShell** (from ``):
-
-```powershell
-$env:DATABASE_URL = "postgresql://postgres.<ref>:<PASSWORD>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
-npm run seed
-```
-
-Note the port: **5432** (session mode) for this step, so one connection runs every file in order.
-It prints `Applying db/schema.sql … Done. temples: 15, users: 1`. Then, if you want the demo data:
-
-```powershell
-npm run seed:demo; npm run seed:requests; npm run seed:temples; npm run seed:families; npm run seed:audit
-```
-
-The seed applies, in this order:
-
-```
-db/schema.sql                             module tables (public.users, public."temples", ...)
-db/oauth.sql                              Google sign-in: oauth_accounts, oauth_states, exchange codes,
-                                          plus profile_completed / profile_completed_at on public.users
-db/temple-records.sql                     temple record columns and the temple register
-db/communications.sql                     announcements, events, notifications
-db/announcement.cancellation.history.sql  cancellation history + dispatch retry columns
-db/20261216_notification_recovery.sql     notification recovery metadata
-db/20261217_notification_dispatch_attempts.sql  dispatch attempts table
-db/20261220_activities_schema_repair.sql  activity/event lifecycle columns
-db/seed-temples.sql                       the 15 temples
-```
-
-Prefer the dashboard? Run the same files, in that order, in the **SQL Editor** - then
-`npm run seed:admin` for the Super Administrator.
+This change does not create or alter database objects. Point the API at the existing database and
+confirm its public tables are present. `npm run seed` and `npm run seed:admin` only insert a
+Super Administrator when the configured email is absent; `npm run seed:demo` inserts missing demo
+accounts. They do not apply schema SQL or update existing accounts.
 
 ### One schema: `public`
 
-Everything lives in `public` - `users`, `"temples"`, the token tables, the communications tables. There
-is no second `registration` schema, and the code does not read one.
-
-A database built by an earlier release may still carry that schema. Folding it in is a one-off copy;
-no row is dropped and no password changes:
-
-```powershell
-npm run migrate:unified
-```
-
-`script/migrate-unified-schema.ts` copies `registration.users` / `registration.temples` into
-`public.users` / `public."temples"` (matching temples by code so nobody loses a temple), moves the
-verification and reset tokens across, then drops the `registration` schema. It prints how many rows
-moved and which schemas remain - expect just `public`. Running it twice is a no-op.
-
-### Upgrading a database that predates the dated migrations
-
-Later releases select columns and a table that only the dated files in `db/` add. On a database built
-before they were part of the seed, that shows up as `500 Internal server error` on the notification or
-activity screens (`column ... does not exist`). `npm run seed` now applies them, and every statement is
-`IF NOT EXISTS`, so running it against a populated database adds only what is missing:
-
-```powershell
-npm run seed
-```
+The runtime uses only `public`. The currently inspected database has public account fields and temple
+relationships, but it does not have public email-verification/reset token tables, OAuth tables, or
+the address/village fields used by the full registration profile. Those operations return explicit
+unavailable responses until an approved public-schema design exists. No migration is provided or run.
 
 ## 3. Deploy the API to Vercel
 
