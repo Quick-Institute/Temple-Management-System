@@ -65,6 +65,19 @@ const PUBLIC_USER_COLUMNS = `"id"::text AS id, "role", "firstName" AS first_name
     NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at, "status",
     "createdAt" AS created_at, "updatedAt" AS updated_at`;
 
+/* Login and session reads resolve the user's temple from the public temple row. Keep the
+   join-free projection above for INSERT ... RETURNING. */
+const PUBLIC_USER_LOOKUP_COLUMNS = `u."id"::text AS id, u."role", u."firstName" AS first_name,
+    u."lastName" AS last_name, u."email", COALESCE(u."phone", '') AS phone,
+    u."passwordHash" AS password_hash, u."templeId"::text AS temple_id,
+    t."name" AS temple_name, t."code" AS temple_code,
+    u."designation", u."customDesignation" AS designation_other,
+    u."committeeName" AS committee_name, u."customCommitteeName" AS custom_committee_name,
+    u."nic", NULL::text AS address, NULL::text AS village, NULL::text AS district,
+    NULL::text AS postal_code, NULL::text AS avatar_url, NULL::text AS avatar_public_id,
+    NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at, u."status",
+    u."createdAt" AS created_at, u."updatedAt" AS updated_at`;
+
 export const publicUser = (row: Partial<UserRow> | null | undefined) => {
     if (!row) return null;
     return {
@@ -114,16 +127,10 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
 
 export const findByEmail = async (email: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `SELECT "id"::text AS id, "role", "firstName" AS first_name, "lastName" AS last_name,
-                "email", COALESCE("phone", '') AS phone, "passwordHash" AS password_hash,
-                "templeId"::text AS temple_id, NULL::text AS temple_name, NULL::text AS temple_code,
-                "designation", "customDesignation" AS designation_other,
-                "committeeName" AS committee_name, "customCommitteeName" AS custom_committee_name,
-                "nic", NULL::text AS address, NULL::text AS village,
-                NULL::text AS district, NULL::text AS postal_code, NULL::text AS avatar_url,
-                NULL::text AS avatar_public_id, NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at,
-                "status", "createdAt" AS created_at, "updatedAt" AS updated_at
-         FROM public.users WHERE LOWER("email") = LOWER($1)`,
+        `SELECT ${PUBLIC_USER_LOOKUP_COLUMNS}
+         FROM public.users u
+         LEFT JOIN public."temples" t ON t."id" = u."templeId"
+         WHERE LOWER(u."email") = LOWER($1)`,
         [email]
     );
     return rows[0];
@@ -162,7 +169,10 @@ export const findByPhone = async (phone: string, excludeId?: string): Promise<Us
 export const findById = async (id: string): Promise<UserRow | undefined> => {
     if (!isPublicId(id)) return undefined;
     const {rows} = await pool.query<UserRow>(
-        `SELECT ${PUBLIC_USER_COLUMNS} FROM public.users WHERE "id" = $1::integer`, [id]
+        `SELECT ${PUBLIC_USER_LOOKUP_COLUMNS}
+         FROM public.users u
+         LEFT JOIN public."temples" t ON t."id" = u."templeId"
+         WHERE u."id" = $1::integer`, [id]
     );
     return rows[0];
 };

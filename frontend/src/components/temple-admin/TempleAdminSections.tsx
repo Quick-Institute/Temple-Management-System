@@ -86,9 +86,9 @@ function Badge({children, className = 'min-w-[58px] px-2'}: { children: ReactNod
         className={`inline-block max-w-full rounded-md py-1 text-center text-[10px] leading-4 font-semibold whitespace-nowrap ${className} ${color}`}>{children}</span>;
 }
 
-function Summary({basePath, data}: { basePath: string; data?: TempleDashboardData }) {
+function Summary({basePath, data, loading}: { basePath: string; data?: TempleDashboardData; loading: boolean }) {
     return <section aria-label="Temple administration summary"
-                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summaryCards(data).map(item => <Link
+                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summaryCards(data, loading).map(item => <Link
         key={item.title} to={dashboardLink(basePath, item.to)}
         className={`flex min-h-[104px] min-w-0 items-center gap-3 rounded-lg border p-3 ${tones[item.tone].surface} ${focus}`}>
         <span
@@ -240,7 +240,7 @@ export default function TempleAdminSections({basePath = '', user, role = 'temple
     return <div className="-mt-2 grid gap-2.5 font-lora text-[#17273C]"
                 style={role === 'coAdmin' ? {fontFamily: 'Lora, Georgia, serif'} : undefined}>
         {error && <p role="alert" className="text-xs text-[#C82731]">{error}</p>}
-        <Summary basePath={basePath} data={data}/>
+        <Summary basePath={basePath} data={data} loading={loading}/>
         <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]"><TempleInformation
             basePath={basePath} user={user} role={role} data={data}/><Schedule basePath={basePath} data={data}
                                                                               loading={loading}/>

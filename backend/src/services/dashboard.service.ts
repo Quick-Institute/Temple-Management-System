@@ -56,7 +56,8 @@ const ownNotifications = async (userId: string): Promise<FeedItem[]> =>
 
 export const familyDashboard = async (userId: string, email: string) => {
     const account = await one(
-        `SELECT temple_id, village FROM public.users WHERE id = $1`,
+        `SELECT "templeId" AS temple_id, NULL::text AS village
+         FROM public.users WHERE "id" = $1::integer`,
         [userId]
     );
     const family = await one(
@@ -149,19 +150,31 @@ type TempleScope = { templeId: string; isOwner: boolean; can: (module: CoAdminMo
  * owns (Temple Admin) or is an *active* Co-Administrator of.
  */
 export const resolveDashboardTemple = async (
+    userId: string,
     email: string,
     role: string,
     requested?: string
 ): Promise<TempleScope> => {
+    /* A Temple Admin's canonical tenant is their assignment in public.users. Owner-email rows
+       can be shared by older/demo records and must not choose a different dashboard tenant. */
+    const accountTemple = role === "temple-admin"
+        ? await one<{ templeId: string | null }>(
+            `SELECT "templeId" FROM public.users
+             WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "role" = 'temple-admin'`,
+            [userId, email]
+        )
+        : undefined;
     const assignments = await rows<{ templeId: string; isOwner: boolean; permissions: unknown }>(
         `SELECT o."templeId", TRUE AS "isOwner", NULL::jsonb AS "permissions"
          FROM public."temple_owners" o
          WHERE LOWER(o."email") = LOWER($1) AND $2 = 'temple-admin'
+           AND o."templeId" = $3
          UNION ALL
          SELECT c."templeId", FALSE, c."permissions"
          FROM public."temple_co_admins" c
-         WHERE LOWER(c."email") = LOWER($1) AND c."status" = 'Active'`,
-        [email, role]
+         WHERE LOWER(c."email") = LOWER($1) AND c."status" = 'Active'
+           AND $2 <> 'temple-admin'`,
+        [email, role, accountTemple?.templeId ?? null]
     );
     const match = requested ? assignments.find((a) => a.templeId === requested) : assignments[0];
     if (!match) {
@@ -190,9 +203,21 @@ const templeDonations = async (templeId: string): Promise<{ total: number; month
     );
 };
 
-const todaysSchedule = async (scope: TempleScope, day: string) => {
+const publicTableExists = async (table: "dana_bookings" | "dana_slot_settings"): Promise<boolean> => {
+    const result = await one<{ exists: boolean }>(
+        `SELECT to_regclass($1) IS NOT NULL AS exists`,
+        [`public.${table}`]
+    );
+    return result.exists;
+};
+
+const todaysSchedule = async (
+    scope: TempleScope,
+    day: string,
+    danaStorage: { bookings: boolean; slots: boolean }
+) => {
     /* Dana: every open session today, plus any session that already has bookings. */
-    const dana = scope.can("dana")
+    const dana = scope.can("dana") && danaStorage.bookings && danaStorage.slots
         ? await rows(
             `WITH booked AS (SELECT "danaType", COUNT(*)::int AS n, SUM(participants)::int AS people
                              FROM public.dana_bookings
@@ -252,6 +277,10 @@ const todaysSchedule = async (scope: TempleScope, day: string) => {
 export const templeDashboard = async (userId: string, scope: TempleScope) => {
     const {templeId, can} = scope;
     const day = today();
+    const danaStorage = {
+        bookings: await publicTableExists("dana_bookings"),
+        slots: await publicTableExists("dana_slot_settings"),
+    };
 
     const temple = await one(
         `SELECT "name", "village", "district", "registrationId", "code", "status", "chiefIncumbent", "phone"
@@ -268,7 +297,7 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
         )
         : null;
 
-    const dana = can("dana")
+    const dana = can("dana") && danaStorage.bookings
         ? await one(
             `SELECT COUNT(*)::int AS total,
                     COUNT(*) FILTER (WHERE "createdAt" >= ${MONTH_START})::int AS month
@@ -287,17 +316,17 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
         )
         : null;
 
-    const bookings = can("dana")
+    const bookings = can("dana") && danaStorage.bookings
         ? await rows(
             `SELECT b."id", b."bookingDate"::text AS "date", b."danaType" AS "type", b."status",
                     b."createdAt", b."bookingSource" AS "source",
                     COALESCE(b."familyName", f."name", 'Unknown Family') AS "family",
-                    s."startTime"
+                    ${danaStorage.slots ? 's."startTime"' : 'NULL::time AS "startTime"'}
              FROM public.dana_bookings b
                       LEFT JOIN public.families f ON f."id" = b."familyId"
-                      LEFT JOIN public.dana_slot_settings s
+                      ${danaStorage.slots ? `LEFT JOIN public.dana_slot_settings s
                                 ON s."templeId" = b."templeId" AND s."slotDate" = b."bookingDate"
-                                    AND s."danaType" = b."danaType"
+                                    AND s."danaType" = b."danaType"` : ""}
              WHERE b."templeId" = $1
              ORDER BY b."createdAt" DESC
              LIMIT 4`,
@@ -344,7 +373,7 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
             donations: can("donations") ? await templeDonations(templeId) : null,
             events,
         },
-        schedule: await todaysSchedule(scope, day),
+        schedule: await todaysSchedule(scope, day, danaStorage),
         bookings: bookings.map(({id, date, family, type, startTime, status}) => ({id, date, family, type, startTime, status})),
         notifications: latest([...feed, ...(await ownNotifications(userId))], 4),
     };
@@ -381,7 +410,7 @@ export const superAdminDashboard = async () => {
 
     const [temples, users, donors, programmes, workflow, trends, roles, registrations, activities] = await Promise.all([
         counted(`public."temples"`, `"createdAt"`),
-        counted(`public.users`, `created_at`),
+        counted(`public.users`, `"createdAt"`),
         donorTotals(),
         counted(`public.communication_events`, `"createdAt"`, `"status" IN ('published', 'completed')`),
         rows<{ label: string; n: number }>(
@@ -429,8 +458,8 @@ export const superAdminDashboard = async () => {
                      "name" AS detail, "createdAt"::timestamptz AS at
               FROM public."temples" ORDER BY "createdAt" DESC LIMIT 5)
              UNION ALL
-             (SELECT id::text, 'user', 'New user registered.', name, created_at
-              FROM public.users ORDER BY created_at DESC LIMIT 5)
+             (SELECT "id"::text, 'user', 'New user registered.', "name", "createdAt"::timestamptz
+              FROM public.users ORDER BY "createdAt" DESC LIMIT 5)
              UNION ALL
              (SELECT "id"::text, 'notice', 'Temple record: ' || "action", "targetName", "timestamp"::timestamptz
               FROM public.audit_logs
