@@ -1,11 +1,11 @@
 // Card definitions for the temple dashboards. The values come from GET /api/dashboard/temple.
 import type {FeedItem, TempleDashboardData} from '../../services/dashboardApi';
 
-export const summaryCards = (data?: TempleDashboardData) => {
+export const summaryCards = (data?: TempleDashboardData, loading = !data) => {
     const {families, dana, donations, events} = data?.summary ?? {};
     const rupees = (amount: number) => `Rs. ${amount.toLocaleString('en-US')}`;
     /* Before the data arrives: a dash. After it: a dash plus why the number is not shown. */
-    const missing = (reason: string) => data ? reason : 'Loading…';
+    const missing = (_reason: string) => loading ? 'Loading?' : 'Not available';
     return [
         {
             title: 'Registered Families', value: families ? String(families.total) : '-',

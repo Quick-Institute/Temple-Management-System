@@ -19,7 +19,7 @@ export const family = async (req: AuthedRequest, res: Response) => {
 export const temple = async (req: AuthedRequest, res: Response) => {
     const user = caller(req);
     const requested = typeof req.query.templeId === "string" ? req.query.templeId : undefined;
-    const scope = await Dashboard.resolveDashboardTemple(user.email, user.role, requested);
+    const scope = await Dashboard.resolveDashboardTemple(user.id, user.email, user.role, requested);
     res.json({success: true, data: await Dashboard.templeDashboard(user.id, scope)});
 };
 
