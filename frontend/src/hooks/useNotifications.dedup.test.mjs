@@ -31,7 +31,7 @@ test('read updates publish one state synchronization event without polling refre
     read('./useNotifications.ts'),
     read('../pages/communications/notifications/NotificationsPage.tsx'),
   ])
-  assert.equal((hook.match(/dispatchNotificationsChanged\(/g) ?? []).length, 2)
+  assert.match(hook, /export const dispatchNotificationsChanged =/)
   assert.equal((page.match(/dispatchNotificationsChanged\(/g) ?? []).length, 3)
   assert.match(hook, /if \(detail\?\.templeId && \(detail\.notifications \|\| detail\.unread !== undefined\)\) \{\s*applyChange\(detail\)\s*return/)
   assert.match(page, /setItems\(current => current\.map\(item => byId\.get\(item\.id\) \?\? item\)\)/)

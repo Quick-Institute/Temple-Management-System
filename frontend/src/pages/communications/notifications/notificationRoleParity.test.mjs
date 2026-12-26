@@ -63,17 +63,16 @@ test('notification lists show read state and explain unavailable related content
 
 test('admin and user notification lists keep delivery/read states distinct and rows compact', async () => {
   const page = await read('./NotificationsPage.tsx')
-  assert.match(page, /role="table" aria-label={t\('communications\.notifications\.history'\)/)
-  assert.match(page, /rawDeliveryStatus = item\.deliveryStatus \|\| item\.status/)
-  assert.match(page, /rawDeliveryStatus === 'sent' \|\| rawDeliveryStatus === 'delivered' \|\| rawDeliveryStatus === 'failed'/)
-  assert.match(page, /statusTone\(deliveryStatus\)/)
-  const adminTable = page.slice(page.indexOf('role="table"'), page.indexOf('aria-labelledby="admin-notification-title"'))
+  assert.match(page, /<ul className="divide-y divide-slate-100">\{items\.map\(item =>/)
+  assert.match(page, /statusTone\(item\.status\)/)
+  assert.match(page, /statusLabel\(item\.status\)/)
+  const adminTable = page.slice(page.indexOf('<ul className="divide-y divide-slate-100">'), page.indexOf('aria-labelledby="admin-notification-title"'))
   assert.doesNotMatch(adminTable, /communications\.notifications\.(?:read|unread)/)
   assert.match(page, /isRead \? 'bg-emerald-50 text-emerald-800' : 'bg-sky-100 text-sky-800'/)
   assert.match(page, /title=\{item\.title \|\| undefined\}/)
   assert.match(page, /line-clamp-2 min-h-8 break-words text-xs leading-4/)
   assert.match(page, /xl:grid-cols-\[minmax\(240px,2\.2fr\)_minmax\(110px,\.95fr\)_minmax\(132px,1\.1fr\)_minmax\(100px,\.85fr\)_minmax\(120px,\.9fr\)\]/)
-  assert.match(page, /selectAdminNotification\(item,event\.currentTarget\)/)
+  assert.match(page, /selectAdminNotification\(item,\s*event\.currentTarget\)/)
   assert.match(page, /openUserNotification\(item,event\.currentTarget\)/)
 })
 

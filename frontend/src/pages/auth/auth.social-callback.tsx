@@ -45,6 +45,7 @@ const ERROR_KEYS: Record<string, string> = {
     OAUTH_NO_EMAIL: 'auth.socialNoEmail',
     OAUTH_EMAIL_UNVERIFIED: 'auth.socialEmailUnverified',
     OAUTH_DISABLED: 'auth.socialUnavailable',
+    OAUTH_STORAGE_UNAVAILABLE: 'auth.socialUnavailable',
     OAUTH_PROVIDER_UNKNOWN: 'auth.socialFailed',
     ACCOUNT_SUSPENDED: 'auth.socialSuspended',
     ACCOUNT_INACTIVE: 'auth.socialSuspended',

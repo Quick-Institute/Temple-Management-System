@@ -9,7 +9,8 @@ import {
     CheckCheck,
     ChevronDown, ChevronLeft,
     ChevronRight,
-   
+    Filter,
+
     History,
     Inbox,
     Megaphone,
@@ -496,26 +497,6 @@ const NotificationsPage = () => {
 
     const userPageItems = items
 
-    const markRead = async (item: CommunicationNotification) => {
-        if (!templeId || item.channel !== 'in_app') return
-        const operationTempleId = templeId
-        setBusy(true)
-        setError('')
-        try {
-            const updated = await communicationsApi.notifications.markRead(templeId, item.id)
-            if (currentTempleId.current !== operationTempleId) return
-            setItems(current => current.map(row => row.id === item.id ? updated : row))
-            if (!isNotificationRead(item)) setUserUnread(current => Math.max(0, current - 1))
-            window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
-            setNotice(t('communications.notifications.markedRead'))
-        } catch (failure) {
-            if (currentTempleId.current !== operationTempleId) return
-            setError(failure instanceof Error ? failure.message : t('communications.notifications.updateError'))
-        } finally {
-            setBusy(false)
-        }
-    }
-
     const markUnread = async (item: CommunicationNotification) => {
         if (!templeId || item.channel !== 'in_app' || !isNotificationRead(item)) return
         const operationTempleId = templeId
@@ -712,6 +693,7 @@ const NotificationsPage = () => {
                 <p>{error}</p>
                 <button type="button" onClick={() => {
                     setError('');
+                    refreshMyTemples()
                     setPermissionCheckAttempt(attempt => attempt + 1)
                 }} className="mt-3 font-semibold underline">{t('communications.notifications.retry')}</button>
             </div> : <div aria-busy="true" aria-label={t('communications.notifications.loading')}
@@ -787,8 +769,14 @@ const NotificationsPage = () => {
                                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                        <h2 id="activity-category-heading"
-                            className="text-base font-bold text-slate-900">{t('communications.notifications.activityByCategory', {defaultValue: 'Notification category analytics'})}</h2>
+                        <button type="button" id="activity-category-heading"
+                                aria-expanded={analyticsOpen} aria-controls="notification-category-analytics"
+                                onClick={() => setAnalyticsOpen(open => !open)}
+                                className="flex items-center gap-2 text-left text-base font-bold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                            {t('communications.notifications.activityByCategory', {defaultValue: 'Notification category analytics'})}
+                            <ChevronDown size={17} aria-hidden="true"
+                                         className={`shrink-0 transition-transform ${analyticsOpen ? 'rotate-180' : ''}`}/>
+                        </button>
                         <p className="mt-1 text-xs text-slate-500">{t('communications.notifications.categoryHelp', {defaultValue: 'Recipient notification records grouped by source.'})}</p>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500">
@@ -798,7 +786,7 @@ const NotificationsPage = () => {
                             className="h-2 w-2 rounded-full bg-slate-200"/>{t('communications.notifications.unread')}</span>
                     </div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                {analyticsOpen && <div id="notification-category-analytics" className="grid gap-3 sm:grid-cols-2">
                     {([
                         {
                             key: 'announcements',
@@ -874,7 +862,7 @@ const NotificationsPage = () => {
                                 aria-hidden="true">→</span></span>
                         </button>
                     })}
-                </div>
+                </div>}
             </section>}
             {analytics && categoryDetail && (() => {
                 const details = {
@@ -1218,9 +1206,14 @@ const NotificationsPage = () => {
             ? t('communications.notifications.categoryActivities')
             : t('communications.notifications.categoryOther')
 
-    const userDetailPanel = userDetail ? (
-        <section aria-label={t('communications.notifications.details')}
-                 className="sticky top-4 flex max-h-[calc(100vh-2rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
+    const userDetailModal = userDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
+             onMouseDown={event => {
+                 if (event.target === event.currentTarget) closeUserDetail()
+             }}>
+        <section ref={userDialogRef} role="dialog" aria-modal="true"
+                 aria-labelledby="user-notification-detail-title"
+                 className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                 <div className="flex min-w-0 items-center gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-800"><Bell
@@ -1248,12 +1241,15 @@ const NotificationsPage = () => {
                             {isNotificationRead(userDetail) ? t('communications.notifications.read') : t('communications.notifications.unread')}
             </span>
                     </div>
-                    <h2 className="mt-3 break-words text-xl font-bold leading-snug text-slate-900">{userDetail.title || t('communications.notifications.noTitle')}</h2>
+                    <h2 id="user-notification-detail-title" className="mt-3 break-words text-xl font-bold leading-snug text-slate-900">{userDetail.title || t('communications.notifications.noTitle')}</h2>
                 </div>
                 <section aria-label={t('communications.notifications.description', {defaultValue: 'Message'})}>
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('communications.notifications.description', {defaultValue: 'Message'})}</h3>
                     <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{userDetail.message || t('communications.notifications.noMessage')}</p>
                 </section>
+                {userSourceUnavailable && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    {t('communications.notifications.relatedUnavailable', {defaultValue: 'The related item is unavailable or you do not have permission to view it.'})}
+                </p>}
             </div>
             <footer className="flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4">
                 {isNotificationRead(userDetail) &&
@@ -1268,14 +1264,7 @@ const NotificationsPage = () => {
                         className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('communications.notifications.closeDetails')}</button>
             </footer>
         </section>
-    ) : (
-        <section
-            className="flex min-h-[520px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-sky-50 text-sky-700"><Inbox
-                size={25}/></span>
-            <h2 className="mt-4 font-bold text-slate-900">{t('communications.notifications.selectRecord', {defaultValue: 'Select a notification'})}</h2>
-            <p className="mt-1 max-w-xs text-sm leading-6 text-slate-500">{t('communications.notifications.adminDetailHint', {defaultValue: 'Choose a notification to read its full message and details.'})}</p>
-        </section>
+        </div>
     )
 
   return <main className="temple-portal communications-page w-full space-y-5">

@@ -26,7 +26,7 @@ import {
     providerStatus,
     providerStatuses,
 } from "../services/socialProviders.js";
-import {missingProfileFields, validateProfileCompletion,} from "../utils/profileCompletion.js";
+import {missingProfileFields, profileIsComplete, validateProfileCompletion,} from "../utils/profileCompletion.js";
 import type {AuthedRequest} from "../middleware/auth.js";
 
 /*
@@ -109,20 +109,25 @@ const failureCode = (error: unknown): string => {
  * One request answers for both providers, so a screen does not fire two status calls on every visit.
  * Nothing here is secret: a key, a label, and whether the deployment is configured for it.
  */
-export const providers = (_req: Request, res: Response) => {
-    res.json({success: true, providers: providerStatuses()});
+export const providers = async (_req: Request, res: Response) => {
+    const storageReady = await OAuth.storageAvailable().catch(() => false);
+    res.json({
+        success: true,
+        providers: providerStatuses().map(provider => ({...provider, enabled: provider.enabled && storageReady})),
+    });
 };
 
 /* --------------------------------------------------------------------------- */
 /* GET /api/auth/:provider/status - should this button be drawn at all?        */
 /* --------------------------------------------------------------------------- */
 
-export const status = (req: Request, res: Response) => {
+export const status = async (req: Request, res: Response) => {
     const key = providerOf(req);
     const answer = providerStatus(key);
+    const storageReady = await OAuth.storageAvailable().catch(() => false);
     res.json({
         success: true,
-        enabled: answer.enabled,
+        enabled: answer.enabled && storageReady,
         provider: key,
         label: answer.label,
         /* Where the provider will send the browser back to. Useful while setting the console up. */
@@ -149,6 +154,11 @@ export const start = async (req: AuthedRequest, res: Response) => {
             `${label} sign-in is not switched on for this deployment yet.`,
             {code: "OAUTH_DISABLED"}
         );
+    }
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, `${label} sign-in is unavailable because provider-link storage is not installed.`, {
+            code: "OAUTH_STORAGE_UNAVAILABLE",
+        });
     }
 
     const mode = req.query.mode === "link" ? "link" : "login";
@@ -211,6 +221,7 @@ export const callback = async (req: Request, res: Response) => {
 
     if (!key) return fail("OAUTH_PROVIDER_UNKNOWN");
     if (!providerStatus(key).enabled) return fail("OAUTH_DISABLED");
+    if (!(await OAuth.storageAvailable().catch(() => false))) return fail("OAUTH_STORAGE_UNAVAILABLE");
 
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const providerError = typeof req.query.error === "string" ? req.query.error : "";
@@ -370,6 +381,11 @@ export const exchange = async (req: Request, res: Response) => {
     if (!key) {
         throw new ApiError(404, "There is no such sign-in provider.", {code: "OAUTH_PROVIDER_UNKNOWN"});
     }
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, "Provider sign-in is unavailable because provider-link storage is not installed.", {
+            code: "OAUTH_STORAGE_UNAVAILABLE",
+        });
+    }
 
     const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
     if (!code) throw ApiError.badRequest("Validation failed.", {code: "The sign-in code is missing."});
@@ -410,6 +426,9 @@ export const exchange = async (req: Request, res: Response) => {
 export const linkStatus = async (req: AuthedRequest, res: Response) => {
     const key = providerOf(req);
     if (!req.user) throw ApiError.unauthorized("Sign in first.");
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, "Provider-link storage is not installed.", {code: "OAUTH_STORAGE_UNAVAILABLE"});
+    }
 
     const link = await OAuth.findByUser(req.user.id, key);
     res.json({
@@ -428,6 +447,9 @@ export const unlink = async (req: AuthedRequest, res: Response) => {
     const key = providerOf(req);
     const label = providerLabel(key);
     if (!req.user) throw ApiError.unauthorized("Sign in first.");
+    if (!(await OAuth.storageAvailable().catch(() => false))) {
+        throw new ApiError(503, "Provider-link storage is not installed.", {code: "OAUTH_STORAGE_UNAVAILABLE"});
+    }
 
     const user = await User.findById(req.user.id);
     if (!user) throw ApiError.notFound("User not found.");
@@ -480,7 +502,7 @@ export const readProfileCompletion = async (req: AuthedRequest, res: Response) =
 
     res.json({
         success: true,
-        completed: Boolean(user.profile_completed),
+        completed: profileIsComplete(user),
         provider: link?.provider ?? null,
         providerLabel: link ? providerLabel(link.provider) : null,
         /* Read-only on the portal. */

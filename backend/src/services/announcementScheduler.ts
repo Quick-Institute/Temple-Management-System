@@ -27,8 +27,8 @@ const sweepScheduledAnnouncements = async (): Promise<void> => {
     if (running || pausedForSchema) return;
     running = true;
     try {
-        await Event.publishDue();
         await Event.completeDue();
+        await Event.publishDue();
         const dueReminders=await pool.query<{id:string;templeId:string;eventId:string;userId:string;minutesBefore:number;title:string;venue:string;startAt:Date}>(`SELECT r."id",r."templeId",r."eventId",r."userId",r."minutesBefore",e."title",e."venue",e."startAt" FROM public.event_reminders r JOIN public.communication_events e ON e."id"=r."eventId" AND e."templeId"=r."templeId" JOIN public.event_registrations g ON g."eventId"=e."id" AND g."userId"=r."userId" AND g."status"='registered' WHERE r."sentAt" IS NULL AND e."status"='published' AND e."startAt" - make_interval(mins => r."minutesBefore") <= NOW() AND e."startAt" > NOW() ORDER BY e."startAt" LIMIT 100`);
         for(const reminder of dueReminders.rows){
             try{

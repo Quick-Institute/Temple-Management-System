@@ -62,10 +62,6 @@ import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
 import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
 
-const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
-const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
-
-
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
     const [searchParams] = useSearchParams();

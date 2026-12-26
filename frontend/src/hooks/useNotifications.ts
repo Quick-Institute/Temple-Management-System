@@ -3,8 +3,6 @@ import {
   useEffect,
   useMemo,
   useSyncExternalStore,
-  useRef,
-  useState,
 } from 'react'
 import {useActiveTemple} from './useActiveTemple'
 import {useAuth} from '../context/AuthContext'
