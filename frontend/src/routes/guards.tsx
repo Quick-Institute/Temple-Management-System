@@ -4,6 +4,7 @@ import {usePermissions} from '../hooks/usePermissions'
 import type {PermissionKey} from '../data/permissions'
 import {homeFor} from '../data/demoUsers'
 import {AppShell} from '../layouts/AppShell'
+import {useAnnouncementAccess} from '../hooks/useAnnouncementAccess'
 
 /** Shown when the signed-in role may not open a screen (proposal 14.4 rule 1). */
 export const AccessDenied = ({permission}: { permission?: PermissionKey }) => {
@@ -46,6 +47,19 @@ export const RequirePermissionShell = ({permission, children}: { permission: Per
             </AppShell>
         )
     }
+    return <>{children}</>
+}
+
+/** Uses the stored Co-Admin grant for announcements while retaining the role matrix for other roles. */
+export const RequireAnnouncementPermissionShell = ({children}: {children: ReactNode}) => {
+    const access = useAnnouncementAccess()
+    if (access.loading) {
+        return <AppShell><div role="status" aria-busy="true" className="card mx-auto max-w-160 p-8 text-center">Checking announcement access…</div></AppShell>
+    }
+    if (access.error) {
+        return <AppShell><div role="alert" className="card mx-auto max-w-160 p-8 text-center"><p>{access.error}</p><button type="button" className="btn btn-primary mt-4" onClick={access.retry}>Try again</button></div></AppShell>
+    }
+    if (!access.canView) return <AppShell><AccessDenied permission="manageAnnouncements"/></AppShell>
     return <>{children}</>
 }
 

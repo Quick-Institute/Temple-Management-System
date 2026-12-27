@@ -1,4 +1,4 @@
-import pool from "../config/database.js";
+import ApiError from "../utils/errors.js";
 
 /**
  * Single-use tokens for the "forgot password" link.
@@ -16,7 +16,9 @@ export type TokenRow = {
     created_at: Date;
 };
 
-const COLUMNS = "id, user_id, token_hash, expires_at, consumed_at, created_at";
+const unavailable = (): never => {
+    throw new ApiError(503, "Password-reset token storage is not available in the existing public schema.", {code: "PASSWORD_RESET_STORAGE_UNAVAILABLE"});
+};
 
 /** Replaces any previous reset token for this user and stores the new hash. */
 export const replace = async (
@@ -24,36 +26,24 @@ export const replace = async (
     tokenHash: string,
     expiresAt: Date
 ): Promise<TokenRow> => {
-    await pool.query("DELETE FROM public.password_reset_tokens WHERE user_id = $1", [userId]);
-    const {rows} = await pool.query<TokenRow>(
-        `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3)
-         RETURNING ${COLUMNS}`,
-        [userId, tokenHash, expiresAt]
-    );
-    return rows[0];
+    void userId; void tokenHash; void expiresAt;
+    return unavailable();
 };
 
 export const findByHash = async (tokenHash: string): Promise<TokenRow | undefined> => {
-    const {rows} = await pool.query<TokenRow>(
-        `SELECT ${COLUMNS}
-         FROM public.password_reset_tokens
-         WHERE token_hash = $1`,
-        [tokenHash]
-    );
-    return rows[0];
+    void tokenHash;
+    return unavailable();
 };
 
 export const consume = async (id: string) => {
-    await pool.query(
-        "UPDATE public.password_reset_tokens SET consumed_at = now() WHERE id = $1",
-        [id]
-    );
+    void id;
+    unavailable();
 };
 
 /** Used when the password changes by any route, so no reset link survives it. */
 export const removeForUser = async (userId: string) => {
-    await pool.query("DELETE FROM public.password_reset_tokens WHERE user_id = $1", [userId]);
+    void userId;
+    unavailable();
 };
 
 /**
@@ -64,8 +54,6 @@ export const removeForUser = async (userId: string) => {
  * "not valid" when somebody opens the same email twice.
  */
 export const removeOthers = async (userId: string, keepId: string) => {
-    await pool.query(
-        "DELETE FROM public.password_reset_tokens WHERE user_id = $1 AND id <> $2",
-        [userId, keepId]
-    );
+    void userId; void keepId;
+    unavailable();
 };

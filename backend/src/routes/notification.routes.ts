@@ -28,23 +28,17 @@ const notificationLimiter = rateLimit({
     },
 });
 
-/*
- * The limiter is registered with router.use, so it runs before the auth
- * middleware on every route below. Throttling must happen before any
- * authorization work, otherwise each unauthenticated request still pays the
- * full cost of a token check (CodeQL: js/missing-rate-limiting).
- */
-router.use(notificationLimiter);
-
 // Get logged-in user's notifications
 router.get(
     "/temples/:templeId/notifications/unread-count",
+    notificationLimiter,
     auth,
     getUnreadNotificationCount
 );
 
 router.get(
     "/temples/:templeId/notifications",
+    notificationLimiter,
     auth,
     listNotifications
 );
@@ -52,26 +46,30 @@ router.get(
 // Temple-scoped delivery dashboard (manager permission required in controller).
 router.get(
     "/temples/:templeId/notifications/management",
+    notificationLimiter,
     auth,
     listNotificationManagement
 );
 
-router.get("/temples/:templeId/notifications/management/analytics", auth, getNotificationAnalytics);
+router.get("/temples/:templeId/notifications/management/analytics", notificationLimiter, auth, getNotificationAnalytics);
 
 router.get(
     "/temples/:templeId/notifications/management/:sourceType/:sourceId/attempts",
+    notificationLimiter,
     auth,
     listNotificationDispatchAttempts
 );
 
 router.get(
     "/temples/:templeId/notifications/management/:sourceType/:sourceId/recipients",
+    notificationLimiter,
     auth,
     listNotificationRecipients
 );
 
 router.patch(
     "/temples/:templeId/notifications/read-all",
+    notificationLimiter,
     auth,
     markAllNotificationsAsRead
 );
@@ -79,6 +77,7 @@ router.patch(
 // Get a single notification
 router.get(
     "/temples/:templeId/notifications/:notificationId",
+    notificationLimiter,
     auth,
     getNotification
 );
@@ -86,12 +85,14 @@ router.get(
 // Mark notification as read
 router.patch(
     "/temples/:templeId/notifications/:notificationId/read",
+    notificationLimiter,
     auth,
     markNotificationAsRead
 );
 
 router.patch(
     "/temples/:templeId/notifications/:notificationId/unread",
+    notificationLimiter,
     auth,
     markNotificationAsUnread
 );

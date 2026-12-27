@@ -30,7 +30,7 @@ export type ApiUser = {
     village: string | null
     district: string | null
     postalCode: string | null
-    emailVerified: boolean
+    emailVerified: boolean | null
     emailVerifiedAt: string | null
     status: string
     /** The URL of the uploaded picture (`/uploads/avatar/...`), or null. */

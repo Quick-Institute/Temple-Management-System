@@ -1,6 +1,6 @@
 import {Router} from "express";
 import {rateLimit} from "express-rate-limit";
-import {identify} from "../middleware/auth.js";
+import {auth} from "../middleware/auth.js";
 import {
     createUser,
     deleteUser,
@@ -24,8 +24,8 @@ const userLimiter = rateLimit({
 });
 
 router.use(userLimiter);
-/* Knows the caller when a token is sent, so a Super Administrator can be told apart from the rest. */
-router.use(identify);
+/* User records are private to the platform administrator or an authorized temple administrator. */
+router.use(auth);
 
 router.get("/", getUsers);
 router.get("/:id", getUserById);

@@ -325,3 +325,8 @@ The frontend maps every `error` code to its own sentence (English and Sinhala) i
 | `frontend/src/pages/auth/auth.social.tsx`          | launcher screen ("Taking you to Google/Facebook"), one component for both                                                                                                |
 | `frontend/src/pages/auth/auth.social-callback.tsx` | finishes the hand-off, maps error codes, routes the person onwards                                                                                                       |
 | `frontend/src/data/profileCompletion.ts`           | server-backed completion store (no `localStorage`)                                                                                                                       |
+# Current database support
+
+Provider sign-in is disabled until the existing `public` schema has OAuth account, state, and
+exchange-code storage that references `public.users`. This application does not create those tables
+or fall back to another schema. The controllers answer with `OAUTH_STORAGE_UNAVAILABLE`.

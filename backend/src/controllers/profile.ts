@@ -72,7 +72,7 @@ export const update = async (req: AuthedRequest, res: Response) => {
     if (!phoneInput) errors.phone = "Phone number is required.";
     else if (!phone) errors.phone = PHONE_MESSAGE;
     else if (phone !== (row.phone ?? "")) {
-        const clash = await User.findByPhone(phone);
+        const clash = await User.findByPhone(phone, row.id);
         if (clash && clash.id !== row.id) {
             errors.phone = "This phone number is already registered to another account.";
         }

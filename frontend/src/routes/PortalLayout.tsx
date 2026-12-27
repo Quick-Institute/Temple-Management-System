@@ -60,7 +60,10 @@ export const DashboardRoute = ({dashboardRole}: {dashboardRole?: 'templeAdmin' |
     // Restored dashboards use the authenticated role, including the existing staff mapping.
     if (dashboardRole) {
         if (!user) return <Navigate to={authRoutes.login} replace/>
-        if (user.role !== dashboardRole) return <Navigate to={homeFor(user.role!)} replace/>
+        const mayUseDashboard = dashboardRole === 'templeAdmin'
+            ? user.role === 'templeAdmin'
+            : ['coAdmin', 'committeeRepresentative', 'religiousRepresentative'].includes(user.role)
+        if (!mayUseDashboard) return <Navigate to={homeFor(user.role!)} replace/>
         return dashboardRole === 'templeAdmin'
             ? <TempleAdminDashboard user={user}/>
             : <CoAdminDashboard user={user}/>

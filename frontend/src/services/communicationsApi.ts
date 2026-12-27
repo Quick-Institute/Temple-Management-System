@@ -3,6 +3,7 @@ import {authService} from './authService'
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 export type EventStatus = 'draft' | 'pending_approval' | 'approved' | 'scheduled' | 'published' | 'cancelled' | 'completed' | 'rejected'
+export type EventListSort = 'newest_created' | 'oldest_created' | 'nearest_event_date' | 'latest_event_date'
 export type AudienceType = 'public' | 'all_families' | 'committee' | 'village' | 'specific_families'
 export type EventAudience = {type: AudienceType; village?: string; userIds?: string[]}
 export type AnnouncementStatus = 'draft' | 'scheduled' | 'published' | 'archived' | 'cancelled'
@@ -33,7 +34,6 @@ export type CommunicationEvent = {
   createdAt: string
   updatedAt: string
 }
-
 export type PublicCommunicationEvent = Pick<CommunicationEvent, 'id' | 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'status' | 'publishedAt'>
 
 export type EventInput = Pick<CommunicationEvent, 'title' | 'description' | 'category' | 'venue' | 'startAt' | 'endAt' | 'isRecurring' | 'recurrenceRule' | 'audience'> & Partial<Pick<CommunicationEvent, 'registrationRequired' | 'capacity' | 'waitlistEnabled' | 'registrationDeadline'>> & {status?: EventStatus; publishAt?: string | null}
@@ -161,7 +161,23 @@ export type NotificationManagementFilters = {
 
 type ApiEnvelope<T> = {success: boolean; message?: string; data: T; count?: number}
 
+const inFlightGets = new Map<string, Promise<unknown>>()
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isGet = !init.method || init.method.toUpperCase() === 'GET'
+  const key = isGet && !init.signal ? `${authService.token() ?? ''}:${BASE_URL}${path}` : null
+  if (key) {
+    const existing = inFlightGets.get(key)
+    if (existing) return existing as Promise<T>
+    const pending = performRequest<T>(path, init)
+    inFlightGets.set(key, pending)
+    try { return await pending }
+    finally { if (inFlightGets.get(key) === pending) inFlightGets.delete(key) }
+  }
+  return performRequest<T>(path, init)
+}
+
+async function performRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -174,12 +190,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       },
     })
   } catch {
+    if (init.signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError')
     throw new Error('Cannot reach the Temple Management System API. Check the server connection and try again.')
   }
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null) as {message?: string; errors?: Record<string, string>} | null
-    const error = new Error(errorBody?.message || `Request failed (${response.status}).`) as Error & {status?: number; fields?: Record<string, string>}
+    const retryAfter = response.headers.get('Retry-After')
+    const retrySeconds = retryAfter && /^\d+$/.test(retryAfter)
+      ? Number(retryAfter)
+      : retryAfter ? Math.max(1, Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000)) : null
+    const retryHint = retrySeconds ? ` Please retry in about ${retrySeconds} seconds.` : ' Please wait briefly before trying again.'
+    const message = response.status === 429
+      ? `The service is temporarily limiting requests.${retryHint}`
+      : errorBody?.message || `Request failed (${response.status}).`
+    const error = new Error(message) as Error & {status?: number; fields?: Record<string, string>}
     error.status = response.status
     error.fields = errorBody?.errors
     throw error
@@ -195,22 +220,26 @@ export const communicationsApi = {
     publicList: async (templeId: string) => (await request<ApiEnvelope<PublicCommunicationEvent[]>>(`/public${templePath(templeId)}/events`)).data,
     publicGet: async (templeId: string, id: string) => (await request<ApiEnvelope<PublicCommunicationEvent>>(`/public${templePath(templeId)}/events/${encodeURIComponent(id)}`)).data,
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationEvent[]>>(`${templePath(templeId)}/events`)).data,
+    listWithPermissions: async (templeId: string, sort: EventListSort = 'newest_created', signal?: AbortSignal) => request<ApiEnvelope<CommunicationEvent[]> & {permissions?: {canViewEvents: boolean; canManageEvents: boolean; canParticipate: boolean}}>(`${templePath(templeId)}/events?sort=${encodeURIComponent(sort)}`, {signal}),
     create: async (templeId: string, input: EventInput) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events`, json('POST', input))).data,
     update: async (templeId: string, id: string, input: Partial<EventInput> & {status?: EventStatus}) => (await request<ApiEnvelope<CommunicationEvent>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('PATCH', input))).data,
     remove: (templeId: string, id: string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}`, json('DELETE')),
-    registrations: async (templeId:string,id:string) => (await request<ApiEnvelope<EventRegistration[]>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`)).data,
+    registrations: async (templeId:string,id:string,signal?:AbortSignal) => (await request<ApiEnvelope<EventRegistration[]>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`,{signal})).data,
     register: async (templeId:string,id:string) => (await request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations`,json('POST',{}))).data,
     cancelRegistration: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/registrations/me`,json('DELETE')),
     reminder: async (templeId:string,id:string,minutesBefore:number) => request<ApiEnvelope<Record<string,unknown>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('PUT',{minutesBefore})),
     removeReminder: async (templeId:string,id:string) => request<ApiEnvelope<null>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/reminder`,json('DELETE')),
-    history: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/history`)).data,
+    history: async (templeId:string,id:string,signal?:AbortSignal) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/history`,{signal})).data,
     myActivity: async (templeId:string) => (await request<ApiEnvelope<{registrations:Array<Record<string,unknown>>;reminders:Array<Record<string,unknown>>}>>(`${templePath(templeId)}/events/my-activity`)).data,
+    recipients: async (templeId: string) => (await request<ApiEnvelope<AnnouncementRecipient[]>>(`${templePath(templeId)}/events/audience/recipients`)).data,
+    villages: async (templeId: string) => (await request<ApiEnvelope<string[]>>(`${templePath(templeId)}/events/audience/villages`)).data,
     reports: async (templeId:string) => (await request<ApiEnvelope<Array<Record<string,unknown>>>>(`${templePath(templeId)}/events/reports`)).data,
-    attendance: async (templeId:string,id:string) => (await request<ApiEnvelope<Array<{id:string;participantUserId:string|null;participantName:string;status:string}>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`)).data,
+    attendance: async (templeId:string,id:string,signal?:AbortSignal) => (await request<ApiEnvelope<Array<{id:string;participantUserId:string|null;participantName:string;status:string}>>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`,{signal})).data,
     createAttendance: async (templeId:string,id:string,input:{participantUserId?:string|null;participantName:string;participantEmail?:string|null}) => (await request<ApiEnvelope<{id:string;participantUserId:string|null;participantName:string;status:string}>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance`,json('POST',input))).data,
     updateAttendance: async (templeId:string,id:string,attendanceId:string,status:'attended'|'absent'|'registered') => request<ApiEnvelope<unknown>>(`${templePath(templeId)}/events/${encodeURIComponent(id)}/attendance/${encodeURIComponent(attendanceId)}`,json('PATCH',{status})),
   },
   announcements: {
+    access: async (templeId: string) => (await request<ApiEnvelope<{canView: boolean; canManage: boolean}>>(`${templePath(templeId)}/announcements/access`)).data,
     list: async (templeId: string) => (await request<ApiEnvelope<CommunicationAnnouncement[]>>(`${templePath(templeId)}/announcements`)).data,
     recipients: async (templeId: string) => (await request<ApiEnvelope<AnnouncementRecipient[]>>(`${templePath(templeId)}/announcements/recipients`)).data,
     villages: async (templeId: string) => (await request<ApiEnvelope<string[]>>(`${templePath(templeId)}/announcements/villages`)).data,
@@ -241,9 +270,9 @@ export const communicationsApi = {
     markRead: (templeId: string, id: string) => request<ApiEnvelope<{id: string; readAt: string}>>(`${templePath(templeId)}/announcements/${encodeURIComponent(id)}/read`, json('POST', {})),
   },
   notifications: {
-    mine: async (templeId: string, filters: {page?:number; pageSize?:number; search?:string; status?:string; category?:string; sort?:'newest'|'oldest'} = {}) => {
+    mine: async (templeId: string, filters: {page?:number; pageSize?:number; search?:string; status?:string; category?:string; sort?:'newest'|'oldest'} = {}, signal?:AbortSignal) => {
       const params = new URLSearchParams(Object.entries(filters).filter(([,v]) => v !== undefined).map(([k,v]) => [k,String(v)]))
-      return request<ApiEnvelope<CommunicationNotification[]> & {pagination:{page:number;pageSize:number;total:number;pageCount:number};unread:number;total:number}>(`${templePath(templeId)}/notifications?${params}`)
+      return request<ApiEnvelope<CommunicationNotification[]> & {pagination:{page:number;pageSize:number;total:number;pageCount:number};unread:number;total:number}>(`${templePath(templeId)}/notifications?${params}`,{signal})
     },
     unreadCount: async (templeId: string) => (await request<ApiEnvelope<{count:number}>>(`${templePath(templeId)}/notifications/unread-count`)).data.count,
     markRead: async (templeId: string, id: string) => (await request<ApiEnvelope<CommunicationNotification>>(`${templePath(templeId)}/notifications/${encodeURIComponent(id)}/read`, json('PATCH', {}))).data,

@@ -51,7 +51,7 @@ export const canViewEvent = (
     userVillage: string | null = null
 ): boolean => {
     if (role === "templeAdmin" || role === "coAdmin") return true;
-    if (role === "superAdmin") return isPublicEvent(event);
+    if (role === "superAdmin") return false;
     if (event.status !== "published") return false;
 
     const audienceType = typeof event.audience.type === "string"

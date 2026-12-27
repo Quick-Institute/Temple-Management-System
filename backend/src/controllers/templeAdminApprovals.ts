@@ -62,36 +62,8 @@ const intParam = (value: unknown, fallback: number): number => {
 };
 
 /** GET /api/temple-admin-requests?status=pending&search=…&page=1&limit=10 */
-export const list = async (req: Request, res: Response) => {
-    requireSuperAdmin(req as AuthedRequest);
-
-    const status = strParam(req.query.status);
-    if (status && status !== "all" && !User.TEMPLE_ADMIN_STATUSES.includes(status as never)) {
-        throw ApiError.badRequest(
-            `status must be one of: all, ${User.TEMPLE_ADMIN_STATUSES.join(", ")}.`
-        );
-    }
-
-    const answer = await User.listTempleAdminRequests({
-        status,
-        search: strParam(req.query.search),
-        page: intParam(req.query.page, 1),
-        limit: intParam(req.query.limit, 10),
-    });
-
-    const limit = Math.min(Math.max(intParam(req.query.limit, 10), 1), 50);
-    const page = intParam(req.query.page, 1);
-
-    res.json({
-        success: true,
-        count: answer.requests.length,
-        total: answer.total,
-        page,
-        limit,
-        pages: Math.max(Math.ceil(answer.total / limit), 1),
-        counts: answer.counts,
-        requests: answer.requests,
-    });
+export const list = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Temple Admin approval review needs public user review metadata columns that are not present.", {code: "APPROVAL_STORAGE_UNAVAILABLE"});
 };
 
 /** Shared body of the four decision handlers: load, refuse a no-op, write, answer. */
@@ -150,42 +122,19 @@ const label = (status: User.TempleAdminStatus): string =>
     status === "active" ? "approved" : status === "pending" ? "waiting for approval" : status;
 
 /** POST /api/temple-admin-requests/:id/approve */
-export const approve = async (req: Request, res: Response) => {
-    await decide(
-        req as AuthedRequest,
-        res,
-        "active",
-        (name) => `${name} approved. The account can sign in now.`
-    );
+export const approve = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Temple Admin approval review needs public user review metadata columns that are not present.", {code: "APPROVAL_STORAGE_UNAVAILABLE"});
 };
 
 /**
  * POST /api/temple-admin-requests/:id/reject  { note }
  * The reason is required: the person is told why, and the row keeps it for the record.
  */
-export const reject = async (req: Request, res: Response) => {
-    const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
-    if (note.length < 4) {
-        throw ApiError.badRequest("Say why the registration was rejected.", {
-            note: "Say why the registration was rejected, in a few words.",
-        });
-    }
-
-    await decide(
-        req as AuthedRequest,
-        res,
-        "rejected",
-        (name) => `${name} rejected. The reason has been saved.`,
-        note
-    );
+export const reject = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Temple Admin approval review needs public user review metadata columns that are not present.", {code: "APPROVAL_STORAGE_UNAVAILABLE"});
 };
 
 /** POST /api/temple-admin-requests/:id/reopen - back into the queue, note cleared. */
-export const reopen = async (req: Request, res: Response) => {
-    await decide(
-        req as AuthedRequest,
-        res,
-        "pending",
-        (name) => `${name} is back in the queue for approval.`
-    );
+export const reopen = async (_req: Request, _res: Response) => {
+    throw new ApiError(503, "Temple Admin approval review needs public user review metadata columns that are not present.", {code: "APPROVAL_STORAGE_UNAVAILABLE"});
 };

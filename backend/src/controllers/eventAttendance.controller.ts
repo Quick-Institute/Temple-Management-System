@@ -8,7 +8,7 @@ import type { AttendanceStatus } from "../models/EventAttendance.js";
 import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 import type { AuthedRequest } from "../middleware/auth.js";
-import {requireEventManage, resolveEventPermissions, recordPlatformEventAccess, type EventPermissionResult} from "../middleware/eventPermissions.js";
+import {requireEventManage, resolveEventPermissions, type EventPermissionResult} from "../middleware/eventPermissions.js";
 
 const ATTENDANCE_STATUSES: AttendanceStatus[] = [
     "registered",
@@ -54,11 +54,7 @@ const getEventOrThrow = async (
     return event;
 };
 
-const attendanceResponse = (record: Attendance.AttendanceRow, role: string) => {
-    if (role !== "superAdmin") return Attendance.publicAttendance(record);
-    // Platform oversight needs attendance state, not family contact information.
-    return {id: record.id, eventId: record.eventId, templeId: record.templeId, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt};
-};
+const attendanceResponse = (record: Attendance.AttendanceRow) => Attendance.publicAttendance(record);
 
 /**
  * GET /api/temples/:templeId/events/:eventId/attendance
@@ -69,7 +65,7 @@ export const listAttendance = async (
     next: NextFunction
 ) => {
     try {
-        const user = getUser(req);
+        getUser(req);
         const templeId = getParam(req, "templeId");
         const eventId = getParam(req, "eventId");
 
@@ -79,14 +75,12 @@ export const listAttendance = async (
 
         const permissions = await checkTempleAccess(templeId, req as AuthedRequest);
         await getEventOrThrow(templeId, eventId);
-        await recordPlatformEventAccess(permissions, user.id, eventId, "platform_attendance_viewed");
-
         const records = await Attendance.listByEvent(templeId, eventId);
 
         res.status(200).json({
             success: true,
             count: records.length,
-            data: records.map((record) => attendanceResponse(record, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser")),
+            data: records.map(attendanceResponse),
         });
     } catch (error) {
         next(error);
@@ -177,7 +171,7 @@ export const createAttendance = async (
         res.status(201).json({
             success: true,
             message: "Participant registered successfully.",
-            data: attendanceResponse(record, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser"),
+            data: attendanceResponse(record),
         });
     } catch (error) {
         next(error);
@@ -251,7 +245,7 @@ export const updateAttendanceStatus = async (
         res.status(200).json({
             success: true,
             message: "Attendance status updated successfully.",
-            data: attendanceResponse(updated, (req as AuthedRequest).user?.role === "super-admin" ? "superAdmin" : "templeUser"),
+            data: attendanceResponse(updated),
         });
     } catch (error) {
         next(error);

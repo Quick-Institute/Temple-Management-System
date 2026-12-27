@@ -10,7 +10,7 @@ import {hashPassword} from "../src/utils/password.js";
  * browser: each one is a normal row in users with a verified address, so
  * POST /api/auth/login returns a JWT and the side menu draws that role's rows.
  *
- * Safe to run repeatedly - every account is matched on its email and updated in place.
+ * Inserts missing public demo accounts only. Existing account rows and password hashes are preserved.
  * The passwords are the ones in login-credentials.md and are never printed here.
  */
 
@@ -100,7 +100,7 @@ const ACCOUNTS: DemoAccount[] = [
 
 const run = async () => {
     const {rows: temples} = await pool.query<{ id: string; name: string }>(
-        "SELECT id, name FROM temples WHERE code = $1",
+        "SELECT \"id\", \"name\" FROM public.temples WHERE \"code\" = $1",
         [DEMO_TEMPLE_CODE]
     );
 
@@ -114,35 +114,11 @@ const run = async () => {
 
     for (const account of ACCOUNTS) {
         await pool.query(
-            `INSERT INTO users
-             (role, first_name, last_name, name, email, phone, password_hash,
-              temple_id, temple_name, temple_code,
-              designation, committee_name, nic, address, village, district, postal_code,
-              email_verified, email_verified_at, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7,
-                     $8, $9, $10,
-                     $11, $12, $13, $14, $15, $16, $17,
-                     TRUE, now(), 'active')
-             ON CONFLICT (email) DO UPDATE SET role              = EXCLUDED.role,
-                                               first_name        = EXCLUDED.first_name,
-                                               last_name         = EXCLUDED.last_name,
-                                               name              = EXCLUDED.name,
-                                               phone             = EXCLUDED.phone,
-                                               password_hash     = EXCLUDED.password_hash,
-                                               temple_id         = EXCLUDED.temple_id,
-                                               temple_name       = EXCLUDED.temple_name,
-                                               temple_code       = EXCLUDED.temple_code,
-                                               designation       = EXCLUDED.designation,
-                                               committee_name    = EXCLUDED.committee_name,
-                                               nic               = EXCLUDED.nic,
-                                               address           = EXCLUDED.address,
-                                               village           = EXCLUDED.village,
-                                               district          = EXCLUDED.district,
-                                               postal_code       = EXCLUDED.postal_code,
-                                               email_verified    = TRUE,
-                                               email_verified_at = now(),
-                                               status            = 'active',
-                                               updated_at        = now()`,
+            `INSERT INTO public.users
+             ("role", "firstName", "lastName", "name", "email", "phone", "passwordHash", "templeId",
+              "designation", "committeeName", "nic", "status")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')
+             ON CONFLICT ("email") DO NOTHING`,
             [
                 account.role,
                 account.firstName,
@@ -152,15 +128,9 @@ const run = async () => {
                 account.phone,
                 await hashPassword(account.password),
                 temple.id,
-                temple.name,
-                DEMO_TEMPLE_CODE,
                 account.designation ?? null,
                 account.committee ?? null,
                 account.nic ?? null,
-                account.address ?? null,
-                account.village ?? null,
-                account.district ?? null,
-                account.postalCode ?? null,
             ]
         );
 

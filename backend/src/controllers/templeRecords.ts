@@ -1,6 +1,7 @@
 import type {Request, Response} from "express";
 import type {AuthedRequest} from "../middleware/auth.js";
 import * as TempleRecord from "../models/TempleRecord.js";
+import * as User from "../models/User.js";
 import * as PlatformSettings from "../models/PlatformSettings.js";
 import {validateCoAdmin, validateCoAdminPatch, validateTempleRecord} from "../utils/templeRecordValidation.js";
 import ApiError from "../utils/errors.js";
@@ -163,6 +164,25 @@ export const list = async (req: AuthedRequest, res: Response) => {
  */
 export const mine = async (req: AuthedRequest, res: Response) => {
     if (!req.user?.email) throw ApiError.unauthorized("Sign in again to see your temples.");
+    // This response determines the authenticated user's tenant. Never let an intermediary or
+    // browser reuse it for another session or treat a stale validator response as assignment data.
+    res.setHeader("Cache-Control", "private, no-store");
+
+    /* Temple Admins have one canonical tenant on public.users. Other owner rows sharing this
+       email must not broaden the tenant list returned to the dashboard. */
+    if (req.user.role === "temple-admin") {
+        const account = await User.findById(req.user.id);
+        await listResponse(req, res, {
+            id: account?.temple_id ?? "__unassigned__",
+            assignedTo: scopeEmail(req.user),
+            status: strParam(req.query.status),
+            search: strParam(req.query.search),
+            includeScheduled: String(req.query.includeScheduled ?? "").toLowerCase() === "true",
+            page: intParam(req.query.page, 1),
+            limit: intParam(req.query.limit, 10),
+        });
+        return;
+    }
 
     // Co-Admin is an assignment, not a registration role. Return only the temple whose active
     // assignment matches this authenticated email so the client selects the right tenant.
@@ -234,6 +254,7 @@ const loadWithAccess = async (req: AuthedRequest, id: string) => {
 
 /** GET /api/temple-records/:id - one full record, for the detail and edit screens. */
 export const one = async (req: AuthedRequest, res: Response) => {
+    res.setHeader("Cache-Control", "private, no-store");
     const id = String(req.params.id ?? "").trim();
     if (!id) throw ApiError.badRequest("A temple id is required.");
 

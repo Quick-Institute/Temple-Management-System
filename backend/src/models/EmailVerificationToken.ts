@@ -1,4 +1,4 @@
-import pool from "../config/database.js";
+import ApiError from "../utils/errors.js";
 
 /**
  * Single-use tokens for the confirmation link.
@@ -21,33 +21,21 @@ export const replace = async (
     tokenHash: string,
     expiresAt: Date
 ): Promise<TokenRow> => {
-    await pool.query("DELETE FROM public.email_verification_tokens WHERE user_id = $1", [userId]);
-    const {rows} = await pool.query<TokenRow>(
-        `INSERT INTO public.email_verification_tokens (user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3)
-         RETURNING id, user_id, token_hash, expires_at, consumed_at, created_at`,
-        [userId, tokenHash, expiresAt]
-    );
-    return rows[0];
+    void userId; void tokenHash; void expiresAt;
+    throw new ApiError(503, "Email verification token storage is not available in the existing public schema.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
 
 export const findByHash = async (tokenHash: string): Promise<TokenRow | undefined> => {
-    const {rows} = await pool.query<TokenRow>(
-        `SELECT id, user_id, token_hash, expires_at, consumed_at, created_at
-         FROM public.email_verification_tokens
-         WHERE token_hash = $1`,
-        [tokenHash]
-    );
-    return rows[0];
+    void tokenHash;
+    throw new ApiError(503, "Email verification token storage is not available in the existing public schema.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
 
 export const consume = async (id: string) => {
-    await pool.query(
-        "UPDATE public.email_verification_tokens SET consumed_at = now() WHERE id = $1",
-        [id]
-    );
+    void id;
+    throw new ApiError(503, "Email verification token storage is not available in the existing public schema.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
 
 export const removeForUser = async (userId: string) => {
-    await pool.query("DELETE FROM public.email_verification_tokens WHERE user_id = $1", [userId]);
+    void userId;
+    throw new ApiError(503, "Email verification token storage is not available in the existing public schema.", {code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE"});
 };
