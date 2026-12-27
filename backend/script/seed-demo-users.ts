@@ -115,10 +115,13 @@ const run = async () => {
     for (const account of ACCOUNTS) {
         await pool.query(
             `INSERT INTO public.users
-             ("role", "firstName", "lastName", "name", "email", "phone", "passwordHash", "templeId",
-              "designation", "committeeName", "nic", "status")
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')
-             ON CONFLICT ("email") DO NOTHING`,
+             ("role", "first_name", "last_name", "name", "email", "phone", "password_hash", "temple_id",
+              "designation", "committee_name", "nic", "status", "email_verified")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', TRUE)
+             /* A demo account whose email is already taken is left alone, and so is one whose phone
+                number another seeded row already holds - either way the row exists, so the seed skips
+                it rather than stopping the whole run on a unique-key clash. */
+             ON CONFLICT DO NOTHING`,
             [
                 account.role,
                 account.firstName,

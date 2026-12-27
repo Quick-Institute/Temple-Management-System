@@ -722,6 +722,7 @@ back to a known state for the registration side (`reset` does not touch `public.
 | New password refused                                    | Rules are 8+ characters, upper and lower case, a number and a symbol             | The message under the field says which rule broke                                                                             |
 | Registration answers **Temple code not found**          | Code not in `public.temples`                                                     | Use one from `GET /api/temples` (e.g. `SMB-VIH-0042`)                                                                         |
 | `/temple-records` is empty                              | Step 2 was skipped                                                               | Apply `db\schema.sql` + `db\temple-records.sql`, then `npm run seed:temples`                                                  |
+
 # Current database limitation
 
 The currently inspected public schema has no email-verification/reset tokens, OAuth storage, or

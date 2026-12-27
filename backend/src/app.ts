@@ -5,6 +5,7 @@ import healthRoutes from "./routes/health.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import familyRoutes from "./routes/family.routes.js";
 import auditRoutes from "./routes/audit.routes.js";
+import suggestionRoutes from "./routes/suggestions.routes.js";
 import registrationRoutes from "./routes/routes.js";
 import eventRoutes from "./routes/event.routes.js";
 import ApiError from "./utils/errors.js";
@@ -86,6 +87,8 @@ app.use("/api/health", healthRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/families", familyRoutes);
 app.use("/api/audit-logs", auditRoutes);
+/* Community suggestions - mounted here at last: the route file existed but was never wired up. */
+app.use("/api/suggestions", suggestionRoutes);
 app.use("/api", eventRoutes);
 app.use("/api", eventAttendanceRoutes);
 app.use("/api", announcementRoutes);

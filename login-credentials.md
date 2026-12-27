@@ -34,6 +34,7 @@ superadmin@quicksolution.lk   super@2026
 These are demo seed fixtures. `npm run seed:demo` inserts missing rows into `public.users` and leaves
 existing rows unchanged. The inspected public table has no email-verification field, so existing
 public users can sign in using their stored password and account status. Sign-in is a normal API call
+
 - the frontend posts to `/api/auth/login`:
 
 ```text

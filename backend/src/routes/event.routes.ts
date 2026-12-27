@@ -1,15 +1,24 @@
-import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
-import { auth } from "../middleware/auth.js";
+import {Router} from "express";
+import {rateLimit} from "express-rate-limit";
+import {auth} from "../middleware/auth.js";
 import {
-    listEvents,
-    getEvent,
+    cancelRegistration,
     createEvent,
-    updateEvent,
     deleteEvent,
-    eventRegistrations, registerForEvent, cancelRegistration, saveReminder, deleteReminder, eventHistory, myEventActivity, eventReport,
-    listPublicEvents, getPublicEvent,
-    listEventAudienceRecipients, listEventAudienceVillages,
+    deleteReminder,
+    eventHistory,
+    eventRegistrations,
+    eventReport,
+    getEvent,
+    getPublicEvent,
+    listEventAudienceRecipients,
+    listEventAudienceVillages,
+    listEvents,
+    listPublicEvents,
+    myEventActivity,
+    registerForEvent,
+    saveReminder,
+    updateEvent,
 } from "../controllers/event.controller.js";
 
 const router = Router();

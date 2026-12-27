@@ -14,6 +14,8 @@
     "purge:temples": "tsx script/purge-temples.ts",
     "db:communications": "tsx script/apply-communications.ts",
     "db:platform": "tsx script/apply-platform-settings.ts",
+    "db:community": "tsx script/apply-community.ts",
+    "db:notifications": "tsx script/apply-notifications.ts",
     "seed:admin": "tsx script/seed-super-admin.ts",
     "seed:demo": "tsx script/seed-demo-users.ts",
     "seed:requests": "tsx script/seed-temple-admin-requests.ts",

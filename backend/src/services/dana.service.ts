@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
+import {cancellationDeadlineOf, mayCancelBooking} from "../utils/danaRules.js";
 
 // Dana sessions supported by the system.
 export type DanaType = "morning" | "midday";
@@ -413,9 +414,16 @@ export async function createDanaBooking(
     }
 }
 
+export interface FamilyDanaBookingWithRules extends FamilyDanaBooking {
+    /** True while the family may still cancel this booking (BRULE-21). */
+    canCancel: boolean;
+    /** The moment the cancellation window closes, ISO, or null when the slot has no date. */
+    cancelDeadline: string | null;
+}
+
 export async function getFamilyDanaBookings(
     email: string
-): Promise<FamilyDanaBooking[]> {
+): Promise<FamilyDanaBookingWithRules[]> {
     const family = await findActiveFamilyByEmail(email);
 
     const result = await pool.query<FamilyDanaBooking>(
@@ -443,11 +451,33 @@ export async function getFamilyDanaBookings(
         [family.id]
     );
 
-    return result.rows;
+    /*
+     * The same rule the cancel endpoint enforces, answered in the list so the screen can hide or
+     * disable the button instead of offering one the API will refuse (BRULE-21, AC-BOOK-10).
+     */
+    return result.rows.map((booking) => {
+        const verdict = mayCancelBooking(booking);
+        const deadline = cancellationDeadlineOf(booking);
+        return {
+            ...booking,
+            canCancel: verdict.ok,
+            cancelDeadline: deadline ? deadline.toISOString() : null,
+        };
+    });
 }
 
 /**
- * Cancels a Pending Dana booking belonging to the authenticated family.
+ * Cancels a Dana booking belonging to the authenticated family - within the approved rules.
+ *
+ * BRULE-21 + AC-BOOK-10: cancellation is permitted, but only inside the rule the temple/project owner
+ * approves. The rule used to be "Pending only", which refused a family the temple had already
+ * approved, and it ignored the calendar entirely - a booking for yesterday's session was still
+ * cancellable. Both halves are now decided by utils/danaRules.ts:
+ *
+ *   status      Pending or Approved
+ *   deadline    DANA_CANCELLATION_CUTOFF_HOURS before the session starts (24 by default)
+ *
+ * The family is resolved from the token, so a booking id alone can never reach somebody else's row.
  */
 export async function cancelFamilyDanaBooking(
     email: string,
@@ -456,6 +486,38 @@ export async function cancelFamilyDanaBooking(
     // Find the active family linked to the authenticated account.
     const family = await findActiveFamilyByEmail(email);
 
+    const existing = await pool.query<{
+        id: string;
+        status: string;
+        bookingDate: string;
+        startTime: string | null;
+    }>(
+        `SELECT b.id,
+                b.status,
+                b."bookingDate"::TEXT AS "bookingDate",
+                s."startTime"         AS "startTime"
+         FROM public.dana_bookings b
+                  LEFT JOIN public.dana_slot_settings s
+                            ON s."templeId" = b."templeId"
+                                AND s."danaType" = b."danaType"
+                                AND s."slotDate" = b."bookingDate"
+         WHERE b.id = $1
+           AND b."familyId" = $2
+         LIMIT 1`,
+        [bookingId, family.id]
+    );
+
+    if (existing.rows.length === 0) {
+        throw ApiError.notFound("Booking not found, or it does not belong to your family.");
+    }
+
+    const booking = existing.rows[0];
+    const verdict = mayCancelBooking(booking);
+
+    if (!verdict.ok) {
+        throw new ApiError(409, verdict.message, {code: verdict.code});
+    }
+
     const result = await pool.query<CreatedDanaBooking>(
         `UPDATE public.dana_bookings
          SET status        = 'Cancelled',
@@ -463,7 +525,7 @@ export async function cancelFamilyDanaBooking(
              "updatedAt"   = NOW()
          WHERE id = $1
            AND "familyId" = $2
-           AND status = 'Pending'
+           AND status IN ('Pending', 'Approved')
          RETURNING
              id,
              reference,
@@ -478,8 +540,9 @@ export async function cancelFamilyDanaBooking(
     );
 
     if (result.rows.length === 0) {
-        throw new Error(
-            "Booking not found, does not belong to your family, or is no longer pending."
+        /* Raced with an administrator who decided the booking between the read and the write. */
+        throw ApiError.conflict(
+            "This booking was changed a moment ago and can no longer be cancelled. Reload and check its status."
         );
     }
 

@@ -1,5 +1,4 @@
 import pool from "../config/database.js";
-import ApiError from "../utils/errors.js";
 import {profileIsComplete} from "../utils/profileCompletion.js";
 import {
     normalisePreferences,
@@ -38,45 +37,39 @@ export type UserRow = {
     /** The picture (`/uploads/avatar/...`) and its key (`avatar/<file>`); both may be absent on an older row. */
     avatar_url: string | null;
     avatar_public_id: string | null;
-    email_verified: boolean | null;
+    email_verified: boolean;
     email_verified_at: Date | null;
+    /** False until the profile-completion portal has everything the chosen role needs. */
+    profile_completed: boolean;
+    profile_completed_at: Date | null;
     status: string;
     created_at: Date;
     updated_at: Date;
 };
 
 /*
- * Authentication and user management use the existing public.users table only.
+ * One schema, one user table.
+ *
+ * Accounts, families, committees and the modules all live in `public.users`; there is no second
+ * `registration` schema. A database that still has one is folded into this table once by
+ * `npm run migrate:unified` (script/migrate-unified-schema.ts), which copies the rows and drops the
+ * schema - the code never reads it.
  */
 const USERS_TABLE = "public.users";
-
-const isPublicId = (id: string): boolean => /^\d+$/.test(id);
 
 /** What the API returns - never the password hash. */
 export type PublicUser = ReturnType<typeof publicUser>;
 
-const PUBLIC_USER_COLUMNS = `"id"::text AS id, "role", "firstName" AS first_name,
-    "lastName" AS last_name, "email", COALESCE("phone", '') AS phone,
-    "passwordHash" AS password_hash, "templeId"::text AS temple_id, NULL::text AS temple_name,
-    NULL::text AS temple_code, "designation", "customDesignation" AS designation_other,
-    "committeeName" AS committee_name, "customCommitteeName" AS custom_committee_name,
-    "nic", NULL::text AS address, NULL::text AS village, NULL::text AS district,
-    NULL::text AS postal_code, NULL::text AS avatar_url, NULL::text AS avatar_public_id,
-    NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at, "status",
-    "createdAt" AS created_at, "updatedAt" AS updated_at`;
-
-/* Login and session reads resolve the user's temple from the public temple row. Keep the
-   join-free projection above for INSERT ... RETURNING. */
-const PUBLIC_USER_LOOKUP_COLUMNS = `u."id"::text AS id, u."role", u."firstName" AS first_name,
-    u."lastName" AS last_name, u."email", COALESCE(u."phone", '') AS phone,
-    u."passwordHash" AS password_hash, u."templeId"::text AS temple_id,
-    t."name" AS temple_name, t."code" AS temple_code,
-    u."designation", u."customDesignation" AS designation_other,
-    u."committeeName" AS committee_name, u."customCommitteeName" AS custom_committee_name,
-    u."nic", NULL::text AS address, NULL::text AS village, NULL::text AS district,
-    NULL::text AS postal_code, NULL::text AS avatar_url, NULL::text AS avatar_public_id,
-    NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at, u."status",
-    u."createdAt" AS created_at, u."updatedAt" AS updated_at`;
+const COLUMNS = `
+    id, role, first_name, last_name, email, phone, password_hash,
+    temple_id, temple_name, temple_code,
+    designation, designation_other,
+    committee_name, custom_committee_name,
+    nic, address, village, district, postal_code,
+    avatar_url, avatar_public_id,
+    email_verified, email_verified_at, profile_completed, profile_completed_at,
+    status, created_at, updated_at
+`;
 
 export const publicUser = (row: Partial<UserRow> | null | undefined) => {
     if (!row) return null;
@@ -104,7 +97,12 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
         avatarUrl: row.avatar_url ?? null,
         emailVerified: row.email_verified ?? null,
         emailVerifiedAt: row.email_verified_at ?? null,
-        /* Whether the details this role needs are all stored - the portal and the banner both read it. */
+        /*
+         * Whether the details this role needs are all stored - the portal and the banner both read it.
+         * Derived from the stored fields rather than the `profile_completed` flag: a row that was
+         * completed before the flag existed, or edited afterwards, would otherwise disagree with the
+         * fields the screen is showing. The column is still written, but it is not the source of truth.
+         */
         profileCompleted: profileIsComplete({
             role: row.role ?? "",
             phone: row.phone,
@@ -127,10 +125,9 @@ export const publicUser = (row: Partial<UserRow> | null | undefined) => {
 
 export const findByEmail = async (email: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `SELECT ${PUBLIC_USER_LOOKUP_COLUMNS}
-         FROM public.users u
-         LEFT JOIN public."temples" t ON t."id" = u."templeId"
-         WHERE LOWER(u."email") = LOWER($1)`,
+        `SELECT ${COLUMNS}
+         FROM ${USERS_TABLE}
+         WHERE LOWER(email) = LOWER($1)`,
         [email]
     );
     return rows[0];
@@ -138,16 +135,9 @@ export const findByEmail = async (email: string): Promise<UserRow | undefined> =
 
 export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
     const {rows} = await pool.query<UserRow>(
-        `SELECT "id"::text AS id, "role", "firstName" AS first_name, "lastName" AS last_name,
-                "email", COALESCE("phone", '') AS phone, "passwordHash" AS password_hash,
-                "templeId"::text AS temple_id, NULL::text AS temple_name, NULL::text AS temple_code,
-                "designation", "customDesignation" AS designation_other,
-                "committeeName" AS committee_name, "customCommitteeName" AS custom_committee_name,
-                "nic", NULL::text AS address, NULL::text AS village, NULL::text AS district,
-                NULL::text AS postal_code, NULL::text AS avatar_url, NULL::text AS avatar_public_id,
-                NULL::boolean AS email_verified, NULL::timestamptz AS email_verified_at, "status",
-                "createdAt" AS created_at, "updatedAt" AS updated_at
-         FROM public.users WHERE UPPER("nic") = UPPER($1)`,
+        `SELECT ${COLUMNS}
+         FROM ${USERS_TABLE}
+         WHERE UPPER(nic) = UPPER($1)`,
         [nic]
     );
     return rows[0];
@@ -158,21 +148,22 @@ export const findByNic = async (nic: string): Promise<UserRow | undefined> => {
  * person - a number that already registered cannot be used to register again.
  */
 export const findByPhone = async (phone: string, excludeId?: string): Promise<UserRow | undefined> => {
-    const {rows} = await pool.query<{id: string}>(
-        `SELECT "id"::text AS id FROM public.users
-         WHERE "phone" = $1 AND ($2::text IS NULL OR "id"::text <> $2::text)
-         LIMIT 1`, [phone, excludeId ?? null]
+    const {rows} = await pool.query<UserRow>(
+        `SELECT ${COLUMNS}
+         FROM ${USERS_TABLE}
+         WHERE phone = $1
+           AND ($2::text IS NULL OR id::text <> $2::text)`,
+        [phone, excludeId ?? null]
     );
-    return rows[0] ? findById(rows[0].id) : undefined;
+    return rows[0];
 };
 
 export const findById = async (id: string): Promise<UserRow | undefined> => {
-    if (!isPublicId(id)) return undefined;
     const {rows} = await pool.query<UserRow>(
-        `SELECT ${PUBLIC_USER_LOOKUP_COLUMNS}
-         FROM public.users u
-         LEFT JOIN public."temples" t ON t."id" = u."templeId"
-         WHERE u."id" = $1::integer`, [id]
+        `SELECT ${COLUMNS}
+         FROM ${USERS_TABLE}
+         WHERE id = $1`,
+        [id]
     );
     return rows[0];
 };
@@ -200,33 +191,47 @@ export type NewUser = {
 
 export const create = async (user: NewUser): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO public.users
-         ("role", "firstName", "lastName", "name", "email", "phone", "passwordHash", "templeId",
-          "designation", "customDesignation", "committeeName", "customCommitteeName", "nic", "status")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending')
-         RETURNING ${PUBLIC_USER_COLUMNS}`,
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     temple_id, temple_name, temple_code,
+                                     designation, designation_other, committee_name,
+                                     custom_committee_name,
+                                     nic, address, village, district, postal_code)
+         VALUES ($1, $2, $3, $19, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         RETURNING ${COLUMNS}`,
         [
             user.role,
             user.firstName,
             user.lastName,
-            `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email,
             user.email,
             user.phone,
             user.passwordHash,
             user.templeId,
+            user.templeName,
+            user.templeCode,
             user.designation,
             user.designationOther,
             user.committee,
             user.committeeOther,
             user.nic,
+            user.address,
+            user.village,
+            user.district,
+            user.postalCode,
+            /* public.users keeps a display name next to the parts; it is NOT NULL there. */
+            `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email,
         ]
     );
     return rows[0];
 };
 
 /**
- * Provider account creation needs OAuth storage and verified identity handling that are not
- * available in the inspected public schema. OAuth is disabled until that storage exists.
+ * Creates an account from a verified provider identity.
+ *
+ * No password is written - an account that signs in with Google has no password until its owner sets
+ * one - and the address counts as confirmed, because the provider confirmed it. `status` is left to
+ * the column default, exactly like the registration form, so a provider sign-up starts in the same
+ * state as every other one; a Temple Admin leaves it as `pending` until the office approves it
+ * (see utils/oauthRules.ts).
  */
 export const createFromProvider = async (input: {
     role: string;
@@ -234,19 +239,28 @@ export const createFromProvider = async (input: {
     lastName: string;
     email: string;
     displayName: string;
-    passwordHash: string;
-    phone?: string;
 }): Promise<UserRow> => {
-    void input;
-    throw new ApiError(503, "Provider sign-up is unavailable because public OAuth account storage is not installed.", {
-        code: "OAUTH_STORAGE_UNAVAILABLE",
-    });
+    const {rows} = await pool.query<UserRow>(
+        `INSERT INTO ${USERS_TABLE} (role, first_name, last_name, name, email, phone, password_hash,
+                                     email_verified, email_verified_at, profile_completed)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, TRUE, now(), FALSE)
+         RETURNING ${COLUMNS}`,
+        [
+            input.role,
+            input.firstName,
+            input.lastName,
+            input.displayName || `${input.firstName} ${input.lastName}`.trim() || input.email,
+            input.email.trim().toLowerCase(),
+        ]
+    );
+    return rows[0];
 };
 
-/** Fields accepted by the profile-completion API contract. */
+/** Everything the completion portal may write. Name and email are not in this list on purpose. */
 export type CompletionUpdate = {
     role: string;
     phone: string;
+    /** Only filled when Google returned no surname and the portal asked for one. */
     lastName?: string;
     templeId: string | null;
     templeName: string | null;
@@ -260,39 +274,102 @@ export type CompletionUpdate = {
     village: string | null;
     district: string | null;
     postalCode: string | null;
+    /** Forced by the caller when the chosen role needs approval. */
     status?: string;
-    /** Kept in the controller contract; it is calculated from stored fields, not persisted. */
     profileCompleted: boolean;
 };
 
-/** Profile completion needs public columns that are absent from the inspected database. */
+/**
+ * Saves the completion portal's answers onto the account.
+ *
+ * `first_name` and `email` cannot appear here: they are what the provider verified, and the portal is
+ * not allowed to rewrite identity. Everything else is the person's own data.
+ */
 export const saveProfileCompletion = async (
     id: string,
     patch: CompletionUpdate
 ): Promise<UserRow | undefined> => {
-    void id; void patch;
-    throw new ApiError(503, "Profile completion is unavailable because the public user table lacks the required profile fields.", {
-        code: "PROFILE_STORAGE_UNAVAILABLE",
-    });
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET role                  = $2,
+             phone                 = $3,
+             last_name             = COALESCE($4, last_name),
+             name                  = TRIM(first_name || ' ' || COALESCE($4, last_name)),
+             temple_id             = $5,
+             temple_name           = $6,
+             temple_code           = $7,
+             designation           = $8,
+             designation_other     = $9,
+             committee_name        = $10,
+             custom_committee_name = $11,
+             nic                   = $12,
+             address               = $13,
+             village               = $14,
+             district              = $15,
+             postal_code           = $16,
+             status                = COALESCE($17, status),
+             profile_completed     = $18,
+             profile_completed_at  = CASE WHEN $18 THEN NOW() ELSE profile_completed_at END,
+             updated_at            = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [
+            id,
+            patch.role,
+            patch.phone,
+            patch.lastName ?? null,
+            patch.templeId,
+            patch.templeName,
+            patch.templeCode,
+            patch.designation,
+            patch.designationOther,
+            patch.committee,
+            patch.committeeOther,
+            patch.nic,
+            patch.address,
+            patch.village,
+            patch.district,
+            patch.postalCode,
+            patch.status ?? null,
+            patch.profileCompleted,
+        ]
+    );
+    return rows[0];
 };
 
 /** Saves a new password hash. Used by POST /api/auth/reset-password. */
 export const updatePassword = async (id: string, passwordHash: string): Promise<UserRow | undefined> => {
-    const result = isPublicId(id)
-            ? await pool.query(`UPDATE public.users SET "passwordHash" = $2, "updatedAt" = now() WHERE "id" = $1::integer`, [id, passwordHash])
-            : {rowCount: 0};
-    return result.rowCount ? findById(id) : undefined;
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET password_hash = $2,
+             updated_at    = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [id, passwordHash]
+    );
+    return rows[0];
 };
 
 export const markEmailVerified = async (id: string): Promise<UserRow | undefined> => {
-    void id;
-    throw new ApiError(503, "Email verification is unavailable because public verification-token storage is not installed.", {
-        code: "EMAIL_VERIFICATION_STORAGE_UNAVAILABLE",
-    });
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET email_verified    = TRUE,
+             email_verified_at = now()
+         WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [id]
+    );
+    return rows[0];
 };
 /**
- * Creates the Super Administrator, or refreshes the password and role of the existing one.
- * Used by `npm run seed` and `npm run seed:admin`, so both are safe to repeat.
+ * Creates the Super Administrator if the email is free; an account that already exists keeps its
+ * password.
+ *
+ * Used by `npm run seed` (which must never take a working deployment's sign-in away) and by
+ * `npm run seed:admin`, which is the documented way to set a new password and passes
+ * `refreshPassword: true`. Running `npm run seed` on a live database therefore leaves the existing
+ * Super Administrator's credentials exactly as they are - only the role, the account state and the
+ * verification flag are re-asserted, all of which the account must have to do its job.
  */
 export const upsertSuperAdmin = async (input: {
     email: string;
@@ -300,13 +377,26 @@ export const upsertSuperAdmin = async (input: {
     firstName: string;
     lastName: string;
     phone: string;
+    /** Set by `npm run seed:admin` only: overwrite the stored password hash. */
+    refreshPassword?: boolean;
 }): Promise<UserRow> => {
     const {rows} = await pool.query<UserRow>(
-        `INSERT INTO public.users
-         ("role", "firstName", "lastName", "name", "email", "phone", "passwordHash", "status")
-         VALUES ('super-admin', $1, $2, $6, $3, $4, $5, 'active')
-         ON CONFLICT ("email") DO NOTHING
-         RETURNING ${PUBLIC_USER_COLUMNS}`,
+        `INSERT INTO ${USERS_TABLE}
+         (role, first_name, last_name, name, email, phone, password_hash,
+          email_verified, email_verified_at, status)
+         VALUES ('super-admin', $1, $2, $6, $3, $4, $5, TRUE, now(), 'active')
+         ON CONFLICT (email) DO UPDATE SET role              = 'super-admin',
+                                           name              = EXCLUDED.name,
+                                           password_hash     = CASE
+                                                                   WHEN $7 THEN EXCLUDED.password_hash
+                                                                   ELSE ${USERS_TABLE}.password_hash END,
+                                           email_verified    = TRUE,
+                                           email_verified_at = now(),
+                                           status            = 'active',
+                                           updated_at        = CASE
+                                                                   WHEN $7 THEN now()
+                                                                   ELSE ${USERS_TABLE}.updated_at END
+         RETURNING ${COLUMNS}`,
         [
             input.firstName,
             input.lastName,
@@ -314,12 +404,10 @@ export const upsertSuperAdmin = async (input: {
             input.phone,
             input.passwordHash,
             `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() || input.email,
+            input.refreshPassword ?? false,
         ]
     );
-    if (rows[0]) return rows[0];
-    const existing = await findByEmail(input.email);
-    if (!existing) throw ApiError.conflict("The Super Administrator account could not be created.");
-    return existing;
+    return rows[0];
 };
 /* ---------------------------------------------------------------------------
  * The person's own settings
@@ -356,35 +444,46 @@ const missingColumn = (error: unknown): boolean =>
 
 /** Only the fields that were sent are written, so a form can save one field. */
 export const updateOwnProfile = async (id: string, patch: ProfilePatch): Promise<UserRow | undefined> => {
-    if (!isPublicId(id)) return undefined;
-    if (["address", "village", "district", "postal_code"].some((key) => key in patch)) {
-        throw new ApiError(503, "Address fields cannot be saved because they are not present in public.users.", {
-            code: "PROFILE_FIELDS_UNAVAILABLE",
-        });
-    }
-    const columns: Partial<Record<keyof ProfilePatch, string>> = {
-        first_name: '"firstName"', last_name: '"lastName"', phone: '"phone"',
+    const columns: Record<keyof ProfilePatch, string> = {
+        first_name: "first_name",
+        last_name: "last_name",
+        phone: "phone",
+        address: "address",
+        village: "village",
+        district: "district",
+        postal_code: "postal_code",
     };
 
     const sets: string[] = [];
     const params: unknown[] = [];
     for (const [key, column] of Object.entries(columns) as [keyof ProfilePatch, string][]) {
-        if (!(key in patch) || !columns[key]) continue;
+        if (!(key in patch)) continue;
         params.push(patch[key] ?? null);
-        sets.push(`${columns[key]} = $${params.length}`);
+        sets.push(`${column} = $${params.length}`);
     }
     if (sets.length === 0) return findById(id);
 
     params.push(id);
-    await pool.query(`UPDATE public.users SET ${sets.join(", ")}, "updatedAt" = now() WHERE "id" = $${params.length}::integer`, params);
-    return findById(id);
+    const {rows} = await pool.query<UserRow>(
+        `UPDATE ${USERS_TABLE}
+         SET ${sets.join(", ")},
+             updated_at = now()
+         WHERE id = $${params.length}
+         RETURNING ${COLUMNS}`,
+        params
+    );
+    return rows[0];
 };
 
 /** Replaces the hash after the current password has been checked by the controller. */
 export const setPassword = async (id: string, passwordHash: string): Promise<void> => {
-    if (isPublicId(id)) {
-        await pool.query(`UPDATE public.users SET "passwordHash" = $2, "updatedAt" = now() WHERE "id" = $1::integer`, [id, passwordHash]);
-    }
+    await pool.query(
+        `UPDATE ${USERS_TABLE}
+         SET password_hash = $2,
+             updated_at    = now()
+         WHERE id = $1`,
+        [id, passwordHash]
+    );
 };
 
 /**
@@ -513,7 +612,7 @@ export type TempleAdminRequest = {
     designationOther: string | null;
     status: TempleAdminStatus;
     /** False while the person has not clicked the link in the confirmation email. */
-    emailVerified: boolean | null;
+    emailVerified: boolean;
     createdAt: string;
     approvedAt: string | null;
     approvedBy: string | null;
@@ -568,7 +667,7 @@ const toRequest = (row: ApprovalDbRow): TempleAdminRequest => ({
     designation: row.designation,
     designationOther: row.designation_other,
     status: row.status,
-    emailVerified: row.email_verified ?? null,
+    emailVerified: Boolean(row.email_verified),
     createdAt: isoOrNull(row.created_at) as string,
     approvedAt: isoOrNull(row.approved_at),
     approvedBy: row.approved_by,
@@ -587,12 +686,113 @@ export type ApprovalListOptions = {
 };
 
 /** The queue, newest registration first, with a count per status for the tabs. */
-export const listTempleAdminRequests = async (_options: ApprovalListOptions): Promise<ApprovalList> => { throw new ApiError(503, "Temple Admin review is unavailable because public.users lacks review metadata fields.", {code: "APPROVAL_STORAGE_UNAVAILABLE"}); };
+export const listTempleAdminRequests = async (options: ApprovalListOptions): Promise<ApprovalList> => {
+    const where: string[] = [`u."role" = 'temple-admin'`];
+    const params: unknown[] = [];
 
-export const findTempleAdminRequest = async (_id: string): Promise<TempleAdminRequest | undefined> => { throw new ApiError(503, "Temple Admin review is unavailable because public.users lacks review metadata fields.", {code: "APPROVAL_STORAGE_UNAVAILABLE"}); };
+    const status = options.status && options.status !== "all" ? options.status : "";
+    if (status) {
+        params.push(status);
+        where.push(`u."status" = $${params.length}`);
+    }
+
+    if (options.search) {
+        params.push(`%${options.search}%`);
+        const p = `$${params.length}`;
+        where.push(
+            `(u."first_name" ILIKE ${p} OR u."last_name" ILIKE ${p} OR u."email" ILIKE ${p}
+              OR u."designation" ILIKE ${p} OR u."designation_other" ILIKE ${p}
+              OR (u."first_name" || ' ' || u."last_name") ILIKE ${p})`
+        );
+    }
+
+    const clause = `WHERE ${where.join(" AND ")}`;
+
+    /* The counts keep the search (so the tabs describe what is on screen) and drop the status. */
+    const countWhere = where.filter((part) => !part.startsWith('u."status"'));
+    const countParams = params.filter((param) => param !== status);
+    const countColumns = TEMPLE_ADMIN_STATUSES.map(
+        (value, index) =>
+            `SUM(CASE WHEN u."status" = '${value}' THEN 1 ELSE 0 END)::int AS "s${index}"`
+    ).join(",\n                ");
+
+    const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
+    const page = Math.max(options.page ?? 1, 1);
+
+    const [totalResult, countResult, rows] = await Promise.all([
+        pool.query<{ total: number }>(
+            `SELECT COUNT(*)::int AS total
+             FROM ${USERS_TABLE} u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+            countParams
+        ),
+        pool.query<Record<string, number>>(
+            `SELECT ${countColumns}
+             FROM ${USERS_TABLE} u ${countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : ""}`,
+            countParams
+        ),
+        pool.query<ApprovalDbRow>(
+            `SELECT ${APPROVAL_COLUMNS}
+             FROM ${USERS_TABLE} u
+                      LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"
+                 ${clause}
+             ORDER BY u."created_at" DESC
+             LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+            [...params, limit, (page - 1) * limit]
+        ),
+    ]);
+
+    const counts: Record<string, number> = {all: 0};
+    const countRow = countResult.rows[0] ?? {};
+    TEMPLE_ADMIN_STATUSES.forEach((value, index) => {
+        const count = Number(countRow[`s${index}`] ?? 0);
+        counts[value] = count;
+        counts.all += count;
+    });
+
+    return {requests: rows.rows.map(toRequest), total: totalResult.rows[0]?.total ?? 0, counts};
+};
+
+export const findTempleAdminRequest = async (id: string): Promise<TempleAdminRequest | undefined> => {
+    const {rows} = await pool.query<ApprovalDbRow>(
+        `SELECT ${APPROVAL_COLUMNS}
+         FROM ${USERS_TABLE} u
+                  LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"
+         WHERE u."id" = $1
+           AND u."role" = 'temple-admin'`,
+        [id]
+    );
+    return rows[0] ? toRequest(rows[0]) : undefined;
+};
 
 /**
  * Writes one decision. Approving sets the account live and stamps who did it; rejecting stores the
  * reason and leaves the account unusable; reopening puts it back in the queue.
  */
-export const decideTempleAdminRequest = async (_id: string, _decision: { status: TempleAdminStatus; note?: string | null; by: string }): Promise<TempleAdminRequest | undefined> => { throw new ApiError(503, "Temple Admin review is unavailable because public.users lacks review metadata fields.", {code: "APPROVAL_STORAGE_UNAVAILABLE"}); };
+export const decideTempleAdminRequest = async (
+    id: string,
+    decision: { status: TempleAdminStatus; note?: string | null; by: string }
+): Promise<TempleAdminRequest | undefined> => {
+    const {rows} = await pool.query<ApprovalDbRow>(
+        /*
+         * The row is updated first, then read back through the same join the list query uses: the
+         * approver's own name comes from a second look at this table, and an UPDATE cannot see that
+         * join in its RETURNING clause (PostgreSQL: missing FROM-clause entry for table "a").
+         */
+        `WITH updated AS (
+            UPDATE ${USERS_TABLE} u
+                SET "status" = $2::text,
+                    "approved_at" = CASE WHEN $2::text = 'active' THEN now() END,
+                    "approved_by" = CASE WHEN $2::text = 'active' THEN $3::text END,
+                    "review_note" = $4,
+                    "reviewed_at" = now(),
+                    "updated_at" = now()
+                WHERE u."id" = $1
+                    AND u."role" = 'temple-admin'
+                RETURNING u.*)
+         SELECT ${APPROVAL_COLUMNS}
+         FROM updated u
+                  LEFT JOIN ${USERS_TABLE} a ON a."id"::text = u."approved_by"`,
+        [id, decision.status, decision.by, decision.note ?? null]
+    );
+    return rows[0] ? toRequest(rows[0]) : undefined;
+};

@@ -16,7 +16,24 @@ import {
 } from 'lucide-react'
 import {prettyDate} from '../../data/templeStatus'
 import {MEMBER_CATEGORY_LABELS, useMembers} from '../../data/members'
-import type {TransferRequest} from '../../data/transferStore'
+
+/**
+ * One transfer as the receiving temple's card shows it - read from the API
+ * (`GET /families/incoming-transfers`), not from browser storage.
+ */
+export type TransferRequestView = {
+    id: string
+    memberName: string
+    memberEmail: string
+    familyName: string
+    fromTemple: string
+    toTemple: string
+    reason: string
+    /** YYYY-MM-DD */
+    submittedOn: string
+    status: 'Pending' | 'Completed' | 'Rejected'
+    reviewNote?: string
+}
 
 /**
  * The profile of the family asking to move - the same card the User Management screen opens for a
@@ -33,7 +50,7 @@ export const TransferProfileModal = ({
                                          onReject,
                                          onClose,
                                      }: {
-    request: TransferRequest
+    request: TransferRequestView
     busy?: boolean
     onApprove?: () => void
     onReject?: () => void

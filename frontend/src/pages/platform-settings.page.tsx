@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
+import type {TFunction} from 'i18next'
 import {
     CircleAlert,
     CircleCheck,
@@ -121,8 +122,27 @@ const Field = ({id, label, hint, error, children, wide}: {
     </div>
 )
 
+/**
+ * "2 d 3 h", "4 h 12 m", "37 m", "48 s".
+ *
+ * The backend reports process uptime in seconds, so anything under an hour used to read "0 h" -
+ * a panel that looks broken right after a restart. Opening with the largest unit that is non-zero
+ * (and always a second unit) keeps it honest at every age and in both languages.
+ */
+const formatUptime = (seconds: number, t: TFunction<'translation'>): string => {
+    const total = Math.max(0, Math.floor(seconds || 0))
+    const days = Math.floor(total / 86400)
+    const hours = Math.floor((total % 86400) / 3600)
+    const minutes = Math.floor((total % 3600) / 60)
+    if (days > 0) return `${t('platform.uptimeDays', {days})} ${t('platform.uptimeHours', {hours})}`
+    if (hours > 0) return `${t('platform.uptimeHours', {hours})} ${t('platform.uptimeMinutes', {minutes})}`
+    if (minutes > 0) return t('platform.uptimeMinutes', {minutes})
+    return t('platform.uptimeSeconds', {seconds: total})
+}
+
 export const PlatformSettingsPage = () => {
     const {t} = useTranslation()
+    const uptimeText = (seconds: number) => formatUptime(seconds, t)
 
     const [settings, setSettings] = useState<PlatformSettings | null>(null)
     const [meta, setMeta] = useState<PlatformSettingsMeta | null>(null)
@@ -652,7 +672,7 @@ export const PlatformSettingsPage = () => {
                                     {
                                         key: 'uptime',
                                         label: t('platform.statusUptime'),
-                                        value: t('platform.uptimeValue', {hours: Math.floor(status.uptimeSeconds / 3600)}),
+                                        value: uptimeText(status.uptimeSeconds),
                                         ok: true,
                                         icon: Gauge,
                                     },

@@ -240,7 +240,12 @@ type RequestOptions = {
     cache?: RequestCache
 }
 
-async function request<T>(path: string, {method = 'GET', body, signedIn = false, cache}: RequestOptions = {}): Promise<T> {
+async function request<T>(path: string, {
+    method = 'GET',
+    body,
+    signedIn = false,
+    cache
+}: RequestOptions = {}): Promise<T> {
     const token = signedIn ? authService.token() : null
 
     let response: Response

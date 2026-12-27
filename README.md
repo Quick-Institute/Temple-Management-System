@@ -254,33 +254,33 @@ Re-running `npm run seed` resets that password and puts the account back to `act
 The admin module shares the same app and port and owns the rest of the surface - `/api/health`,
 `/api/users`, `/api/families`, `/api/audit-logs` - backed by the `public` schema.
 
-| Method & path                                   | Purpose                                                                                             |
-|-------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `POST /api/auth/register`                       | `503` until public verification and full registration profile storage exists                        |
-| `POST /api/auth/login`                          | Sign in with an existing public user email and password                                             |
-| `GET/POST /api/auth/verify-email`               | `503` until public verification-token storage exists                                                |
-| `POST /api/auth/resend-verification`            | `503` until public verification-token storage exists                                                |
-| `POST /api/auth/forgot-password`                | `503` until public password-reset token storage exists                                              |
-| `POST /api/auth/reset-password`                 | `503` until public password-reset token storage exists                                              |
-| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                             |
-| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                                      |
-| `GET /api/auth/social/providers`                | Provider sign-in is unavailable while public OAuth storage is absent                               |
-| `GET /api/auth/:provider/status`                | Provider sign-in is unavailable while public OAuth storage is absent                               |
-| `GET /api/auth/:provider/start`                 | Provider sign-in is unavailable while public OAuth storage is absent                               |
-| `GET /api/auth/:provider/callback`              | Provider sign-in is unavailable while public OAuth storage is absent                               |
-| `POST /api/auth/:provider/exchange`             | Provider sign-in is unavailable while public OAuth storage is absent                               |
-| `GET` / `DELETE /api/auth/:provider/link`       | Provider account linking is unavailable while public OAuth storage is absent                       |
-| `GET` / `PUT /api/auth/profile-completion`      | Profile completion is unavailable for fields absent from public.users                              |
-| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                                          |
-| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries              |
-| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)                          |
-| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                              |
-| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                                            |
-| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                              |
-| `GET /api/temples`                              | Seeded temples + codes                                                                              |
-| `GET /api/temples/:code`                        | One temple by code                                                                                  |
-| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples                     |
-| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                             |
+| Method & path                                   | Purpose                                                                                |
+|-------------------------------------------------|----------------------------------------------------------------------------------------|
+| `POST /api/auth/register`                       | `503` until public verification and full registration profile storage exists           |
+| `POST /api/auth/login`                          | Sign in with an existing public user email and password                                |
+| `GET/POST /api/auth/verify-email`               | `503` until public verification-token storage exists                                   |
+| `POST /api/auth/resend-verification`            | `503` until public verification-token storage exists                                   |
+| `POST /api/auth/forgot-password`                | `503` until public password-reset token storage exists                                 |
+| `POST /api/auth/reset-password`                 | `503` until public password-reset token storage exists                                 |
+| `GET /api/auth/reset-password/validate`         | Is this link still usable? Read-only - what the page asks when it opens                |
+| `GET /api/auth/me`                              | Current user (Bearer JWT returned by register)                                         |
+| `GET /api/auth/social/providers`                | Provider sign-in is unavailable while public OAuth storage is absent                   |
+| `GET /api/auth/:provider/status`                | Provider sign-in is unavailable while public OAuth storage is absent                   |
+| `GET /api/auth/:provider/start`                 | Provider sign-in is unavailable while public OAuth storage is absent                   |
+| `GET /api/auth/:provider/callback`              | Provider sign-in is unavailable while public OAuth storage is absent                   |
+| `POST /api/auth/:provider/exchange`             | Provider sign-in is unavailable while public OAuth storage is absent                   |
+| `GET` / `DELETE /api/auth/:provider/link`       | Provider account linking is unavailable while public OAuth storage is absent           |
+| `GET` / `PUT /api/auth/profile-completion`      | Profile completion is unavailable for fields absent from public.users                  |
+| `GET /api/auth/mail-status`                     | Whether SMTP is configured                                                             |
+| `GET /api/temple-records`                       | The temple register: status / search / paging filters, counts for the chips, summaries |
+| `GET /api/temple-records/mine`                  | The same list for the temples a Temple Admin owns (needs the Bearer token)             |
+| `DELETE /api/temple-records/:id`                | Drop a request that was never approved                                                 |
+| `POST /api/temple-records/:id/request-deletion` | Ask the platform to remove a live temple                                               |
+| `POST /api/temple-records/:id/cancel-deletion`  | Take that request back                                                                 |
+| `GET /api/temples`                              | Seeded temples + codes                                                                 |
+| `GET /api/temples/:code`                        | One temple by code                                                                     |
+| `GET /api/registration/options`                 | Roles, designations, committees, 25 districts (EN/SI), password policy, temples        |
+| `GET /api/registration/districts`               | The 25 districts in English and Sinhala                                                |
 
 ### Signing in with Google or Facebook
 
@@ -476,13 +476,13 @@ Still on the local demo store (next to integrate): the family-transfer card.
 
 ### Database scripts
 
-| Script                    | What it does                                                                       |
-|---------------------------|------------------------------------------------------------------------------------|
-| `npm run seed`            | Insert the Super Administrator only if absent; does not apply schema SQL            |
-| `npm run seed:demo`       | Insert missing demo accounts in `public.users`; existing users are left unchanged   |
-| `npm run seed:admin`      | Insert the Super Administrator only if absent; existing account is left unchanged   |
-| `npm run reset`           | Drop the `public` tables, then re-run `seed`                                       |
-| `npm run dev`             | Start API with auto-reload (port 5000)                                             |
+| Script               | What it does                                                                      |
+|----------------------|-----------------------------------------------------------------------------------|
+| `npm run seed`       | Insert the Super Administrator only if absent; does not apply schema SQL          |
+| `npm run seed:demo`  | Insert missing demo accounts in `public.users`; existing users are left unchanged |
+| `npm run seed:admin` | Insert the Super Administrator only if absent; existing account is left unchanged |
+| `npm run reset`      | Drop the `public` tables, then re-run `seed`                                      |
+| `npm run dev`        | Start API with auto-reload (port 5000)                                            |
 
 The frontend is connected to the API: `frontend/src/services/authApi.ts` holds the calls,
 `authService.tsx` keeps the session and its JWT, and `src/context/AuthContext.tsx` exposes both to

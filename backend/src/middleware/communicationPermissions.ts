@@ -53,9 +53,12 @@ export const resolveCommunicationPermissions = async (
     }
 
     const {rows} = await pool.query<PublicUser>(
-        `SELECT "id"::text AS id, "role", "designation", "templeId" AS temple_id, NULL::text AS village
+        `SELECT "id"::text AS id, "role", "designation", "temple_id" AS temple_id, "village" AS village
          FROM public.users
-         WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "status" = 'active' LIMIT 1`,
+         WHERE "id" = $1::uuid
+           AND LOWER("email") = LOWER($2)
+           AND "status" = 'active'
+         LIMIT 1`,
         [user.id, user.email]
     );
 
@@ -67,7 +70,7 @@ export const resolveCommunicationPermissions = async (
 
     // Check whether this user is an active Co-Administrator
     // assigned to the requested temple.
-    const coAdminResult = await pool.query<{permissions: unknown}>(
+    const coAdminResult = await pool.query<{ permissions: unknown }>(
         `SELECT "permissions"
          FROM public."temple_co_admins"
          WHERE "templeId" = $1
@@ -111,7 +114,11 @@ export const resolveCommunicationPermissions = async (
     }
 
     const templeResult = await pool.query(
-        `SELECT 1 FROM public."temples" pt WHERE pt."id" = $1 AND pt."id" = $2 LIMIT 1`,
+        `SELECT 1
+         FROM public."temples" pt
+         WHERE pt."id" = $1
+           AND pt."id" = $2
+         LIMIT 1`,
         [templeId, publicUser.temple_id]
     );
 

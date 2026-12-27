@@ -4,8 +4,15 @@ import type {FeedItem, TempleDashboardData} from '../../services/dashboardApi';
 export const summaryCards = (data?: TempleDashboardData, loading = !data) => {
     const {families, dana, donations, events} = data?.summary ?? {};
     const rupees = (amount: number) => `Rs. ${amount.toLocaleString('en-US')}`;
-    /* Before the data arrives: a dash. After it: a dash plus why the number is not shown. */
-    const missing = (_reason: string) => loading ? 'Loading?' : 'Not available';
+    /*
+     * Before the data arrives: a dash. After it: a dash plus why the number is not shown. The reason
+     * is kept in the signature so each card can say why later, but the card body only has room for
+     * the short wording today.
+     */
+    const missing = (reason: string) => {
+        void reason;
+        return loading ? 'Loading?' : 'Not available';
+    };
     return [
         {
             title: 'Registered Families', value: families ? String(families.total) : '-',
@@ -37,10 +44,10 @@ export const scheduleDots: Record<string, string> = {
 };
 
 export const actions = [
-  { title: 'Add Dana Slot', icon: 'calendar-plus', tone: 'green', to: '/dana-management', action: 'add-slot' },
-  { title: 'Create Event', icon: 'calendar-check', tone: 'purple', to: '/event-management', action: 'create' },
-  { title: 'Send Announcement', icon: 'megaphone', tone: 'red', to: '/announcements', action: 'create' },
-  { title: 'Manage Users', icon: 'users', tone: 'blue', to: '/user-management' },
+    {title: 'Add Dana Slot', icon: 'calendar-plus', tone: 'green', to: '/dana-management', action: 'add-slot'},
+    {title: 'Create Event', icon: 'calendar-check', tone: 'purple', to: '/event-management', action: 'create'},
+    {title: 'Send Announcement', icon: 'megaphone', tone: 'red', to: '/announcements', action: 'create'},
+    {title: 'Manage Users', icon: 'users', tone: 'blue', to: '/user-management'},
 ];
 export const feedStyle: Record<FeedItem['kind'], { icon: string; tone: string }> = {
     booking: {icon: 'file-lines', tone: 'gold'},

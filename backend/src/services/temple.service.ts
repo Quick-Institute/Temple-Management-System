@@ -89,12 +89,15 @@ export async function syncPublicUserAccount(payload: PublicUserSyncPayload): Pro
     const firstName = (payload.firstName || "Member").trim().slice(0, 100);
     const lastName = (payload.lastName || "-").trim().slice(0, 100);
     const templeResult = payload.templeId
-        ? await pool.query<{id: string}>(`SELECT "id" FROM public.temples WHERE "id" = $1 LIMIT 1`, [payload.templeId])
-        : {rows: [] as {id: string}[]};
+        ? await pool.query<{ id: string }>(`SELECT "id"
+                                            FROM public.temples
+                                            WHERE "id" = $1
+                                            LIMIT 1`, [payload.templeId])
+        : {rows: [] as { id: string }[]};
     await pool.query(
         `INSERT INTO public.users
-         ("role", "firstName", "lastName", "name", "email", "phone", "passwordHash", "templeId",
-          "designation", "committeeName", "nic", "status")
+         ("role", "first_name", "last_name", "name", "email", "phone", "password_hash", "temple_id",
+          "designation", "committee_name", "nic", "status")
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT ("email") DO NOTHING`,
         [payload.role, firstName, lastName, `${firstName} ${lastName}`.trim(), email,
@@ -115,13 +118,13 @@ export async function updatePublicUserAccountByEmail(
     const lastName = updates.lastName?.trim() || null;
     await pool.query(
         `UPDATE public.users
-         SET "firstName" = COALESCE($1, "firstName"),
-             "lastName" = COALESCE($2, "lastName"),
-             "name" = BTRIM(COALESCE($1, "firstName") || ' ' || COALESCE($2, "lastName")),
-             "phone" = COALESCE($3, "phone"),
-             "designation" = COALESCE($4, "designation"),
-             "committeeName" = COALESCE($5, "committeeName"),
-             "updatedAt" = now()
+         SET "first_name"     = COALESCE($1, "first_name"),
+             "last_name"      = COALESCE($2, "last_name"),
+             "name"           = BTRIM(COALESCE($1, "first_name") || ' ' || COALESCE($2, "last_name")),
+             "phone"          = COALESCE($3, "phone"),
+             "designation"    = COALESCE($4, "designation"),
+             "committee_name" = COALESCE($5, "committee_name"),
+             "updated_at"     = now()
          WHERE LOWER("email") = LOWER($6)`,
         [firstName, lastName, updates.phone?.trim() || null, updates.designation || null,
             updates.committee || null, email]
@@ -132,8 +135,11 @@ export async function updatePublicUserAccountStatus(email: string | null | undef
     const cleanEmail = (email || "").trim().toLowerCase();
     if (!cleanEmail) return;
     await pool.query(
-        `UPDATE public.users SET "status" = $1, "updatedAt" = now()
-         WHERE LOWER("email") = LOWER($2) AND "role" NOT IN ('temple-admin', 'super-admin')`,
+        `UPDATE public.users
+         SET "status" = $1,
+             "updated_at" = now()
+         WHERE LOWER("email") = LOWER($2)
+           AND "role" NOT IN ('temple-admin', 'super-admin')`,
         [active ? "active" : "suspended", cleanEmail]
     );
 }

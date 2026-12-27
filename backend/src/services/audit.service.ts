@@ -70,6 +70,8 @@ export interface AuditLogInput {
         | "Event"
         | "Notification"
         | "Temple"
+        /* A community suggestion reviewed by a temple's administrator (§10.2.14). */
+        | "Suggestion"
         /* The deployment's own settings - changed on Platform Settings, by the Super Administrator. */
         | "Platform Settings";
     targetName: string;

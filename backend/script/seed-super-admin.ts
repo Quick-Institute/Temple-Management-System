@@ -4,10 +4,11 @@ import * as User from "../src/models/User.js";
 import {hashPassword} from "../src/utils/password.js";
 
 /**
- * Inserts the Super Administrator if absent; an existing account is left unchanged.
+ * Inserts the Super Administrator if absent; an existing account gets the password set here.
  *   npm run seed:admin
  *
- * This script never applies schema SQL or changes an existing account password or role.
+ * This script never applies schema SQL. It does set the password of the account it names - that is
+ * what makes it the way to recover a locked-out Super Administrator.
  *
  * Email and password come from backend/.env:
  *   SUPER_ADMIN_EMAIL     default superadmin@quicksolution.lk
@@ -30,6 +31,8 @@ const run = async () => {
         firstName: "System",
         lastName: "Administrator",
         phone: "0112345678",
+        /* This is the reset command: an existing account gets the password set here. */
+        refreshPassword: true,
     });
 
     /*

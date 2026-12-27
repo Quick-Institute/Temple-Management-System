@@ -45,11 +45,6 @@ import MyBookingsPage from '../pages/family/MyBookingsPage'
 import MyFamilyPage from '../pages/family/MyFamilyPage'
 import {DanaManagementPage} from '../pages/admin/dana/DanaManagementPage'
 import AnnouncementsPage from '../pages/communications/announcements/AnnouncementsPage'
-const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
-const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
-const NotificationsPage = lazy(() => import('../pages/communications/notifications/NotificationsPage'))
-
-
 //User and  families pages
 // Temple Admin Management Pages
 import FamiliesPage from '../pages/admin/families/FamiliesPage.tsx';
@@ -61,6 +56,11 @@ import EditUserPage from '../pages/admin/users/EditUserPage.tsx';
 import AuditLogsPage from '../pages/admin/audit/AuditLogsPage.tsx';
 import {TempleRegistrationsPage} from '../pages/admin/registrations/TempleRegistrationsPage.tsx';
 import {verifyQrSecurityToken} from '../utils/qrSecurity.ts';
+
+const ActivitiesPage = lazy(() => import('../pages/communications/activities/ActivitiesPage'))
+const PublicActivitiesPage = lazy(() => import('../pages/communications/activities/PublicActivitiesPage'))
+const NotificationsPage = lazy(() => import('../pages/communications/notifications/NotificationsPage'))
+
 
 /** Guarded / Public route for Family Registration (allows verified QR scan without admin session) */
 const FamilyAddRoute = () => {
@@ -244,7 +244,19 @@ export const AppRoutes = () => (
             {/* Community Suggestions */}
             <Route path="/suggestions"
                    element={<RequireCompleteProfile feature="Suggestions"><SuggestionsPage/></RequireCompleteProfile>}/>
-            <Route path="/admin/suggestions" element={<AdminSuggestionsPage/>}/>
+            {/*
+              * The review queue lives where the sidebar says it does. It used to be reachable only at
+              * /admin/suggestions - unguarded, and not linked from anywhere - while every "Suggestions"
+              * link pointed at /suggestions-management, which had no route at all. Both addresses now
+              * open the same page, behind the permission the queue needs; the API refuses the data
+              * itself for an account that lacks it (§10.2.14).
+              */}
+            <Route path={adminRoutes.suggestions}
+                   element={<RequirePermissionShell permission="manageSuggestions"><AdminSuggestionsPage/>
+                   </RequirePermissionShell>}/>
+            <Route path="/admin/suggestions"
+                   element={<RequirePermissionShell permission="manageSuggestions"><AdminSuggestionsPage/>
+                   </RequirePermissionShell>}/>
 
             {/* ------------------------------- portal group ------------------------------- */}
             <Route element={<PortalLayout/>}>
@@ -318,15 +330,16 @@ export const AppRoutes = () => (
 
             <Route path={adminRoutes.events}
                    element={
-                    <RequirePermissionShell permission="manageEvents">
-                      <AppShell>
-                        <Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading activities...</div>}>
-                          <ActivitiesPage />
-                        </Suspense>
-                      </AppShell>
-                    </RequirePermissionShell>
-                  }
-                  />
+                       <RequirePermissionShell permission="manageEvents">
+                           <AppShell>
+                               <Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading
+                                   activities...</div>}>
+                                   <ActivitiesPage/>
+                               </Suspense>
+                           </AppShell>
+                       </RequirePermissionShell>
+                   }
+            />
             <Route
                 path={adminRoutes.announcements}
                 element={
@@ -340,7 +353,8 @@ export const AppRoutes = () => (
             <Route path={adminRoutes.notifications}
                    element={
                        <RequireAnnouncementPermissionShell>
-                           <AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading notifications…</div>}><NotificationsPage/></Suspense></AppShell>
+                           <AppShell><Suspense fallback={<div className="p-6" role="status" aria-busy="true">Loading
+                               notifications…</div>}><NotificationsPage/></Suspense></AppShell>
                        </RequireAnnouncementPermissionShell>
                    }/>
             <Route path={adminRoutes.families}

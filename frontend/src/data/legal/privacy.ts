@@ -34,7 +34,7 @@ export const privacyDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: '**Community records** - family registration details, Dana bookings and the names attached to each session, temple-transfer requests and their outcome, cash donation entries (donor name, phone number if given, amount, purpose and message), announcements, event records, and community ideas or suggestions you submit.',
+                        text: '**Community records** - family registration details, Dana bookings and the names attached to each session, temple moves and their history, cash donation entries (donor name, phone number if given, amount, purpose and message), announcements, event records, and community ideas or suggestions you submit.',
                     },
                     {
                         kind: 'p',
@@ -59,7 +59,7 @@ export const privacyDoc: LegalDocSet = {
                         items: [
                             'to create, authenticate and secure accounts, and to recover access when it is lost;',
                             'to register and approve temples, and to keep temple profiles current;',
-                            'to operate family registration through temple QR codes, and to record temple-transfer requests that the temple then decides;',
+                            'to run family registration, including the QR code a temple prints, and to record a family\u2019s move to another temple - a move the family makes for itself, which the System validates and records;',
                             'to run Dana slots and bookings, including capacity limits and booking statuses;',
                             'to record donations made at the temple - the current version takes no online payment;',
                             'to show notices about bookings, approvals, events and announcements in the app, and to send the email notices the deployment is set up for;',
@@ -107,7 +107,7 @@ export const privacyDoc: LegalDocSet = {
                         rows: [
                             ['Name, NIC, email, phone', 'Own temple', 'Only where explicitly authorised', 'If permitted', 'Own record'],
                             ['Dana bookings and session names', 'Own temple', 'Only where explicitly authorised', 'If permitted', 'Own household'],
-                            ['Temple transfer requests', 'Own temple - approves or rejects', 'Only where explicitly authorised', 'If permitted', 'Own requests'],
+                            ['Temple transfers', 'Own temple - receives an assisted transfer', 'Only where explicitly authorised', 'If permitted', 'Own moves and their history'],
                             ['Donation entries', 'Own temple', 'Only where explicitly authorised', 'If permitted', 'Own donations'],
                             ['Announcements and events', 'Publish and manage', 'Only where explicitly authorised', 'If permitted', 'View permitted'],
                             ['Audit records', 'Own temple', 'Only where explicitly authorised', 'No access by default', 'No access'],
@@ -129,7 +129,7 @@ export const privacyDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'Users of one temple cannot view, edit, delete or manage another temple\u2019s private information without explicit authorisation, and the separation is enforced by the backend rather than by the interface alone.',
+                        text: 'Users of one temple cannot view, edit, delete or manage another temple\u2019s private information without explicit authorisation, and the separation is enforced by the backend rather than by the interface alone: reading a family or a staff record requires a signed-in account, the incoming-transfer queue and the audit trail are narrowed on the server to the temples an account actually administers, and a Dana slot, booking or report is checked against the caller\u2019s role in that temple before it is served.',
                     },
                     {
                         kind: 'p',
@@ -211,7 +211,30 @@ export const privacyDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'Personal information is not sold. It is shared only with the temple you are associated with (and, once a transfer is approved, the destination temple), with the service providers who host the platform or carry its email, who may use it only for that purpose, and with authorities where the law requires it. No payment provider receives your information, because the System takes no online payments.',
+                        text: 'Personal information is not sold. It is shared with the temple you belong to, and with the temple you move to once the move has been recorded. The service providers behind the deployment see only what their part needs - the host and database that store the records, the mail service that carries email notices, and, only if you choose to use it, the identity provider you sign in with. Authorities receive information only where the law requires it. No payment provider receives anything, because the System takes no online payment. "Service integrations" names each of these.',
+                    },
+                ],
+            },
+            {
+                id: 'integrations',
+                title: 'Service integrations',
+                blocks: [
+                    {
+                        kind: 'p',
+                        text: 'The System contacts only a small number of outside services, and each is decided by how the deployment is configured rather than being switched on by the software alone. This list is the whole of it - nothing else receives information from the System.',
+                    },
+                    {
+                        kind: 'list',
+                        items: [
+                            '**Hosting and database** - the web server and the PostgreSQL database that hold the records. Everything described in this policy lives there.',
+                            '**Email delivery** - mail the deployment sends (address verification, password reset, and the notices a user has chosen to receive by email) is handed to the mail service configured for it. Your email address and the text of the notice travel with it.',
+                            '**Signing in with Google or Facebook** - offered only where the deployment has set that provider up; a deployment that has not simply does not show the button. If you use it, the provider confirms who you are and passes the System your name, email address and an account identifier for that provider. The provider learns that you signed in here, and its own privacy policy governs that exchange. Signing in with a password avoids it altogether.',
+                            '**No other service** - no analytics, advertising, SMS, WhatsApp, push-notification or payment provider is connected, and no profile of you is assembled from anywhere else.',
+                        ],
+                    },
+                    {
+                        kind: 'p',
+                        text: 'A temple\u2019s QR code is produced inside the System. Scanning it opens that temple\u2019s registration form on this deployment; the scan itself is not sent to any outside service, and the code carries nothing about the person scanning it.',
                     },
                 ],
             },
@@ -223,10 +246,14 @@ export const privacyDoc: LegalDocSet = {
                         kind: 'list',
                         items: [
                             '**Active accounts** - for as long as you are associated with the temple.',
-                            '**Closed accounts** - personal details are reduced or removed within a reasonable period, while the temple\u2019s registration, booking, donation, transfer and audit records are retained for its records.',
+                            '**Deactivated or closed accounts** - the record is kept with its status, so that the temple\u2019s registration, booking, donation, transfer and audit history still makes sense after you leave.',
                             '**Donation entries** - kept with the temple\u2019s accounts for as long as its accounting practice requires.',
-                            '**Audit and technical records** - kept as long as needed for accountability, security and fault-finding, then deleted.',
+                            '**Audit and technical records** - kept as long as they are needed for accountability, security and fault-finding.',
                         ],
+                    },
+                    {
+                        kind: 'p',
+                        text: 'Nothing in this deployment erases itself: there is no scheduled job that deletes old records after a set number of years, and the System makes no promise of one. Removing or reducing personal details is an act the temple (with the operator) asks for and carries out, and the audit history of that act stays. This is stated plainly because a retention period that the software does not actually apply would be a promise, not a fact.',
                     },
                 ],
             },
@@ -240,11 +267,11 @@ export const privacyDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'Backups and recovery: the current shared deployment is backed up centrally by the operator of that deployment.',
+                        text: '**Backups and recovery.** The System has no backup button and no restore screen. The database behind the shared deployment is backed up by whoever operates that server, on that server\u2019s own schedule; a temple that needs to know the schedule, how long those copies are kept, or wants a copy of its own records, should ask the operator. The interface never implies that a backup exists when none has been taken.',
                     },
                     {
                         kind: 'p',
-                        text: 'No system is entirely secure. If a breach affects your information, the affected temple and the users concerned will be informed as soon as practicable, and in any event as required by applicable law.',
+                        text: 'Traffic is encrypted in transit wherever the deployment is served over HTTPS, which is how a live deployment should be served. No system is entirely secure. If a breach affects your information, Quick Solutions will tell the affected temple and the users concerned without undue delay and in any event as the law requires, saying what was affected, what has been done and what the people concerned should do.',
                     },
                 ],
             },
@@ -325,7 +352,7 @@ export const privacyDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: '**ප්‍රජා වාර්තා** - පවුල් ලියාපදිංචි තොරතුරු, දාන වේලාවන් සහ ඒවාට සම්බන්ධ නම්, විහාර මාරු කිරීමේ ඉල්ලීම් සහ ඒවායේ ප්‍රතිඵලය, මුදල් පරිත්‍යාග සටහන් (පිරිනමන්නාගේ නම, ලබා දුන්නේ නම් දුරකථන අංකය, මුදල, අරමුණ සහ පණිවිඩය), නිවේදන, උත්සව වාර්තා, සහ ඔබ ඉදිරිපත් කරන අදහස් හෝ යෝජනා.',
+                        text: '**ප්‍රජා වාර්තා** - පවුල් ලියාපදිංචි තොරතුරු, දාන වේලාවන් සහ ඒවාට සම්බන්ධ නම්, විහාර මාරු කිරීම් සහ ඒවායේ ප්‍රතිඵලය, මුදල් පරිත්‍යාග සටහන් (පිරිනමන්නාගේ නම, ලබා දුන්නේ නම් දුරකථන අංකය, මුදල, අරමුණ සහ පණිවිඩය), නිවේදන, උත්සව වාර්තා, සහ ඔබ ඉදිරිපත් කරන අදහස් හෝ යෝජනා.',
                     },
                     {
                         kind: 'p',
@@ -350,7 +377,7 @@ export const privacyDoc: LegalDocSet = {
                         items: [
                             'ගිණුම් සෑදීමට, සත්‍යාපනයට සහ ආරක්ෂා කිරීමට, අහිමි වූ විට ප්‍රවේශය නැවත ලබා ගැනීමට;',
                             'විහාර ලියාපදිංචි කිරීමට සහ අනුමත කිරීමට, විහාර පැතිකඩ යාවත්කාලීනව තබා ගැනීමට;',
-                            'විහාර QR කේත හරහා පවුල් ලියාපදිංචිය ක්‍රියාත්මක කිරීමට, සහ විහාරය පසුව තීරණය කරන විහාර මාරු කිරීමේ ඉල්ලීම් සටහන් කිරීමට;',
+                            'විහාර QR කේත හරහා පවුල් ලියාපදිංචිය ක්‍රියාත්මක කිරීමට, සහ පවුලක් තමන්ම වෙනත් විහාරයකට මාරු වීම සටහන් කිරීමට - එය පද්ධතිය විසින් තහවුරු කර සටහන් කරන මාරුවකි;',
                             'ධාරිතා සීමා සහ වෙන් කිරීම් තත්ත්ව ඇතුළුව දාන වේලාවන් සහ වෙන් කිරීම් ක්‍රියාත්මක කිරීමට;',
                             'විහාරයට ලැබුණු පරිත්‍යාග සටහන් කිරීමට - වර්තමාන අනුවාදය අන්තර්ජාලයෙන් ගෙවීමක් ලබා නොගනී;',
                             'වෙන් කිරීම්, අනුමැතීන්, උත්සව සහ නිවේදන පිළිබඳ දැනුම්දීම් ඇප් තුළ පෙන්වීමට, සහ ස්ථාපනය සකසා ඇති ඊමේල් දැනුම්දීම් යැවීමට;',
@@ -384,7 +411,7 @@ export const privacyDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'ප්‍රවේශය භූමිකාව සහ විහාරය අනුව තීරණය වේ. විහාර මට්ටමේ පරිශීලකයින් තම විහාරයේ වාර්තාවලට පමණක් සීමා වන අතර, ප්‍රවේශය බලාත්මක වන්නේ අතුරුමුහුණත පෙන්වන දේ මත පමණක් නොව සේවාදායකයේය.',
+                        text: 'ප්‍රවේශය භූමිකාව සහ විහාරය අනුව තීරණය වේ. විහාර මට්ටමේ පරිශීලකයින් තම විහාරයේ වාර්තාවලට පමණක් සීමා වන අතර, ප්‍රවේශය බලාත්මක වන්නේ අතුරුමුහුණත පෙන්වන දේ මත පමණක් නොව සේවාදායකයේය. පවුල් වාර්තාවක් හෝ සේවක වාර්තාවක් කියවීමට පිවිසුමක් අවශ්‍ය වන අතර, ලැබෙන මාරු කිරීම් පෝලිම සහ විගණන සටහන් සේවාදායකයේදී ගිණුමට අයත් විහාරවලට පමණක් පටු කර ඇත. දාන වේලාවක්, වෙන් කිරීමක් හෝ වාර්තාවක් ලබා දීමට පෙර එම විහාරයේ ඇති ඔබේ භූමිකාව පරීක්ෂා කෙරේ.',
                     },
                     {
                         kind: 'table',
@@ -398,7 +425,7 @@ export const privacyDoc: LegalDocSet = {
                         rows: [
                             ['නම, ජා.හැ., ඊමේල්, දුරකථන', 'තම විහාරය', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'තම වාර්තාව'],
                             ['දාන වෙන් කිරීම් සහ සැසි නම්', 'තම විහාරය', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'තම ගෘහය'],
-                            ['විහාර මාරු කිරීමේ ඉල්ලීම්', 'තම විහාරය - අනුමත හෝ ප්‍රතික්ෂේප', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'තම ඉල්ලීම්'],
+                            ['විහාර මාරු කිරීම්', 'තම විහාරය - සහායක මාරුවක් ලබා ගනී', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'තම මාරු කිරීම් සහ ඉතිහාසය'],
                             ['පරිත්‍යාග සටහන්', 'තම විහාරය', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'තම පරිත්‍යාග'],
                             ['නිවේදන සහ උත්සව', 'ප්‍රකාශ කිරීම සහ කළමනාකරණය', 'පැහැදිලිව බලයලත් විට පමණි', 'අවසර ඇත්නම්', 'අවසර දුන් දේ බැලීම'],
                             ['විගණන වාර්තා', 'තම විහාරය', 'පැහැදිලිව බලයලත් විට පමණි', 'පෙරනිමියෙන් ප්‍රවේශයක් නැත', 'ප්‍රවේශයක් නැත'],
@@ -502,7 +529,30 @@ export const privacyDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'පෞද්ගලික තොරතුරු විකුණනු නොලැබේ. ඒවා බෙදා ගන්නේ ඔබ සම්බන්ධ වී ඇති විහාරය සමඟ (මාරු කිරීමක් අනුමත වූ පසු ගමනාන්ත විහාරය සමඟද), වේදිකාව සත්කාරකත්වය දරන හෝ එහි ඊමේල් ගෙන යන සේවා සපයන්නන් සමඟ - ඔවුන්ට එය එම අරමුණට පමණක් භාවිත කළ හැක - සහ නීතිය ඉල්ලා සිටින තැන බලධාරීන් සමඟ පමණි. පද්ධතිය අන්තර්ජාල ගෙවීම් නොගන්නා බැවින් කිසිදු ගෙවීම් සපයන්නෙකුට ඔබේ තොරතුරු ලැබෙන්නේ නැත.',
+                        text: 'පෞද්ගලික තොරතුරු විකුණනු නොලැබේ. ඒවා ඔබ අයත් වන විහාරය සමඟද, මාරුව සටහන් වූ පසු ඔබ මාරු වන විහාරය සමඟද බෙදා ගනී. ස්ථාපනය පිටුපස සිටින සේවා සපයන්නන්ට ලැබෙන්නේ ඔවුන්ගේ කොටසට අවශ්‍ය දේ පමණි - වාර්තා තබා ගන්නා සත්කාරක සේවාව සහ දත්ත සමුදාය, ඊමේල් දැනුම්දීම් ගෙන යන තැපැල් සේවාව, සහ ඔබ එය තෝරා ගත්තේ නම් පමණක් ඔබ පිවිසෙන අනන්‍යතා සපයන්නා. බලධාරීන්ට තොරතුරු ලැබෙන්නේ නීතිය ඉල්ලා සිටින තැන පමණි. පද්ධතිය අන්තර්ජාල ගෙවීම් නොගන්නා බැවින් කිසිදු ගෙවීම් සපයන්නෙකුට යමක් ලැබෙන්නේ නැත. මේ සෑම සේවාවක්ම "සේවා සම්බන්ධතා" යන කොටසේ නම් කර ඇත.',
+                    },
+                ],
+            },
+            {
+                id: 'integrations',
+                title: 'සේවා සම්බන්ධතා',
+                blocks: [
+                    {
+                        kind: 'p',
+                        text: 'පද්ධතිය සම්බන්ධ වන්නේ සීමිත බාහිර සේවා ගණනකට පමණක් වන අතර, ඒ සෑම එකක්ම මෘදුකාංගය විසින්ම සක්‍රීය කරනවාට වඩා ස්ථාපනය සකසා ඇති ආකාරය අනුව තීරණය වේ. මෙය සම්පූර්ණ ලැයිස්තුවයි - වෙනත් කිසිවකට පද්ධතියෙන් තොරතුරු ලැබෙන්නේ නැත.',
+                    },
+                    {
+                        kind: 'list',
+                        items: [
+                            '**සත්කාරක සේවාව සහ දත්ත සමුදාය** - වාර්තා තබා ගන්නා වෙබ් සේවාදායකය සහ PostgreSQL දත්ත සමුදාය. මෙම ප්‍රතිපත්තියේ විස්තර කරන සියල්ල එහි පවතී.',
+                            '**ඊමේල් බෙදාහැරීම** - ස්ථාපනය යවන තැපැල් (ලිපින සත්‍යාපනය, මුරපද යළි සැකසීම, සහ පරිශීලකයා ඊමේල් මගින් ලබා ගැනීමට තෝරා ගත් දැනුම්දීම්) ඒ සඳහා සකසා ඇති තැපැල් සේවාවට භාර දෙයි. ඔබේ ඊමේල් ලිපිනය සහ දැනුම්දීමේ පෙළ ඒ සමඟ යයි.',
+                            '**Google හෝ Facebook හරහා පිවිසීම** - ස්ථාපනය එම සපයන්නා සකසා ඇති තැන පමණක් ලබා දේ; සකසා නොමැති ස්ථාපනයක බොත්තම පෙන්වන්නේ නැත. ඔබ එය භාවිත කළහොත්, සපයන්නා ඔබ කවුරුන්ද යන්න තහවුරු කර ඔබේ නම, ඊමේල් ලිපිනය සහ එම සපයන්නාගේ ගිණුම් හැඳුනුම පද්ධතියට ලබා දෙයි. ඔබ මෙහි පිවිසුණු බව සපයන්නා දැනගන්නා අතර එම හුවමාරුවට ඔවුන්ගේම පෞද්ගලිකත්ව ප්‍රතිපත්තිය අදාළ වේ. මුරපදයකින් පිවිසීමෙන් එය සම්පූර්ණයෙන්ම මඟ හැරිය හැක.',
+                            '**වෙනත් සේවාවක් නැත** - විශ්ලේෂණ, දැන්වීම්, SMS, WhatsApp, push දැනුම්දීම් හෝ ගෙවීම් සපයන්නෙකු සම්බන්ධ කර නැති අතර වෙනත් කිසිදු මූලාශ්‍රයකින් ඔබ පිළිබඳ පැතිකඩක් නිර්මාණය නොකෙරේ.',
+                        ],
+                    },
+                    {
+                        kind: 'p',
+                        text: 'විහාරයක QR කේතය නිපදවන්නේ පද්ධතිය තුළමය. එය ස්කෑන් කිරීමෙන් මෙම ස්ථාපනයේ එම විහාරයේ ලියාපදිංචි පෝරමය විවෘත වේ; ස්කෑනය බාහිර සේවාවකට යවන්නේ නැති අතර, කේතය එය ස්කෑන් කරන පුද්ගලයා ගැන කිසිවක් රැගෙන නොයයි.',
                     },
                 ],
             },
@@ -514,10 +564,14 @@ export const privacyDoc: LegalDocSet = {
                         kind: 'list',
                         items: [
                             '**ක්‍රියාකාරී ගිණුම්** - ඔබ විහාරය සමඟ සම්බන්ධව සිටින තාක් කල්.',
-                            '**වසා දැමූ ගිණුම්** - පෞද්ගලික විස්තර සාධාරණ කාලයක් තුළ අඩු කර හෝ ඉවත් කරන අතර, විහාරයේ ලියාපදිංචි, වෙන් කිරීම්, පරිත්‍යාග, මාරු කිරීම් සහ විගණන වාර්තා එහි වාර්තා ලෙස රඳවා ගනී.',
+                            '**අක්‍රීය කළ හෝ වසා දැමූ ගිණුම්** - වාර්තාව එහි තත්ත්වය සමඟම රඳවා ගනී. එවිට ඔබ ඉවත් වූ පසුද විහාරයේ ලියාපදිංචි, වෙන් කිරීම්, පරිත්‍යාග, මාරු කිරීම් සහ විගණන ඉතිහාසය අර්ථවත්ව පවතී.',
                             '**පරිත්‍යාග සටහන්** - විහාරයේ ගිණුම්කරණ පිළිවෙත අවශ්‍ය කරන තාක් කල් එහි ගිණුම් සමඟ තබා ගනී.',
-                            '**විගණන සහ තාක්ෂණික වාර්තා** - වගකීම, ආරක්ෂාව සහ දෝෂ හඳුනා ගැනීම සඳහා අවශ්‍ය තාක් කල් තබා ගෙන පසුව මකා දමයි.',
+                            '**විගණන සහ තාක්ෂණික වාර්තා** - වගකීම, ආරක්ෂාව සහ දෝෂ හඳුනා ගැනීම සඳහා අවශ්‍ය තාක් කල් තබා ගනී.',
                         ],
+                    },
+                    {
+                        kind: 'p',
+                        text: 'මෙම ස්ථාපනය තුළ කිසිවක් තමන්ම මකා නොදමයි: වර්ෂ ගණනකට පසු පැරණි වාර්තා මකන කාලසටහන්ගත කාර්යයක් නොමැති අතර පද්ධතිය එවැන්නක් පොරොන්දු නොවේ. පෞද්ගලික විස්තර ඉවත් කිරීම හෝ අඩු කිරීම විහාරය (ක්‍රියාකරු සමඟ) ඉල්ලා සිදු කරන ක්‍රියාවක් වන අතර එම ක්‍රියාවේ විගණන ඉතිහාසය රඳවා ගනී. මෙය පැහැදිලිව සඳහන් කරන්නේ මෘදුකාංගය ඇත්ත වශයෙන්ම ක්‍රියාත්මක නොකරන රඳවා ගැනීමේ කාලයක් පොරොන්දුවක් මිස කරුණක් නොවන බැවිනි.',
                     },
                 ],
             },
@@ -531,11 +585,11 @@ export const privacyDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'උපස්ථ සහ ප්‍රතිසාධනය: වර්තමාන පොදු ස්ථාපනය එම ස්ථාපනයේ ක්‍රියාකරු විසින් මධ්‍යගතව උපස්ථ කරනු ලැබේ.',
+                        text: '**උපස්ථ සහ ප්‍රතිසාධනය.** පද්ධතියේ උපස්ථ බොත්තමක් හෝ ප්‍රතිසාධන තිරයක් නොමැත. පොදු ස්ථාපනය පිටුපස ඇති දත්ත සමුදාය උපස්ථ කරන්නේ එම සේවාදායකය ක්‍රියාත්මක කරන පාර්ශ්වය විසින්, ඔවුන්ගේම කාලසටහනකට අනුවය. උපස්ථ කාලසටහන, එම පිටපත් කොපමණ කලක් තබා ගනීද, නැතහොත් තම වාර්තාවල පිටපතක් අවශ්‍යද යන්න දැනගැනීමට විහාරය ක්‍රියාකරුගෙන් විමසිය යුතුය. උපස්ථයක් නොගෙන ඇති විට එවැන්නක් ඇති බව අතුරුමුහුණත කිසි විටෙකත් ඇඟවීමක් නොකරයි.',
                     },
                     {
                         kind: 'p',
-                        text: 'කිසිදු පද්ධතියක් සම්පූර්ණයෙන්ම ආරක්ෂිත නොවේ. ඔබේ තොරතුරුවලට බලපාන උල්ලංඝනයක් සිදු වුවහොත්, අදාළ විහාරයට සහ අදාළ පරිශීලකයින්ට හැකි ඉක්මනින්, සහ අදාළ නීතිය ඉල්ලා සිටින ඕනෑම අවස්ථාවක, දැනුම් දෙනු ලැබේ.',
+                        text: 'ස්ථාපනය HTTPS හරහා සේවය කරන තැන සන්නිවේදනය ගමන් කරන අතරතුර සංකේතනය වේ. කිසිදු පද්ධතියක් සම්පූර්ණයෙන්ම ආරක්ෂිත නොවේ. ඔබේ තොරතුරුවලට බලපාන උල්ලංඝනයක් සිදු වුවහොත්, Quick Solutions අදාළ විහාරයට සහ අදාළ පරිශීලකයින්ට අනවශ්‍ය ප්‍රමාදයකින් තොරව, සහ නීතිය ඉල්ලා සිටින ඕනෑම අවස්ථාවක, කුමක් බලපෑවේද, කුමක් සිදු කර ඇත්ද සහ අදාළ පුද්ගලයින් කුමක් කළ යුතුද යන්න සඳහන් කරමින් දැනුම් දෙනු ඇත.',
                     },
                 ],
             },
