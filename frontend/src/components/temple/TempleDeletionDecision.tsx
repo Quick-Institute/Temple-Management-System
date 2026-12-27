@@ -53,7 +53,7 @@ export const TempleDeletionDecision = ({
                         <h2 className="font-temple text-[1.32rem] font-semibold text-ink">
                             {t('deletion.scheduledTitle')}
                         </h2>
-                        <p className="text-[0.98rem] text-ink-soft">{t('deletion.scheduledBy')}</p>
+                        <p className="text-[0.95rem] text-ink-soft">{t('deletion.scheduledBy')}</p>
                     </div>
                     <span className="ml-auto shrink-0">
                         <span className="badge border-status-rose/30 bg-lotus-50 text-status-rose">
@@ -63,10 +63,10 @@ export const TempleDeletionDecision = ({
                 </div>
 
                 <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-                    <p className="text-[1.04rem] text-ink-soft">
+                    <p className="text-[0.95rem] text-ink-soft">
                         {t('deletion.scheduledBody', {date: date(deleteAfter)})}
                     </p>
-                    <p className="text-[1.02rem] text-muted">{t('deletion.scheduledWindow')}</p>
+                    <p className="text-[0.95rem] text-muted">{t('deletion.scheduledWindow')}</p>
                     <div className="flex flex-wrap items-center gap-2">
                         <button type="button" className="btn btn-outline btn-sm" disabled={busy}
                                 onClick={onRestore}>
@@ -89,14 +89,14 @@ export const TempleDeletionDecision = ({
                     <h2 className="font-temple text-[1.32rem] font-semibold text-ink">
                         {t('deletion.requestedTitle')}
                     </h2>
-                    <p className="text-[0.98rem] text-ink-soft">
+                    <p className="text-[0.95rem] text-ink-soft">
                         {t('deletion.requestedOn', {date: date(deletionRequestedOn)})}
                     </p>
                 </div>
             </div>
 
             <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-                <p className="text-[1.04rem] text-ink-soft">{t('deletion.howItWorks')}</p>
+                <p className="text-[0.95rem] text-ink-soft">{t('deletion.howItWorks')}</p>
 
                 {!asking ? (
                     <div className="flex flex-wrap items-center gap-2">
@@ -110,10 +110,10 @@ export const TempleDeletionDecision = ({
                         role="alertdialog"
                         aria-label={t('deletion.confirmTitle')}
                         className="flex flex-col gap-2 rounded-xl border border-status-rose/40 bg-lotus-50/60 px-3 py-3">
-                        <strong className="text-[1.05rem] font-semibold text-status-rose">
+                        <strong className="text-[1rem] font-semibold text-status-rose">
                             {t('deletion.confirmTitle')}
                         </strong>
-                        <p className="text-[1rem] text-ink-soft">{t('deletion.confirmBody')}</p>
+                        <p className="text-[0.95rem] text-ink-soft">{t('deletion.confirmBody')}</p>
                         <div className="flex flex-wrap items-center gap-2">
                             <button type="button" className="btn btn-primary btn-sm bg-status-rose" disabled={busy}
                                     onClick={() => {

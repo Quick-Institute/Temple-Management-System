@@ -60,6 +60,21 @@ import {toTempleRecord} from '../../services/templeRecord.ts'
 const messageOf = (error: unknown): string =>
     error instanceof ApiRequestError || error instanceof Error ? error.message : 'Something went wrong.'
 
+/*
+ * Text sizes on this page - six steps, and nothing in between:
+ *
+ *   text-[11px]      the uppercase label above a value (Row, the stat cards, a committee role)
+ *   text-[0.9rem]    small print: a date, an appointment footnote, a form error
+ *   text-[0.95rem]   body: row values, contact lines, banners, empty states, form inputs
+ *   text-[1rem]      a name or a list value (semibold), and the Co-Administrator form's title
+ *   text-[1.05rem]   a group title (Block)
+ *   text-[1.32rem]   the headline (font-temple); the stat values stay at 1.28rem
+ *
+ * The page used to carry ten sizes between 0.9rem and 1.18rem - 0.92, 0.98, 1.02, 1.04, 1.08,
+ * 1.14 and 1.18 among them - so two values a line apart looked like two kinds of text. Six steps
+ * read as one record, top to bottom.
+ */
+
 /** One label above one value - the only row style on this page. */
 const Row = ({label, wide, children}: {
     label: string
@@ -94,7 +109,7 @@ const Block = ({icon, title, action, first, grid, children}: {
             <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-[#E6F3FB] text-[#0c7bb3]">
                 {icon}
             </span>
-            <h2 className="text-[1rem] font-bold text-[#0F172A]">{title}</h2>
+            <h2 className="text-[1.05rem] font-bold text-[#0F172A]">{title}</h2>
             {action && <span className="ml-auto">{action}</span>}
         </div>
         <div className={grid ? 'mt-1 grid gap-x-8 sm:grid-cols-2' : 'mt-1'}>{children}</div>
@@ -179,11 +194,11 @@ export const TempleDetailsPage = () => {
             <AppShell footer={<TempleFooterWave/>}>
                 <div className="temple-info-scope flex w-full flex-col gap-5">
                     <Link to={adminRoutes.templeInformation}
-                          className="inline-flex w-fit items-center gap-2 text-[1rem] font-semibold text-ink-soft hover:text-ink">
+                          className="inline-flex w-fit items-center gap-2 text-[0.95rem] font-semibold text-ink-soft hover:text-ink">
                         <ArrowLeft size={18}/> {t('details.backToAll')}
                     </Link>
                     <div role="alert" className="section-card flex flex-col items-start gap-3 px-5 py-6">
-                        <span className="flex items-start gap-2 text-[1rem] text-status-rose">
+                        <span className="flex items-start gap-2 text-[0.95rem] text-status-rose">
                             <CircleAlert size={19} className="mt-0.5 flex-none"/>
                             <span>
                                 <strong className="block font-semibold">{t('details.loadFailed')}</strong>
@@ -209,7 +224,7 @@ export const TempleDetailsPage = () => {
         return (
             <AppShell footer={<TempleFooterWave/>}>
                 <div className="temple-info-scope flex w-full flex-col gap-5">
-                    <div className="section-card flex items-center gap-3 px-5 py-6 text-[1rem] text-ink-soft">
+                    <div className="section-card flex items-center gap-3 px-5 py-6 text-[0.95rem] text-ink-soft">
                         <span aria-hidden="true"
                               className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-sage-500"/>
                         {t('details.loading')}
@@ -278,7 +293,7 @@ export const TempleDetailsPage = () => {
 
                 {role === 'coAdmin' && (
                     <div
-                        className="flex items-start gap-3 rounded-xl border border-line bg-cream/70 px-4 py-3 text-[1.02rem] text-ink-soft">
+                        className="flex items-start gap-3 rounded-xl border border-line bg-cream/70 px-4 py-3 text-[0.95rem] text-ink-soft">
                         <ShieldCheck size={19} className="mt-0.5 flex-none text-accent-purple"/>
                         <span>
                             {t('details.coAdminBanner')}
@@ -288,7 +303,7 @@ export const TempleDetailsPage = () => {
 
                 {flash && (
                     <div role="status"
-                         className="flex items-start gap-3 rounded-xl border border-accent-green/30 bg-accent-green-50 px-4 py-3 text-[1rem] text-accent-green">
+                         className="flex items-start gap-3 rounded-xl border border-accent-green/30 bg-accent-green-50 px-4 py-3 text-[0.95rem] text-accent-green">
                         <CircleCheck size={20} className="mt-0.5 flex-none"/>
                         <span>{flash === 'created' ? t('details.flashCreated') : t('details.flashSaved')}</span>
                     </div>
@@ -296,7 +311,7 @@ export const TempleDetailsPage = () => {
 
                 {flashWarning && (
                     <div role="alert"
-                         className="flex items-start gap-3 rounded-xl border border-status-amber/30 bg-accent-gold-50 px-4 py-3 text-[1rem] text-status-amber">
+                         className="flex items-start gap-3 rounded-xl border border-status-amber/30 bg-accent-gold-50 px-4 py-3 text-[0.95rem] text-status-amber">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
                         <span>{t('details.coAdminWarning', {message: flashWarning})}</span>
                     </div>
@@ -304,7 +319,7 @@ export const TempleDetailsPage = () => {
 
                 {actionError && (
                     <div role="alert"
-                         className="flex items-start gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[1rem] text-status-rose">
+                         className="flex items-start gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[0.95rem] text-status-rose">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
                         <span>{actionError}</span>
                     </div>
@@ -335,7 +350,7 @@ export const TempleDetailsPage = () => {
 
                 {!mayReview && temple.status === 'Pending approval' && (
                     <div
-                        className="flex items-start gap-3 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[1rem] text-status-blue">
+                        className="flex items-start gap-3 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[0.95rem] text-status-blue">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
                         <span>{t('details.pendingNotice')}</span>
                     </div>
@@ -343,7 +358,7 @@ export const TempleDetailsPage = () => {
 
                 {!mayReview && temple.status === 'Changes requested' && (
                     <div
-                        className="flex items-start gap-3 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-4 py-3 text-[1rem] text-accent-purple">
+                        className="flex items-start gap-3 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-4 py-3 text-[0.95rem] text-accent-purple">
                         <CircleAlert size={20} className="mt-0.5 flex-none"/>
                         <span><strong className="font-semibold">{t('details.changesAsked')}</strong>{' '}
                             {temple.reviewNote ?? t('details.changesDefault')} {t('details.changesTail')}</span>
@@ -366,7 +381,7 @@ export const TempleDetailsPage = () => {
                                 <h2 className="font-temple text-[1.32rem] font-semibold text-ink">
                                     {t('deletion.ownerScheduledTitle')}
                                 </h2>
-                                <p className="text-[0.98rem] text-ink-soft">
+                                <p className="text-[0.95rem] text-ink-soft">
                                     {t('deletion.scheduledBy')} · {date(temple.deletionScheduledOn)}
                                 </p>
                             </div>
@@ -378,10 +393,10 @@ export const TempleDetailsPage = () => {
                         </div>
 
                         <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-                            <p className="text-[1.04rem] text-ink-soft">
+                            <p className="text-[0.95rem] text-ink-soft">
                                 {t('deletion.ownerScheduledBody', {erase: date(temple.deleteAfter)})}
                             </p>
-                            <p className="text-[1.02rem] text-muted">{t('deletion.permanent')}</p>
+                            <p className="text-[0.95rem] text-muted">{t('deletion.permanent')}</p>
                             {mayRestore && (
                                 <div className="flex flex-wrap items-center gap-2.5">
                                     <button type="button" className="btn btn-primary btn-sm"
@@ -389,7 +404,7 @@ export const TempleDetailsPage = () => {
                                             onClick={() => run('restore', () => templeApi.restoreDeletion(templeId))}>
                                         <Undo2 size={17}/> {t('deletion.restore')}
                                     </button>
-                                    <span className="text-[0.98rem] text-muted">{t('deletion.ownerRestoreHint')}</span>
+                                    <span className="text-[0.95rem] text-muted">{t('deletion.ownerRestoreHint')}</span>
                                 </div>
                             )}
                         </div>
@@ -398,7 +413,7 @@ export const TempleDetailsPage = () => {
 
                 {temple.status === 'Deletion requested' && !mayReview && (
                     <div
-                        className="flex flex-wrap items-center gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[1rem] text-status-rose">
+                        className="flex flex-wrap items-center gap-3 rounded-xl border border-status-rose/30 bg-lotus-50 px-4 py-3 text-[0.95rem] text-status-rose">
                         <Trash2 size={20} className="flex-none"/>
                         <span>{t('list.askedDeleteOn', {date: date(temple.deletionRequestedOn)})}</span>
                         {mayDelete && (
@@ -550,10 +565,10 @@ export const TempleDetailsPage = () => {
                                                     {opt('status', admin.status)}
                                                 </span>
                                             </div>
-                                            <div className="mt-2 text-[1.18rem] font-semibold text-ink">
+                                            <div className="mt-2 text-[1rem] font-semibold text-ink">
                                                 {admin.name || t('details.nameNotSet')}
                                             </div>
-                                            <div className="mt-1.5 flex flex-col gap-1 text-[0.98rem] text-ink-soft">
+                                            <div className="mt-1.5 flex flex-col gap-1 text-[0.95rem] text-ink-soft">
                                                 <span className="inline-flex items-center gap-2">
                                                     <Phone size={15} className="text-muted"/>{admin.phone || '-'}
                                                 </span>
@@ -648,7 +663,7 @@ export const TempleDetailsPage = () => {
                                 </div>
                             ) : (
                                 <div className="flex flex-col items-start gap-3 py-4">
-                                    <p className="text-[1.08rem] text-ink-soft">
+                                    <p className="text-[0.95rem] text-ink-soft">
                                         {t('details.noCoAdmins')}
                                     </p>
                                     {mayAppoint && (
@@ -660,12 +675,12 @@ export const TempleDetailsPage = () => {
                                 </div>
                             )}
                             {!mayAppoint && (
-                                <p className="flex items-start gap-2 pt-2 text-[0.98rem] text-muted">
+                                <p className="flex items-start gap-2 pt-2 text-[0.95rem] text-muted">
                                     <Lock size={16} className="mt-0.5 flex-none text-muted"/>
                                     {t('details.coAdminNoAccess')}
                                 </p>
                             )}
-                            <p className="flex items-start gap-2 pt-2 text-[0.98rem] text-muted">
+                            <p className="flex items-start gap-2 pt-2 text-[0.95rem] text-muted">
                                 <ShieldCheck size={16} className="mt-0.5 flex-none text-status-amber"/>
                                 {t('details.coAdminNote')}
                             </p>
@@ -680,17 +695,17 @@ export const TempleDetailsPage = () => {
                                              className="flex flex-wrap items-baseline justify-between gap-2 py-3">
                                             <div>
                                                 <div
-                                                    className="text-[0.92rem] font-semibold tracking-[0.06em] text-muted uppercase">
+                                                    className="text-[11px] font-bold tracking-wider text-sage-900 uppercase">
                                                     {opt('committee', member.role)}
                                                 </div>
-                                                <div className="text-[1.14rem] font-medium text-ink">{member.name}</div>
+                                                <div className="text-[1rem] font-semibold text-ink">{member.name}</div>
                                             </div>
-                                            <span className="mono text-[1rem] text-ink-soft">{member.phone}</span>
+                                            <span className="mono text-[0.95rem] text-ink-soft">{member.phone}</span>
                                         </div>
                                     ))}
                                 </div>
                             ) : (
-                                <p className="py-3 text-[1.08rem] text-muted">{t('details.committeeEmpty')}</p>
+                                <p className="py-3 text-[0.95rem] text-muted">{t('details.committeeEmpty')}</p>
                             )}
                         </Block>
 
@@ -700,11 +715,11 @@ export const TempleDetailsPage = () => {
                                 {temple.capacity.length > 0 ? temple.capacity.map((row) => (
                                     <div key={row.id} className="flex items-center justify-between gap-3 py-3">
                                         <span
-                                            className="text-[1.14rem] font-medium text-ink">{row.label || t('details.unnamedSpace')}</span>
+                                            className="text-[1rem] font-semibold text-ink">{row.label || t('details.unnamedSpace')}</span>
                                         <span
-                                            className="text-[1.14rem] font-semibold text-ink">{t('details.seatsValue', {count: row.seats || '-'})}</span>
+                                            className="text-[1rem] font-semibold text-ink">{t('details.seatsValue', {count: row.seats || '-'})}</span>
                                     </div>
-                                )) : <p className="py-3 text-[1.08rem] text-muted">{t('details.noSeating')}</p>}
+                                )) : <p className="py-3 text-[0.95rem] text-muted">{t('details.noSeating')}</p>}
                             </div>
                             <Row label={t('details.totalSeats')}>{seats}</Row>
                         </Block>
@@ -718,7 +733,7 @@ export const TempleDetailsPage = () => {
                                                          className="text-accent-green"/>{opt('facility', facility)}
                                         </span>
                                     ))
-                                    : <p className="text-[1.08rem] text-muted">{t('details.noFacilities')}</p>}
+                                    : <p className="text-[0.95rem] text-muted">{t('details.noFacilities')}</p>}
                             </div>
                         </Block>
 
@@ -728,7 +743,7 @@ export const TempleDetailsPage = () => {
                                     ? temple.danaSessions.map((session) => (
                                         <span key={session} className="chip">{opt('dana', session)}</span>
                                     ))
-                                    : <p className="text-[1.08rem] text-muted">{t('details.noDana')}</p>}
+                                    : <p className="text-[0.95rem] text-muted">{t('details.noDana')}</p>}
                             </div>
                         </Block>
 
@@ -755,7 +770,7 @@ export const TempleDetailsPage = () => {
                                                 {doc.kind}
                                             </span>
                                             <div className="min-w-0">
-                                                <div className="text-[1.05rem] font-medium text-ink">{doc.name}</div>
+                                                <div className="text-[1rem] font-medium text-ink">{doc.name}</div>
                                                 <div
                                                     className="text-[0.9rem] text-muted">{t('details.docUpdated', {date: doc.updated})}</div>
                                             </div>
@@ -763,7 +778,7 @@ export const TempleDetailsPage = () => {
                                     ))}
                                 </ul>
                             ) : (
-                                <p className="py-3 text-[1.08rem] text-muted">{t('details.noDocs')}</p>
+                                <p className="py-3 text-[0.95rem] text-muted">{t('details.noDocs')}</p>
                             )}
                         </Block>
 
@@ -796,16 +811,16 @@ export const TempleDetailsPage = () => {
                                         <PlusCircle size={18}/> {t('details.addAnother')}
                                     </Link>
                                 )}
-                                <p className="text-[1.02rem] text-muted">{t('details.deleteNote')}</p>
+                                <p className="text-[0.95rem] text-muted">{t('details.deleteNote')}</p>
                             </div>
                         </Block>
                     </div>
                 </section>
 
-                <div className="flex flex-wrap items-center gap-3 text-[1.02rem] text-muted">
+                <div className="flex flex-wrap items-center gap-3 text-[0.95rem] text-muted">
                     <Landmark size={17} className="text-muted"/>
                     {t('nav.templeInformation')}
-                    <Link to={adminRoutes.templeInformation} className="subtle-link ml-auto text-[1.02rem]">
+                    <Link to={adminRoutes.templeInformation} className="subtle-link ml-auto text-[0.95rem]">
                         <ArrowLeft size={17}/> {t('details.backToAll')}
                     </Link>
                 </div>
@@ -831,12 +846,12 @@ const CO_ADMIN_ROLES = [
 
 const Field = ({label, children}: { label: string; children: React.ReactNode }) => (
     <label className="flex flex-col gap-1">
-        <span className="text-[0.98rem] font-semibold text-ink">{label}</span>
+        <span className="text-[0.95rem] font-semibold text-ink">{label}</span>
         {children}
     </label>
 )
 
-const inputClass = 'rounded-xl border border-line bg-white px-3 py-2.5 text-[1rem] text-ink placeholder:text-muted focus:border-sage-400 focus:outline-none'
+const inputClass = 'rounded-xl border border-line bg-white px-3 py-2.5 text-[0.95rem] text-ink placeholder:text-muted focus:border-sage-400 focus:outline-none'
 
 const CoAdminForm = ({templeId, admin, onDone}: {
     templeId: string
@@ -879,10 +894,10 @@ const CoAdminForm = ({templeId, admin, onDone}: {
 
     return (
         <div className="my-4 rounded-xl border border-sage-200 bg-cream/60 p-4">
-            <h3 className="font-temple text-[1.14rem] text-ink">
+            <h3 className="font-temple text-[1.05rem] text-ink">
                 {admin ? `${t('details.edit')} ${admin.name}` : t('details.newCoAdmin')}
             </h3>
-            <p className="mt-0.5 text-[0.98rem] text-ink-soft">
+            <p className="mt-0.5 text-[0.95rem] text-ink-soft">
                 {t('details.coAdminFormNote')}
             </p>
 

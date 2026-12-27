@@ -99,7 +99,7 @@ export const TempleReviewPanel = ({
                 </span>
                 <div className="min-w-0">
                     <h2 className="font-temple text-[1.32rem] font-semibold text-ink">{t('review.title')}</h2>
-                    <p className="text-[0.98rem] text-ink-soft">{t('review.by')}</p>
+                    <p className="text-[0.95rem] text-ink-soft">{t('review.by')}</p>
                 </div>
                 <span className="ml-auto shrink-0">
                     {reviewing ? (
@@ -115,11 +115,11 @@ export const TempleReviewPanel = ({
             </div>
 
             <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-                <p className="text-[1.04rem] text-ink-soft">{t('review.howItWorks')}</p>
+                <p className="text-[0.95rem] text-ink-soft">{t('review.howItWorks')}</p>
 
                 {registrationId && (
                     <div
-                        className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-cream/60 px-3 py-2.5 text-[1rem] text-ink">
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-cream/60 px-3 py-2.5 text-[0.95rem] text-ink">
                         <IdCard size={16} className="flex-none text-muted"/>
                         <span className="font-semibold">{t('review.registrationId')}</span>
                         <span
@@ -129,7 +129,7 @@ export const TempleReviewPanel = ({
 
                 {reviewNote && (
                     <div
-                        className="flex items-start gap-2 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-3 py-2.5 text-[1rem] text-accent-purple">
+                        className="flex items-start gap-2 rounded-xl border border-accent-purple/30 bg-accent-purple-50 px-3 py-2.5 text-[0.95rem] text-accent-purple">
                         <CircleAlert size={17} className="mt-0.5 flex-none"/>
                         <span><strong className="font-semibold">{t('review.lastNote')}</strong> {reviewNote}</span>
                     </div>
@@ -162,7 +162,7 @@ export const TempleReviewPanel = ({
                     ) : (
                         <div className="flex flex-col gap-2 rounded-xl border border-line bg-cream/40 px-3 py-3">
                             <label className="flex flex-col gap-1">
-                                <span className="text-[0.98rem] font-semibold text-ink">
+                                <span className="text-[0.95rem] font-semibold text-ink">
                                     {form.kind === 'reject'
                                         ? t('review.rejectNoteLabel')
                                         : form.kind === 'suspend'
@@ -170,7 +170,7 @@ export const TempleReviewPanel = ({
                                             : t('review.noteLabel')}
                                 </span>
                                 <textarea
-                                    className="min-h-24 w-full rounded-xl border border-line bg-white px-3 py-2 text-[1rem] text-ink placeholder:text-muted focus:border-sage-400 focus:outline-none"
+                                    className="min-h-24 w-full rounded-xl border border-line bg-white px-3 py-2 text-[0.95rem] text-ink placeholder:text-muted focus:border-sage-400 focus:outline-none"
                                     placeholder={t('review.notePlaceholder')}
                                     value={form.text}
                                     disabled={busy}
@@ -204,12 +204,12 @@ export const TempleReviewPanel = ({
                 )}
 
                 {!reviewing && !approved && !suspended && (
-                    <p className="text-[1.02rem] text-muted">{t('review.notReviewable')}</p>
+                    <p className="text-[0.95rem] text-muted">{t('review.notReviewable')}</p>
                 )}
 
                 {approved && (
                     <div className="flex flex-col gap-2">
-                        <p className="text-[1.02rem] text-muted">{t('review.activeNote')}</p>
+                        <p className="text-[0.95rem] text-muted">{t('review.activeNote')}</p>
                         {form === null && (
                             <button type="button"
                                     className="btn btn-outline btn-sm w-fit border-status-amber/40 text-status-amber"
@@ -226,7 +226,7 @@ export const TempleReviewPanel = ({
 
                 {suspended && form === null && (
                     <div className="flex flex-col gap-2">
-                        <p className="text-[1.02rem] text-muted">{t('review.suspendedNote')}</p>
+                        <p className="text-[0.95rem] text-muted">{t('review.suspendedNote')}</p>
                         <button type="button" className="btn btn-primary btn-sm w-fit" disabled={busy}
                                 onClick={onReinstate}>
                             <RotateCcw size={17}/> {t('review.reinstate')}
@@ -238,9 +238,9 @@ export const TempleReviewPanel = ({
                     <div className="flex flex-col gap-2 rounded-xl border border-line bg-cream/40 px-3 py-3">
                         <label className="flex flex-col gap-1">
                             <span
-                                className="text-[0.98rem] font-semibold text-ink">{t('review.suspendNoteLabel')}</span>
+                                className="text-[0.95rem] font-semibold text-ink">{t('review.suspendNoteLabel')}</span>
                             <textarea
-                                className="min-h-20 w-full rounded-xl border border-line bg-white px-3 py-2 text-[1rem] text-ink focus:border-sage-400 focus:outline-none"
+                                className="min-h-20 w-full rounded-xl border border-line bg-white px-3 py-2 text-[0.95rem] text-ink focus:border-sage-400 focus:outline-none"
                                 value={form.text}
                                 disabled={busy}
                                 onChange={(event) => setForm({...form, text: event.target.value})}
