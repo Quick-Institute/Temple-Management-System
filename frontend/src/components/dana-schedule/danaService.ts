@@ -1,4 +1,5 @@
-import { danaApi } from "../../services/api";
+import {danaApi} from "../../services/api";
+
 export interface DanaSlot {
     id: string;
     name: string;
@@ -30,6 +31,9 @@ export interface DanaBooking extends DanaBookingRecord {
     danaType: string;
     time: string;
     templeName: string;
+    /** From the API: the approved cancellation rule (BRULE-21). */
+    canCancel?: boolean;
+    cancelDeadline?: string | null;
 }
 
 export interface BookDanaSlotInput {
@@ -44,9 +48,9 @@ export interface BookDanaSlotInput {
 }
 
 export const TEMPLES = [
-    { id: 'nelligala', name: 'Nelligala Temple' },
-    { id: 'kataragama', name: 'Kataragama Temple' },
-    { id: 'kelaniya', name: 'Kelaniya Raja Maha Vihara' },
+    {id: 'nelligala', name: 'Nelligala Temple'},
+    {id: 'kataragama', name: 'Kataragama Temple'},
+    {id: 'kelaniya', name: 'Kelaniya Raja Maha Vihara'},
 ];
 
 export const DANA_SLOTS: DanaSlot[] = [
@@ -79,10 +83,9 @@ export const DEFAULT_DATE = (() => {
 })();
 
 
-
 export async function getDanaAvailability({
-    date
-}: {
+                                              date
+                                          }: {
     templeId: string;
     date: string;
 }): Promise<DanaSlot[]> {
@@ -122,13 +125,13 @@ export async function getDanaAvailability({
 
 
 export async function bookDanaSlot({
-    date,
-    slotId,
-    familyName,
-    contactNumber,
-    participants,
-    notes
-}: BookDanaSlotInput): Promise<DanaBookingRecord> {
+                                       date,
+                                       slotId,
+                                       familyName,
+                                       contactNumber,
+                                       participants,
+                                       notes
+                                   }: BookDanaSlotInput): Promise<DanaBookingRecord> {
     const slot = DANA_SLOTS.find((item) => item.id === slotId);
 
     if (!slot) {
@@ -163,6 +166,7 @@ export async function bookDanaSlot({
         status: booking.status
     };
 }
+
 /* ------------------------------------------------------------------ *
  * My Bookings API
  * Replace the bodies of `getMyBookings` and `cancelDanaBooking` with fetch
@@ -172,8 +176,17 @@ export async function bookDanaSlot({
 export const BOOKING_STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled', 'Completed'];
 
 
-/* Only requests that are still waiting for temple approval can be cancelled. */
-export const canCancelBooking = (booking?: Pick<DanaBookingRecord, 'status'> | null): boolean => booking?.status === 'Pending';
+/*
+ * Whether the family may still cancel (BRULE-21).
+ *
+ * The server is the authority: it answers `canCancel` from the approved rule - Pending or Approved,
+ * and only until DANA_CANCELLATION_CUTOFF_HOURS before the session starts. The status check below is
+ * the fallback for a deployment that has not been redeployed yet, so the button never appears on a
+ * finished booking even then.
+ */
+export const canCancelBooking = (
+    booking?: (Pick<DanaBookingRecord, 'status'> & { canCancel?: boolean }) | null
+): boolean => booking?.canCancel ?? (booking?.status === 'Pending' || booking?.status === 'Approved');
 
 
 /* Newest Dana date first; the newest reference wins when dates tie. */
@@ -206,7 +219,9 @@ export async function getMyBookings(): Promise<DanaBooking[]> {
             time: familyBooking.startTime && familyBooking.endTime
                 ? `${familyBooking.startTime} - ${familyBooking.endTime}`
                 : slot?.time ?? "",
-            templeName: familyBooking.templeName ?? ""
+            templeName: familyBooking.templeName ?? "",
+            canCancel: booking.canCancel,
+            cancelDeadline: booking.cancelDeadline ?? null
         };
     });
 }

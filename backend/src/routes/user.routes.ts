@@ -24,7 +24,12 @@ const userLimiter = rateLimit({
 });
 
 router.use(userLimiter);
-/* User records are private to the platform administrator or an authorized temple administrator. */
+
+/*
+ * Staff records are not public: a signed-out caller could once list every account and its temple
+ * (§10.2.7, FR-13/14). `auth` is applied to the whole router, so every route below is refused with a
+ * 401 before it reaches a controller.
+ */
 router.use(auth);
 
 router.get("/", getUsers);

@@ -1,5 +1,7 @@
 import {type FormEvent, useState} from 'react';
 import {Link} from 'react-router-dom';
+import {ApiRequestError} from '../services/authApi';
+import {suggestionApi} from '../services/suggestionApi';
 
 export interface Suggestion {
     id: string;
@@ -19,51 +21,55 @@ export default function SuggestionsPage() {
     const [text, setText] = useState('');
     const [anonymous, setAnonymous] = useState(false);
     const [done, setDone] = useState(false);
+    /* The API's own refusal, in its own words (a missing field, a bad address, an outage). */
+    const [error, setError] = useState('');
 
     const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
+        /* Inline, in the form, not a blocking alert: the message stays next to the field it is about. */
         if (!text.trim()) {
-            alert('Please enter your suggestion.');
+            setError('Please enter your suggestion.');
             return;
         }
 
         if (!anonymous && !name.trim()) {
-            alert('Please enter your name or select anonymous submission.');
+            setError('Please enter your name, or tick “Submit as Anonymous”.');
             return;
         }
 
+        setError('');
+
         try {
-        const res = await fetch('http://localhost:5000/api/suggestions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            /*
+             * The API is the record. This page used to POST to a hard-coded `localhost:5000` and
+             * then keep its own copy in localStorage, so a submission looked saved whether or not
+             * the server ever saw it. The server now accepts it, attaches the submitter's own
+             * temple, and answers with the confirmation this screen shows.
+             */
+            await suggestionApi.submit({
                 name: anonymous ? 'Anonymous' : name.trim(),
                 email: anonymous ? '' : email.trim(),
                 category,
                 text: text.trim(),
                 anonymous,
-            }),
-        });
+            });
 
-        if (!res.ok) throw new Error('Failed');
-        const saved = await res.json();
-
-        //Keep local copy too
-        const existing = JSON.parse(localStorage.getItem('temple_suggestions') || '[]');
-        existing.unshift(saved);
-        localStorage.setItem('temple_suggestions', JSON.stringify(existing));
-        setDone(true);
-        setName('');
-        setEmail('');
-        setText('');
-        setCategory('Temple Maintenance');
-        setAnonymous(false);
-    } catch (error) {
-        console.error('Suggestion submission failed:', error);
-        alert('Unable to save your suggestion. Please try again.');
-    }
-};
+            setDone(true);
+            setError('');
+            setName('');
+            setEmail('');
+            setText('');
+            setCategory('Temple Maintenance');
+            setAnonymous(false);
+        } catch (error) {
+            setError(
+                error instanceof ApiRequestError || error instanceof Error
+                    ? error.message
+                    : 'Unable to save your suggestion. Please try again.',
+            );
+        }
+    };
 
 
     // Success Screen
@@ -353,7 +359,10 @@ export default function SuggestionsPage() {
                             <textarea
                                 placeholder="Describe your idea or suggestion here..."
                                 value={text}
-                                onChange={e => setText(e.target.value)}
+                                onChange={e => {
+                                    setText(e.target.value);
+                                    if (error) setError('');
+                                }}
                                 rows={6}
                                 required
                                 style={{
@@ -373,6 +382,22 @@ export default function SuggestionsPage() {
                                 Share your ideas clearly with us.
                             </p>
                         </div>
+
+                        {/* The server's refusal, or the field the form is still waiting for */}
+                        {error && (
+                            <p role="alert" style={{
+                                margin: 0,
+                                padding: '12px 14px',
+                                borderRadius: '9px',
+                                border: '1px solid #fecdd3',
+                                background: '#fff1f2',
+                                color: '#9f1239',
+                                fontSize: '14px',
+                                lineHeight: 1.5,
+                            }}>
+                                {error}
+                            </p>
+                        )}
 
                         {/* Submit Button */}
                         <button

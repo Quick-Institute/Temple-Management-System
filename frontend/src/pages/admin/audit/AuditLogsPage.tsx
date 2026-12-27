@@ -11,6 +11,7 @@ import {
     Download,
     Eye,
     Filter,
+    Lock,
     RefreshCw,
     Search,
     ShieldAlert,
@@ -32,6 +33,7 @@ import {
     templesApi,
 } from '../../../services/api';
 import {type AuditTrailRecord, fetchUnifiedAuditLogs} from '../../../services/auditLogger';
+import {ApiRequestError} from '../../../services/authApi';
 
 const ACTION_BADGE_STYLES: Record<string, string> = {
     Created: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -117,6 +119,8 @@ export default function AuditLogsPage() {
     const [loading, setLoading] = useState(true);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [lastRefreshed, setLastRefreshed] = useState<string>('');
+    /* What the server said this account may read - the trail is scoped, not filtered here. */
+    const [serverScope, setServerScope] = useState<'platform' | 'temple' | null>(null);
 
     // Filters
     const [searchQuery, setSearchQuery] = useState('');
@@ -161,6 +165,21 @@ export default function AuditLogsPage() {
         return filters;
     }, [limit, isPlatformScope, activeTemple, templeFilter, templesList]);
 
+    /*
+     * A refusal is not an outage. The API answers 403 NOT_ALLOWED to an account that may not read
+     * the trail (§10.2.7, FR-14) - the page says so in its own words instead of echoing a stack
+     * trace, and the export button below stays disabled because there is nothing authorised to read.
+     */
+    const describeFailure = useCallback(
+        (err: unknown) =>
+            err instanceof ApiRequestError && (err.status === 403 || err.status === 401)
+                ? t('audit.errNotAllowed', 'Your role cannot read this audit trail. A Super Administrator or the Temple Admin of the temple concerned can.')
+                : err instanceof Error
+                    ? err.message
+                    : t('audit.errLoad', 'Unable to load audit trail records from PostgreSQL.'),
+        [t],
+    );
+
     const loadLogs = useCallback(async () => {
         if (!effectiveTempleResolved) return;
         setLoading(true);
@@ -168,19 +187,18 @@ export default function AuditLogsPage() {
         try {
             const data = await fetchUnifiedAuditLogs(buildQueryFilters());
             setLogs(data);
+            setServerScope(data.find((row) => row.scope)?.scope ?? null);
             setLastRefreshed(
                 new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', second: '2-digit'})
             );
         } catch (err) {
-            setErrorMsg(
-                err instanceof Error
-                    ? err.message
-                    : t('audit.errLoad', 'Unable to load audit trail records from PostgreSQL.')
-            );
+            setLogs([]);
+            setServerScope(null);
+            setErrorMsg(describeFailure(err));
         } finally {
             setLoading(false);
         }
-    }, [effectiveTempleResolved, buildQueryFilters, t]);
+    }, [effectiveTempleResolved, buildQueryFilters, describeFailure]);
 
     useEffect(() => {
         if (!effectiveTempleResolved) return;
@@ -189,6 +207,7 @@ export default function AuditLogsPage() {
             .then((data) => {
                 if (!isMounted) return;
                 setLogs(data);
+                setServerScope(data.find((row) => row.scope)?.scope ?? null);
                 setErrorMsg(null);
                 setLastRefreshed(
                     new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', second: '2-digit'})
@@ -196,11 +215,9 @@ export default function AuditLogsPage() {
             })
             .catch((err) => {
                 if (!isMounted) return;
-                setErrorMsg(
-                    err instanceof Error
-                        ? err.message
-                        : t('audit.errLoad', 'Unable to load audit trail records from PostgreSQL.')
-                );
+                setLogs([]);
+                setServerScope(null);
+                setErrorMsg(describeFailure(err));
             })
             .finally(() => {
                 if (isMounted) setLoading(false);
@@ -208,7 +225,7 @@ export default function AuditLogsPage() {
         return () => {
             isMounted = false;
         };
-    }, [effectiveTempleResolved, buildQueryFilters, t]);
+    }, [effectiveTempleResolved, buildQueryFilters, describeFailure]);
 
     const filteredLogs = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -377,6 +394,14 @@ export default function AuditLogsPage() {
               <span className="temple-list-eyebrow">
                 <ShieldCheck size={13}/> {scopeBadgeText}
               </span>
+                            {serverScope && (
+                                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-white/80 px-2.5 py-0.5 text-[0.74rem] font-bold text-sky-900">
+                                    <Lock size={11}/>
+                                    {serverScope === 'platform'
+                                        ? t('audit.serverScopePlatform', 'Every temple, granted by the server')
+                                        : t('audit.serverScopeTemple', 'Only the temples you administer')}
+                                </p>
+                            )}
                             <h1 className="mt-3 font-temple text-[1.9rem] leading-tight font-semibold text-sage-900 sm:text-[2.2rem]">
                                 {isPlatformScope
                                     ? t('audit.pageTitleSuper', 'Audit Logs & Activity Register')

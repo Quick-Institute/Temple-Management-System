@@ -101,7 +101,7 @@ const toMineTemple = (row: {
     status: TempleStatus
     village: string | null
     district: string | null
-    access?: {isCoAdmin?: boolean}
+    access?: { isCoAdmin?: boolean }
 }): MyTemple => ({
     id: row.id,
     name: row.name,

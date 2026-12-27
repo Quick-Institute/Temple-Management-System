@@ -233,7 +233,8 @@ const getPublicUserColumns = (): Promise<ReadonlySet<string>> => {
         .query<{ column_name: string }>(
             `SELECT column_name
              FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'users'`
+             WHERE table_schema = 'public'
+               AND table_name = 'users'`
         )
         .then((result) => new Set(result.rows.map((row) => row.column_name)))
         .catch(() => new Set<string>());
@@ -1182,12 +1183,14 @@ export const memberTempleAssignment = async (
     userId: string,
     email: string
 ): Promise<{ templeId: string } | undefined> => {
-    if (!/^\d+$/.test(userId)) return undefined;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) return undefined;
     const {rows} = await pool.query<{ templeId: string }>(
         `SELECT pt."id" AS "templeId"
-         FROM public.users u JOIN public."temples" pt ON pt."id" = u."templeId"
-         WHERE u."id" = $1::integer AND LOWER(u."email") = LOWER($2) AND u."status" = 'active'
-         LIMIT 1`, [userId, email]
+         FROM public.users u
+                  JOIN public."temples" pt ON pt."id" = u."temple_id"
+         WHERE u."id" = $1::uuid AND LOWER(u."email") = LOWER($2)
+           AND u."status" = 'active'
+             LIMIT 1`, [userId, email]
     );
     return rows[0];
 };

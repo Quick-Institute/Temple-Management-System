@@ -88,20 +88,21 @@ function Badge({children, className = 'min-w-[58px] px-2'}: { children: ReactNod
 
 function Summary({basePath, data, loading}: { basePath: string; data?: TempleDashboardData; loading: boolean }) {
     return <section aria-label="Temple administration summary"
-                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summaryCards(data, loading).map(item => <Link
-        key={item.title} to={dashboardLink(basePath, item.to)}
-        className={`flex min-h-[104px] min-w-0 items-center gap-3 rounded-lg border p-3 ${tones[item.tone].surface} ${focus}`}>
+                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{summaryCards(data, loading).map(item =>
+        <Link
+            key={item.title} to={dashboardLink(basePath, item.to)}
+            className={`flex min-h-[104px] min-w-0 items-center gap-3 rounded-lg border p-3 ${tones[item.tone].surface} ${focus}`}>
         <span
             className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-white ${tones[item.tone].solid}`}><Glyph
             name={item.icon} className="h-6 w-6"/></span>
-        <div className="min-w-0 flex-1"><h2 className="text-xs leading-4 font-semibold">{item.title}</h2><p
-            className="mt-0.5 text-2xl leading-8 font-bold whitespace-nowrap">{item.value}</p><p
-            className="mt-0.5 flex items-center gap-1 text-xs leading-4 text-[#285d78]"><ArrowUp size={13}
-                                                                                                 className="shrink-0 text-[#22B935]"
-                                                                                                 aria-hidden="true"/>{item.change}
-        </p></div>
-        <Glyph name="chevron-right" className={`h-3 w-2 ${tones[item.tone].ink}`}/>
-    </Link>)}</section>;
+            <div className="min-w-0 flex-1"><h2 className="text-xs leading-4 font-semibold">{item.title}</h2><p
+                className="mt-0.5 text-2xl leading-8 font-bold whitespace-nowrap">{item.value}</p><p
+                className="mt-0.5 flex items-center gap-1 text-xs leading-4 text-[#285d78]"><ArrowUp size={13}
+                                                                                                     className="shrink-0 text-[#22B935]"
+                                                                                                     aria-hidden="true"/>{item.change}
+            </p></div>
+            <Glyph name="chevron-right" className={`h-3 w-2 ${tones[item.tone].ink}`}/>
+        </Link>)}</section>;
 }
 
 function TempleInformation({basePath, user, role, data}: {
@@ -147,22 +148,24 @@ function Schedule({basePath, data, loading}: { basePath: string; data?: TempleDa
     }));
     return <Panel title="Today’s Schedule" icon="calendar-check" to={dashboardLink(basePath, '/dana-management')}>
         <ol className="rounded-lg border border-[#dae4e7] px-2 py-1">{items.length === 0 &&
-            <li className={emptyText}>{loading ? 'Loading…' : 'No Dana or events scheduled for today.'}</li>}{items.map((item, index) => <li key={item.id}
-                                                                                                     className="grid grid-cols-[66px_12px_minmax(0,1fr)] gap-x-2 sm:grid-cols-[60px_12px_minmax(0,1fr)_76px]">
-            <time className="pt-2 text-xs leading-4 font-medium">{item.time}</time>
-            <span className="relative flex justify-center">
+            <li className={emptyText}>{loading ? 'Loading…' : 'No Dana or events scheduled for today.'}</li>}{items.map((item, index) =>
+            <li key={item.id}
+                className="grid grid-cols-[66px_12px_minmax(0,1fr)] gap-x-2 sm:grid-cols-[60px_12px_minmax(0,1fr)_76px]">
+                <time className="pt-2 text-xs leading-4 font-medium">{item.time}</time>
+                <span className="relative flex justify-center">
         <span className={`relative z-10 mt-[11px] h-2.5 w-2.5 shrink-0 rounded-full ${item.dot}`}/>
-                {index < items.length - 1 && <span
-                    className={`absolute top-[16px] bottom-[-16px] w-[1.25px] bg-[#CCD2D5] sm:bottom-[-12px] ${index === 0 ? 'sm:top-[-4px]' : 'sm:top-3'}`}/>}
+                    {index < items.length - 1 && <span
+                        className={`absolute top-[16px] bottom-[-16px] w-[1.25px] bg-[#CCD2D5] sm:bottom-[-12px] ${index === 0 ? 'sm:top-[-4px]' : 'sm:top-3'}`}/>}
       </span>
-            <div
-                className={`min-w-0 py-2 text-xs leading-4 ${index < items.length - 1 ? 'border-b border-[#e9f3fa]' : ''}`}>
-                <h3 className="font-bold">{item.title}</h3>
-                <p>{item.location}</p>
-                <div className="mt-1 sm:hidden"><Badge>{item.badge}</Badge></div>
-            </div>
-            <div className="hidden sm:col-auto sm:flex sm:items-center sm:justify-end"><Badge>{item.badge}</Badge></div>
-        </li>)}</ol>
+                <div
+                    className={`min-w-0 py-2 text-xs leading-4 ${index < items.length - 1 ? 'border-b border-[#e9f3fa]' : ''}`}>
+                    <h3 className="font-bold">{item.title}</h3>
+                    <p>{item.location}</p>
+                    <div className="mt-1 sm:hidden"><Badge>{item.badge}</Badge></div>
+                </div>
+                <div className="hidden sm:col-auto sm:flex sm:items-center sm:justify-end"><Badge>{item.badge}</Badge>
+                </div>
+            </li>)}</ol>
     </Panel>;
 }
 
@@ -186,7 +189,10 @@ function Bookings({basePath, data, loading}: { basePath: string; data?: TempleDa
                                                                                                     className={`px-1 py-2 align-middle font-semibold whitespace-nowrap text-[#17273C] ${t === 'Actions' ? 'text-center' : ''}`}>{t}</th>)}</tr>
                 </thead>
                 <tbody>{bookings.length === 0 &&
-                <tr><td colSpan={6} className={`${emptyText} px-2`}>{loading ? 'Loading…' : 'No Dana bookings yet.'}</td></tr>}{bookings.map(row => <tr key={row.id} className="border-t border-[#F0F1F4]">
+                    <tr>
+                        <td colSpan={6}
+                            className={`${emptyText} px-2`}>{loading ? 'Loading…' : 'No Dana bookings yet.'}</td>
+                    </tr>}{bookings.map(row => <tr key={row.id} className="border-t border-[#F0F1F4]">
                     <td className={`${cell} whitespace-nowrap`}>{row.date}</td>
                     <td className={`${cell} font-semibold text-balance`}>{row.family}</td>
                     <td className={`${cell} text-balance`}>{row.type}</td>
@@ -220,14 +226,15 @@ function Notifications({data, loading}: { data?: TempleDashboardData; loading: b
         ({...item, ...feedStyle[item.kind], time: when(item.at)}));
     return <Panel title="Latest Notifications" icon="bell" to={adminRoutes.notifications}>
         <ul className="divide-y divide-[#e9f3fa] rounded-lg border border-[#dae4e7] px-2">{notifications.length === 0 &&
-            <li className={emptyText}>{loading ? 'Loading…' : 'No notifications yet.'}</li>}{notifications.map(item => <li
-            key={item.id}><Link to={adminRoutes.notifications}
-                                className={`flex items-center gap-2 py-2 ${focus}`}><span
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tones[item.tone].soft} ${tones[item.tone].ink}`}><Glyph
-            name={item.icon} className="h-4 w-4"/></span><span className="min-w-0 flex-1"><span
-            className="block text-[11px] leading-[17px] font-bold">{item.title}</span><span
-            className="block text-[10px] leading-[16px]">{item.detail}</span></span><span
-            className="self-start pt-1 text-[9px] whitespace-nowrap">{item.time}</span></Link></li>)}</ul>
+            <li className={emptyText}>{loading ? 'Loading…' : 'No notifications yet.'}</li>}{notifications.map(item =>
+            <li
+                key={item.id}><Link to={adminRoutes.notifications}
+                                    className={`flex items-center gap-2 py-2 ${focus}`}><span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tones[item.tone].soft} ${tones[item.tone].ink}`}><Glyph
+                name={item.icon} className="h-4 w-4"/></span><span className="min-w-0 flex-1"><span
+                className="block text-[11px] leading-[17px] font-bold">{item.title}</span><span
+                className="block text-[10px] leading-[16px]">{item.detail}</span></span><span
+                className="self-start pt-1 text-[9px] whitespace-nowrap">{item.time}</span></Link></li>)}</ul>
     </Panel>;
 }
 
@@ -243,12 +250,12 @@ export default function TempleAdminSections({basePath = '', user, role = 'temple
         <Summary basePath={basePath} data={data} loading={loading}/>
         <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]"><TempleInformation
             basePath={basePath} user={user} role={role} data={data}/><Schedule basePath={basePath} data={data}
-                                                                              loading={loading}/>
+                                                                               loading={loading}/>
         </div>
         <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1.38fr)]">
             <div className="min-w-0 md:col-span-2 xl:col-span-1 [&>section]:h-full"><Bookings basePath={basePath}
-                                                                                            data={data}
-                                                                                            loading={loading}/>
+                                                                                              data={data}
+                                                                                              loading={loading}/>
             </div>
             <QuickActions basePath={basePath} items={role === 'coAdmin' ? coAdminActions : actions}/><Notifications
             data={data} loading={loading}/></div>

@@ -7,7 +7,7 @@ export type LoginAccountState = {
 };
 
 /** Validate login eligibility without changing the account or its stored credentials. */
-export const loginPolicy = (user: LoginAccountState): {pendingApproval: boolean} => {
+export const loginPolicy = (user: LoginAccountState): { pendingApproval: boolean } => {
     if (user.status === "suspended") {
         throw new ApiError(403, "This account is suspended. Contact Quick Solutions (PVT) Ltd.", {
             code: "ACCOUNT_SUSPENDED",

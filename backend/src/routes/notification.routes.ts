@@ -1,18 +1,18 @@
-import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
-import { auth } from "../middleware/auth.js";
+import {Router} from "express";
+import {rateLimit} from "express-rate-limit";
+import {auth} from "../middleware/auth.js";
 
 import {
-    listNotifications,
     getNotification,
+    getNotificationAnalytics,
+    getUnreadNotificationCount,
+    listNotificationDispatchAttempts,
+    listNotificationManagement,
+    listNotificationRecipients,
+    listNotifications,
+    markAllNotificationsAsRead,
     markNotificationAsRead,
     markNotificationAsUnread,
-    listNotificationManagement,
-    markAllNotificationsAsRead,
-    listNotificationDispatchAttempts,
-    listNotificationRecipients,
-    getUnreadNotificationCount,
-    getNotificationAnalytics,
 } from "../controllers/notification.controller.js";
 
 const router = Router();

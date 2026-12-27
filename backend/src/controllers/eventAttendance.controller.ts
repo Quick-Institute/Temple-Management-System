@@ -1,14 +1,17 @@
-
-import type { NextFunction, Request, Response } from "express";
+import type {NextFunction, Request, Response} from "express";
 import ApiError from "../utils/errors.js";
-import { isValidEmail } from "../utils/validation.js";
+import {isValidEmail} from "../utils/validation.js";
 import * as Event from "../models/Event.js";
+import type {AttendanceStatus} from "../models/EventAttendance.js";
 import * as Attendance from "../models/EventAttendance.js";
-import type { AttendanceStatus } from "../models/EventAttendance.js";
 import {randomUUID} from "node:crypto";
 import pool from "../config/database.js";
-import type { AuthedRequest } from "../middleware/auth.js";
-import {requireEventManage, resolveEventPermissions, type EventPermissionResult} from "../middleware/eventPermissions.js";
+import type {AuthedRequest} from "../middleware/auth.js";
+import {
+    type EventPermissionResult,
+    requireEventManage,
+    resolveEventPermissions
+} from "../middleware/eventPermissions.js";
 
 const ATTENDANCE_STATUSES: AttendanceStatus[] = [
     "registered",
@@ -160,13 +163,20 @@ export const createAttendance = async (
                 participantEmail: typeof data.participantEmail === "string" ? data.participantEmail.trim().toLowerCase() : null,
                 status: "registered", recordedByUserId: user.id,
             }, client);
-            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_created',$5::jsonb)`,
-                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId: record.id, participantUserId: record.participantUserId, status: record.status})]);
+            await client.query(`INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                                VALUES ($1, $2, $3, $4, 'attendance_created', $5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({
+                    attendanceId: record.id,
+                    participantUserId: record.participantUserId,
+                    status: record.status
+                })]);
             await client.query("COMMIT");
         } catch (error) {
             await client.query("ROLLBACK").catch(() => undefined);
             throw error;
-        } finally { client.release(); }
+        } finally {
+            client.release();
+        }
 
         res.status(201).json({
             success: true,
@@ -230,13 +240,20 @@ export const updateAttendanceStatus = async (
             if (!before) throw ApiError.notFound("Attendance record not found.");
             updated = await Attendance.updateStatus(templeId, eventId, attendanceId, status as AttendanceStatus, client);
             if (!updated) throw ApiError.notFound("Attendance record not found.");
-            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_status_updated',$5::jsonb)`,
-                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId, from: before.status, to: updated.status})]);
+            await client.query(`INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                                VALUES ($1, $2, $3, $4, 'attendance_status_updated', $5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({
+                    attendanceId,
+                    from: before.status,
+                    to: updated.status
+                })]);
             await client.query("COMMIT");
         } catch (error) {
             await client.query("ROLLBACK").catch(() => undefined);
             throw error;
-        } finally { client.release(); }
+        } finally {
+            client.release();
+        }
 
         if (!updated) {
             throw ApiError.notFound("Attendance record not found.");
@@ -281,15 +298,22 @@ export const deleteAttendance = async (
             await client.query("BEGIN");
             const before = await Attendance.findById(templeId, eventId, attendanceId);
             if (!before) throw ApiError.notFound("Attendance record not found.");
-            await client.query(`INSERT INTO public.event_history("id","templeId","eventId","userId","action","changes") VALUES($1,$2,$3,$4,'attendance_deleted',$5::jsonb)`,
-                [randomUUID(), templeId, eventId, user.id, JSON.stringify({attendanceId, participantUserId: before.participantUserId, status: before.status})]);
+            await client.query(`INSERT INTO public.event_history("id", "templeId", "eventId", "userId", "action", "changes")
+                                VALUES ($1, $2, $3, $4, 'attendance_deleted', $5::jsonb)`,
+                [randomUUID(), templeId, eventId, user.id, JSON.stringify({
+                    attendanceId,
+                    participantUserId: before.participantUserId,
+                    status: before.status
+                })]);
             deleted = await Attendance.remove(templeId, eventId, attendanceId, client);
             if (!deleted) throw ApiError.notFound("Attendance record not found.");
             await client.query("COMMIT");
         } catch (error) {
             await client.query("ROLLBACK").catch(() => undefined);
             throw error;
-        } finally { client.release(); }
+        } finally {
+            client.release();
+        }
 
         if (!deleted) {
             throw ApiError.notFound("Attendance record not found.");

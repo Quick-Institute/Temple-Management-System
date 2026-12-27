@@ -1,25 +1,24 @@
-
-import type { Response } from "express";
-import type { AuthedRequest } from "../middleware/auth.js";
+import type {Response} from "express";
+import type {AuthedRequest} from "../middleware/auth.js";
 import ApiError from "../utils/errors.js";
-import * as TempleRecord from "../models/TempleRecord.js";
+import {assertTempleModule, type ModuleLevel} from "../middleware/templeAccess.js";
 
 import {
-    getDanaAdminSlots,
-    saveDanaAdminSlot,
-    updateDanaSlotStatus,
-    updateDanaSlotCapacity as updateDanaSlotCapacityService,
+    createAdminDanaBooking,
+    type CreateAdminDanaBookingInput,
+    type DanaBookingStatus,
+    type DanaSlotStatus,
+    type DanaType,
     deleteDanaAdminSlot,
     getDanaAdminBookings,
-    createAdminDanaBooking,
-    updateAdminDanaBooking,
-    updateDanaAdminBookingStatus,
-    type DanaSlotStatus,
-    type DanaBookingStatus,
-    type DanaType,
+    getDanaAdminSlots,
+    saveDanaAdminSlot,
     type SaveDanaSlotInput,
-    type CreateAdminDanaBookingInput,
+    updateAdminDanaBooking,
     type UpdateAdminDanaBookingInput,
+    updateDanaAdminBookingStatus,
+    updateDanaSlotCapacity as updateDanaSlotCapacityService,
+    updateDanaSlotStatus,
 } from "../services/danaAdmin.service.js";
 
 /* -------------------------------------------------------------------------- */
@@ -55,41 +54,34 @@ const isSuperAdmin = (req: AuthedRequest): boolean => {
 };
 
 /**
- * A temple ID supplied by the request is only a requested resource.
- * It is never treated as proof of authorization.
+ * May this account administer Dana for this temple?
  *
- * Temple owners can manage their own temple.
- * Super-admins can manage any temple.
+ * The temple id in the request is only a *requested* resource - it is never proof of authorization.
+ * The answer comes from `assertTempleModule`, the same guard the other temple modules use, so the
+ * Co-Administrator the Temple Admin appointed with the "dana" permission can actually use it:
  *
- * Co-administrator write permissions are deliberately not granted here:
- * the current database does not establish a Dana permission for them.
+ *   Temple Admin           their own temple, always
+ *   Co-Administrator       "dana: view" reads the schedule and the bookings, "dana: full" changes
+ *                          slots, capacities and booking statuses
+ *   Super Administrator    any temple
+ *
+ * Before this, the guard asked `TempleRecord.isOwner` alone and the comment above it claimed the
+ * database had no Dana permission to check - `CO_ADMIN_MODULES` has carried "dana" all along, so an
+ * appointed Co-Administrator was refused the module they had been granted while the Temple Admin's
+ * own dashboard offered it to them.
  */
 const authorizeTemple = async (
     req: AuthedRequest,
-    templeId: string
+    templeId: string,
+    need: ModuleLevel
 ): Promise<void> => {
-    const email = getCallerEmail(req);
+    getCallerEmail(req);
 
     if (!templeId?.trim()) {
         throw ApiError.badRequest("A temple ID is required.");
     }
 
-    if (isSuperAdmin(req)) {
-        return;
-    }
-
-    const isTempleOwner = await TempleRecord.isOwner(
-        templeId,
-        email
-    );
-
-    if (!isTempleOwner) {
-        throw new ApiError(
-            403,
-            "You are not authorized to manage Dana for this temple.",
-            { code: "NOT_ALLOWED" }
-        );
-    }
+    await assertTempleModule(req.user, templeId, "dana", need);
 };
 
 /* -------------------------------------------------------------------------- */
@@ -143,7 +135,7 @@ export const getSlots = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "view");
 
         const fromDate = getString(req.query.fromDate);
         const toDate = getString(req.query.toDate);
@@ -186,7 +178,7 @@ export const saveSlot = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const input: SaveDanaSlotInput = {
             templeId,
@@ -230,7 +222,7 @@ export const updateSlotStatus = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const slotId = getString(req.params.id);
         const status = getString(req.body?.status);
@@ -261,14 +253,13 @@ export const updateSlotStatus = async (
 };
 
 
-
 export const updateDanaSlotCapacity = async (
     req: AuthedRequest,
     res: Response
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const slotId = getString(req.params.id);
         const capacity = Number(req.body?.capacity);
@@ -315,7 +306,7 @@ export const deleteSlot = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const slotId = getString(req.params.id);
 
@@ -355,7 +346,7 @@ export const getBookings = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "view");
 
         const fromDate = getString(req.query.fromDate);
         const toDate = getString(req.query.toDate);
@@ -399,7 +390,7 @@ export const createBooking = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const input: CreateAdminDanaBookingInput = {
             templeId,
@@ -448,7 +439,7 @@ export const updateBookingParticipants = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const bookingId = getString(req.params.id);
 
@@ -490,7 +481,7 @@ export const updateBookingStatus = async (
 ) => {
     try {
         const templeId = getTempleId(req);
-        await authorizeTemple(req, templeId);
+        await authorizeTemple(req, templeId, "full");
 
         const bookingId = getString(req.params.id);
         const status = getString(req.body?.status);

@@ -54,7 +54,7 @@ export const PlaceholderPage = () => {
  *   temple admin   -> temple admin dashboard (stats, schedule, notices)
  *   committee      -> the co-admin view of the same dashboard
  */
-export const DashboardRoute = ({dashboardRole}: {dashboardRole?: 'templeAdmin' | 'coAdmin'} = {}) => {
+export const DashboardRoute = ({dashboardRole}: { dashboardRole?: 'templeAdmin' | 'coAdmin' } = {}) => {
     const {role} = usePortalContext()
     const user = usePortalUser()
     // Restored dashboards use the authenticated role, including the existing staff mapping.

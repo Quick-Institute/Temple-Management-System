@@ -1,7 +1,6 @@
 ﻿import pool from "../config/database.js";
 import * as Notification from "../models/Notification.js";
 import * as DispatchAttempt from "../models/NotificationDispatchAttempt.js";
-import { allowsNotice, normalisePreferences } from "../utils/notificationPreferences.js";
 
 type Recipient = {
     id: string;
@@ -41,11 +40,14 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         const {rows} = await pool.query<Recipient>(
             `SELECT u."id"::text AS id
              FROM public.users u
-             WHERE u."templeId" = $1 AND u."status" = 'active'
+             WHERE u."temple_id" = $1
+               AND u."status" = 'active'
                AND (
                  ($2 = 'all_families' AND u."role" IN ('family-user', 'committee-member'))
                      OR ($2 = 'committee' AND u."role" = 'committee-member')
                      OR ($2 = 'specific_families' AND u."role" = 'family-user' AND u."id"::text = ANY ($4::text[]))
+                     OR ($2 = 'village' AND u."role" IN ('family-user', 'committee-member')
+                     AND LOWER(BTRIM(COALESCE(u."village", ''))) = LOWER($3))
                  )
              ORDER BY u."id"`,
             [input.templeId, input.audienceType, village, specificIds]
@@ -93,7 +95,6 @@ export const notifyCommunicationAudience = async (input: DispatchInput): Promise
         throw error;
     }
 };
-
 
 
 export const notifyPublishedAnnouncement = async (input: {

@@ -11,7 +11,6 @@ import {
     Phone,
     Send,
     Users,
-    X,
 } from 'lucide-react'
 import {AppShell} from '../../layouts/AppShell'
 import TempleFooterWave from '../../components/TempleFooterWave'
@@ -19,21 +18,54 @@ import {useAuth} from '../../context/AuthContext'
 import {usePermissions} from '../../hooks/usePermissions'
 import {useTemples} from '../../data/templeStore.tsx'
 import {prettyDate} from '../../data/templeStatus'
-import {requestTransfer, type TransferStatus, useMyTempleName, useTransferRequests} from '../../data/transferStore'
+import {type FamilyTransfer, familyTransferApi} from '../../services/familyTransferApi'
+import {ApiRequestError, authApi} from '../../services/authApi'
+import {authService} from '../../services/authService'
 import {type ApiTempleSummary, templesApi} from '../../services/api'
 import {TempleCombobox} from '../../components/TempleCombobox'
 import {useTranslation} from 'react-i18next'
 import type {Temple} from '../../data/temples'
 
-const STATUS_TONE: Record<TransferStatus, string> = {
+/*
+ * "You have just moved" - remembered for this tab only.
+ *
+ * The session carries the new temple name straight after a move, so the page re-reads it; but the
+ * temple records this build shows come from the local store, and a destination that is not one of
+ * them would leave the family on "record unavailable" the second after a successful move. This memo
+ * (UI state, never the workflow record - that lives in the database) lets both branches say what
+ * actually happened.
+ */
+const LAST_MOVE_KEY = 'tms.transfer.lastMove'
+
+const readLastMove = (): { templeName: string } | null => {
+    try {
+        const raw = sessionStorage.getItem(LAST_MOVE_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw) as { templeName?: string }
+        return parsed?.templeName ? {templeName: parsed.templeName} : null
+    } catch {
+        return null
+    }
+}
+
+const rememberLastMove = (templeName: string) => {
+    try {
+        sessionStorage.setItem(LAST_MOVE_KEY, JSON.stringify({templeName, at: Date.now()}))
+    } catch {
+        /* A blocked storage quota must not undo a move that already succeeded. */
+    }
+}
+
+/* A self-service move is completed the moment the server answers, so its history is one colour. */
+const STATUS_TONE: Record<string, string> = {
+    Completed: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     Pending: 'border-accent-blue/30 bg-accent-blue-50 text-status-blue',
-    Approved: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     Rejected: 'border-status-rose/30 bg-lotus-50 text-status-rose',
 }
 
-const STATUS_DOT: Record<TransferStatus, string> = {
+const STATUS_DOT: Record<string, string> = {
+    Completed: 'bg-accent-green',
     Pending: 'bg-status-blue',
-    Approved: 'bg-accent-green',
     Rejected: 'bg-status-rose',
 }
 
@@ -120,7 +152,6 @@ export const MyTemplePage = () => {
     const {user} = useAuth()
     const {role} = usePermissions()
     const {records} = useTemples()
-    const requests = useTransferRequests()
 
     /*
      * Every approved temple, from the public directory (`GET /api/temple-directory`). The transfer
@@ -145,7 +176,8 @@ export const MyTemplePage = () => {
         }
     }, [])
 
-    const templeName = useMyTempleName(user?.identifier, user?.templeName)
+    /* The session carries the temple the server last confirmed - no browser override any more. */
+    const templeName = (user?.templeName ?? '').trim()
 
     /*
      * Whether this account is actually attached to a temple - the API is the source of truth.
@@ -167,11 +199,8 @@ export const MyTemplePage = () => {
         : null
 
     const isFamily = role === 'family'
-
-    const myRequests = useMemo(
-        () => requests.filter((request) => request.memberEmail === user?.identifier),
-        [requests, user?.identifier],
-    )
+    /* Set by the panel below; shown above either branch so a move is never swallowed by a re-render. */
+    const [lastMove, setLastMove] = useState<{ templeName: string } | null>(readLastMove)
 
     /*
      * Only temples that finished registration can take a family in - the directory the API answers
@@ -213,6 +242,13 @@ export const MyTemplePage = () => {
          */
         return (
             <AppShell>
+                {lastMove && (
+                    <p role="status"
+                       className="mx-auto mb-3 flex max-w-160 items-start gap-2 rounded-xl border border-accent-green/30 bg-accent-green-50 px-4 py-3 text-[0.94rem] text-accent-green">
+                        <Check size={16} className="mt-0.5 flex-none"/>
+                        {t('temple.transferDone', {temple: lastMove.templeName})}
+                    </p>
+                )}
                 <div className="card mx-auto max-w-160 p-8 text-center">
                     <CircleAlert className="mx-auto text-status-amber"/>
                     <h1 className="mt-2 font-temple text-[1.3rem] text-ink">
@@ -404,11 +440,22 @@ export const MyTemplePage = () => {
                 </div>
 
                 {/* Temporary transfer - family users only */}
+                {isFamily && lastMove && (
+                    <p role="status"
+                       className="flex items-start gap-2 rounded-xl border border-accent-green/30 bg-accent-green-50 px-4 py-3 text-[0.94rem] text-accent-green">
+                        <Check size={16} className="mt-0.5 flex-none"/>
+                        {t('temple.transferDone', {temple: lastMove.templeName})}
+                    </p>
+                )}
+
                 {isFamily && (
                     <TransferPanel
                         currentTemple={temple.name}
                         options={options}
-                        requests={myRequests}/>
+                        onMoved={(templeName) => {
+                            rememberLastMove(templeName)
+                            setLastMove({templeName})
+                        }}/>
                 )}
 
             </div>
@@ -416,33 +463,94 @@ export const MyTemplePage = () => {
     )
 }
 
-/** Ask for a temporary transfer, then watch the request until the temple admin decides. */
-const TransferPanel = ({currentTemple, options, requests}: {
+/**
+ * Change the temple this family is registered with - self-service, decided by the server.
+ *
+ * The proposal's transfer requirements are read as follows (see backend utils/familyTransfer.ts):
+ * §10.2.16's "controlled workflow" is validation-then-record, because BRULE-13, AC-17.13.6 and
+ * BRULE-26 say an approval "must not be required" from the Super Administrator, the Temple Admin or
+ * a Co-Administrator. So there is no pending state to wait in and no request to watch: the family
+ * picks a temple, the server validates it and updates the association, and the confirmation shows
+ * the temple the family is registered with now.
+ *
+ * It used to be a localStorage array (`data/transferStore.ts`) - a request in one browser, an
+ * approval in another, nothing in the database or the audit log. The history below is the family's
+ * own rows from GET /families/my-family/transfers.
+ */
+const TransferPanel = ({currentTemple, options, onMoved}: {
     currentTemple: string
     options: Temple[]
-    requests: ReturnType<typeof useTransferRequests>
+    /** Told the temple the family is registered with now, so the page can keep saying it. */
+    onMoved: (templeName: string) => void
 }) => {
     const {t} = useTranslation()
-    const {user} = useAuth()
+    const {user, token, applyProfile} = useAuth()
     const [target, setTarget] = useState('')
     const [reason, setReason] = useState('')
-    const [sent, setSent] = useState(false)
+    const [sending, setSending] = useState(false)
+    const [error, setError] = useState('')
+    const [history, setHistory] = useState<FamilyTransfer[]>([])
+    const [loadingHistory, setLoadingHistory] = useState(true)
 
-    const pending = requests.some((request) => request.status === 'Pending')
+    /* The family's own past moves, from the API - never from this browser's storage. */
+    useEffect(() => {
+        let live = true
+        familyTransferApi
+            .myTransfers()
+            .then((answer) => {
+                if (live) setHistory(answer.transfers)
+            })
+            .catch(() => {
+                /* A failed history read must not stop the family from making the change. */
+            })
+            .finally(() => {
+                if (live) setLoadingHistory(false)
+            })
+        return () => {
+            live = false
+        }
+    }, [])
 
-    const submit = () => {
-        if (!target || !reason.trim()) return
-        requestTransfer({
-            memberName: user?.name ?? 'Family user',
-            memberEmail: user?.identifier ?? '',
-            familyName: user?.familyName ?? '-',
-            fromTemple: currentTemple,
-            toTemple: target,
-            reason: reason.trim(),
-        })
-        setTarget('')
-        setReason('')
-        setSent(true)
+    const submit = async () => {
+        if (!target.trim() || sending) return
+        setSending(true)
+        setError('')
+        try {
+            /*
+             * The picker hands back either a temple's name (typed) or its code (chosen from the
+             * register); sending both lets the server resolve whichever this is, in that order.
+             */
+            const answer = await familyTransferApi.transfer({
+                destinationTempleCode: target.trim(),
+                destinationTempleName: target.trim(),
+                reason: reason.trim() || undefined,
+            })
+            setHistory((current) => [answer.transfer, ...current])
+            onMoved(answer.family.templeName)
+            setTarget('')
+            setReason('')
+            /*
+             * The session carries the old temple name until it is read again. Refresh it, so the
+             * header, the dashboard and the family's next page load all agree with the server.
+             */
+            const bearer = token ?? authService.token()
+            if (bearer) {
+                try {
+                    const fresh = await authApi.me(bearer)
+                    applyProfile(fresh.user)
+                } catch {
+                    /* The move itself succeeded; a failed refresh just leaves the header stale. */
+                }
+            }
+        } catch (failure) {
+            setError(
+                failure instanceof ApiRequestError || failure instanceof Error
+                    ? failure.message
+                    : t('temple.transferFailed'),
+            )
+        } finally {
+            setSending(false)
+        }
     }
 
     return (
@@ -452,90 +560,86 @@ const TransferPanel = ({currentTemple, options, requests}: {
                 title={t('temple.transferTitle')}
                 hint={t('temple.transferIntro')}/>
 
-            {pending ? (
-                <p className="mt-4 flex items-start gap-2 rounded-xl border border-accent-blue/30 bg-accent-blue-50 px-4 py-3 text-[0.94rem] text-status-blue">
-                    <Clock size={16} className="mt-0.5 flex-none"/>
-                    {t('temple.requestPending')}
-                </p>
-            ) : (
-                <div
-                    className="mt-4 grid gap-3 rounded-2xl border border-line-soft bg-cream/40 p-3 sm:mt-5 sm:grid-cols-[1.1fr_1.3fr_auto] sm:items-end sm:p-4">
-                    <TempleCombobox
-                        id="transfer-temple"
-                        label={t('temple.moveTo')}
-                        icon={<Landmark size={17}/>}
-                        placeholder={t('temple.moveToPlaceholder')}
-                        value={target}
-                        onChange={setTarget}
-                        onPick={(picked) => setTarget(picked.name.en)}
-                        onCommit={(chosen) => setTarget(chosen)}
-                        options={options}
-                        language="en"/>
-                    <label className="flex flex-col">
-                        <span className="mb-2 block text-[1.02rem] leading-none text-ink">{t('temple.whyMoving')}</span>
-                        <input
-                            value={reason}
-                            onChange={(event) => setReason(event.target.value)}
-                            placeholder={t('temple.whyMovingPlaceholder')}
-                            className="h-12 rounded-lg border border-[#6f9db8] bg-white px-3 text-[0.98rem] placeholder:text-[#8299a8] focus:border-sage-700 focus:shadow-[0_0_0_3px_rgba(2,132,199,.16)] focus:outline-none lg:h-10.5"/>
-                    </label>
-                    <button className="btn btn-primary h-12 w-full sm:w-auto lg:h-10.5" onClick={submit}
-                            disabled={!target || !reason.trim()}>
-                        <Send size={15}/> {t('temple.sendRequest')}
-                    </button>
-                </div>
-            )}
+            <div
+                className="mt-4 grid gap-3 rounded-2xl border border-line-soft bg-cream/40 p-3 sm:mt-5 sm:grid-cols-[1.1fr_1.3fr_auto] sm:items-end sm:p-4">
+                <TempleCombobox
+                    id="transfer-temple"
+                    label={t('temple.moveTo')}
+                    icon={<Landmark size={17}/>}
+                    placeholder={t('temple.moveToPlaceholder')}
+                    value={target}
+                    onChange={setTarget}
+                    onPick={(picked) => setTarget(picked.name.en)}
+                    onCommit={(chosen) => setTarget(chosen)}
+                    options={options}
+                    language="en"/>
+                <label className="flex flex-col">
+                    <span className="mb-2 block text-[1.02rem] leading-none text-ink">{t('temple.whyMoving')}</span>
+                    <input
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        placeholder={t('temple.whyMovingPlaceholder')}
+                        className="h-12 rounded-lg border border-[#6f9db8] bg-white px-3 text-[0.98rem] placeholder:text-[#8299a8] focus:border-sage-700 focus:shadow-[0_0_0_3px_rgba(2,132,199,.16)] focus:outline-none lg:h-10.5"/>
+                </label>
+                <button className="btn btn-primary h-12 w-full sm:w-auto lg:h-10.5" onClick={submit}
+                        disabled={!target.trim() || sending} aria-busy={sending}>
+                    <Send size={15}/> {sending ? t('temple.transferSending') : t('temple.sendRequest')}
+                </button>
+            </div>
 
-            {sent && (
-                <p className="mt-3 flex items-center gap-2 text-[0.86rem] font-semibold text-accent-green">
-                    <Check size={15}/> {t('temple.requestSent')}
+            {error && (
+                <p role="alert"
+                   className="mt-3 flex items-start gap-2 rounded-xl border border-status-rose/30 bg-lotus-50 px-3.5 py-2.5 text-[0.9rem] text-status-rose">
+                    <CircleAlert size={15} className="mt-0.5 flex-none"/>{error}
                 </p>
             )}
 
-            {requests.length > 0 && (
-                <div className="mt-5 border-t border-line-soft pt-4">
-                    <h3 className="text-[0.72rem] font-bold tracking-[0.14em] text-muted uppercase">
-                        {t('temple.requestHistory')}
-                    </h3>
+            <div className="mt-5 border-t border-line-soft pt-4">
+                <h3 className="text-[0.72rem] font-bold tracking-[0.14em] text-muted uppercase">
+                    {t('temple.transferHistory')}
+                </h3>
+
+                {loadingHistory ? (
+                    <p className="mt-2.5 flex items-center gap-2 text-[0.9rem] text-muted">
+                        <Clock size={14} className="animate-pulse"/>{t('temple.transferHistoryLoading')}
+                    </p>
+                ) : history.length === 0 ? (
+                    <p className="mt-2.5 text-[0.9rem] text-muted">{t('temple.transferNone')}</p>
+                ) : (
                     <ul className="mt-2.5 flex list-none flex-col gap-2.5 p-0">
-                        {requests.map((request) => (
-                            <li key={request.id}
+                        {history.map((transfer) => (
+                            <li key={transfer.id}
                                 className="rounded-xl border border-line bg-white px-4 py-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span
                                         className="inline-flex min-w-0 flex-wrap items-center gap-2 text-[0.92rem] font-semibold wrap-break-word text-ink sm:text-[0.96rem]">
-                                        {request.fromTemple}
+                                        {transfer.sourceTempleName ?? currentTemple}
                                         <span aria-hidden="true" className="text-muted">→</span>
-                                        {request.toTemple}
+                                        {transfer.destinationTemple}
                                     </span>
                                     <span
-                                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem] font-bold ${STATUS_TONE[request.status]}`}>
+                                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem] font-bold ${STATUS_TONE[transfer.status] ?? STATUS_TONE.Completed}`}>
                                         <span aria-hidden="true"
-                                              className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[request.status]}`}/>
-                                        {request.status}
+                                              className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[transfer.status] ?? STATUS_DOT.Completed}`}/>
+                                        {transfer.status}
                                     </span>
                                 </div>
-                                <p className="mt-1 text-[0.86rem] wrap-break-word text-ink-soft sm:text-[0.88rem]">{request.reason}</p>
+                                <p className="mt-1 text-[0.86rem] wrap-break-word text-ink-soft sm:text-[0.88rem]">{transfer.reason}</p>
                                 <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[0.78rem] text-muted">
-                                    <span className="mono break-all">{request.id}</span>
+                                    <span className="mono break-all">{transfer.certificateNumber ?? transfer.id}</span>
                                     <span aria-hidden="true">·</span>
-                                    <span>{t('transfer.sent')} {prettyDate(request.submittedOn)}</span>
-                                    {request.reviewNote && (
-                                        <>
-                                            <span aria-hidden="true">·</span>
-                                            <span>{request.reviewNote}</span>
-                                        </>
-                                    )}
+                                    <span>{t('temple.transferOn', {date: prettyDate(transfer.effectiveDate ?? transfer.createdAt)})}</span>
                                 </p>
-                                {request.status === 'Rejected' && (
-                                    <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.83rem] text-status-rose">
-                                        <X size={13}/> {t('temple.rejectedNote')}
-                                    </p>
-                                )}
                             </li>
                         ))}
                     </ul>
-                </div>
+                )}
+            </div>
+
+            {user?.identifier && (
+                <p className="mt-3 text-[0.78rem] text-muted">
+                    {t('temple.transferAccountNote')}
+                </p>
             )}
         </section>
     )

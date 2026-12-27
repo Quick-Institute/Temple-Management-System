@@ -341,9 +341,15 @@ export const auditApi = {
         if (params?.q) searchParams.append('q', params.q);
         if (params?.limit) searchParams.append('limit', String(params.limit));
         const qs = searchParams.toString();
+        /*
+         * Authenticated and temple-scoped by the server: a Super Administrator reads the whole
+         * platform, a Temple Admin or Co-Administrator only the temples they administer (403
+         * NOT_ALLOWED otherwise). `scope` says which of the two this answer is.
+         */
         return request<{
             success: boolean;
             count: number;
+            scope: 'platform' | 'temple';
             data: Record<string, unknown>[]
         }>(`/audit-logs${qs ? `?${qs}` : ''}`);
     },
@@ -441,7 +447,10 @@ export const templesApi = {
 
     /** Fetches a single temple record with chiefIncumbent and committee details. */
     getById: (id: string) => {
-        return request<{ success: boolean; temple: ApiTempleDetail }>(`/temple-records/${encodeURIComponent(id)}`, {cache: 'no-store'});
+        return request<{
+            success: boolean;
+            temple: ApiTempleDetail
+        }>(`/temple-records/${encodeURIComponent(id)}`, {cache: 'no-store'});
     },
 
     /** Fetches temples owned by the currently authenticated temple-admin user. */
@@ -622,6 +631,13 @@ export interface ApiDanaBooking {
     participants: number;
     notes: string | null;
     status: ApiDanaStatus;
+    /*
+     * Answered by the server on GET /dana/bookings/mine: whether the approved cancellation rule
+     * still allows this booking to be cancelled, and when that window closes (BRULE-21). The screen
+     * shows the Cancel button from this, so it never offers one the API will refuse.
+     */
+    canCancel?: boolean;
+    cancelDeadline?: string | null;
 }
 
 export const danaApi = {

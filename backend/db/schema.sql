@@ -135,6 +135,10 @@ CREATE TABLE IF NOT EXISTS "users"
     "perm_notices"            BOOLEAN      NOT NULL DEFAULT true,
     "perm_finance"            BOOLEAN      NOT NULL DEFAULT false,
 
+    /* Profile completion portal: whether the details this role needs are all stored. */
+    "profile_completed"       BOOLEAN      NOT NULL DEFAULT FALSE,
+    "profile_completed_at"    TIMESTAMPTZ,
+
     "created_at"              TIMESTAMPTZ  NOT NULL DEFAULT now(),
     "updated_at"              TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
@@ -411,6 +415,12 @@ ALTER TABLE users
     ADD CONSTRAINT users_role_check
         CHECK (role IN ('temple-admin', 'committee-member', 'family-user', 'super-admin',
                         'official', 'admin', 'member'));
+
+/* Profile completion is read on every sign-in; add it to databases created before it existed. */
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS "profile_completed" BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS "profile_completed_at" TIMESTAMPTZ;
 
 /* The module's own account states ('deactivated', 'permanent') live in the same column. */
 ALTER TABLE users

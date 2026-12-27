@@ -8,7 +8,7 @@ import pool from "../config/database.js";
 import ApiError from "../utils/errors.js";
 import * as Event from "../models/Event.js";
 import {canViewEvent} from "./communicationAudience.js";
-import {normalisePermissions, type CoAdminModule} from "../models/TempleRecord.js";
+import {type CoAdminModule, normalisePermissions} from "../models/TempleRecord.js";
 
 const ZONE = "Asia/Colombo";
 
@@ -46,7 +46,8 @@ const ownNotifications = async (userId: string): Promise<FeedItem[]> =>
     (await rows(
         `SELECT "id", "title", "message", "createdAt"
          FROM public.communication_notifications
-         WHERE "recipientUserId" = $1 AND "channel" = 'in_app'
+         WHERE "recipientUserId" = $1
+           AND "channel" = 'in_app'
          ORDER BY "createdAt" DESC
          LIMIT 5`,
         [userId]
@@ -56,26 +57,38 @@ const ownNotifications = async (userId: string): Promise<FeedItem[]> =>
 
 export const familyDashboard = async (userId: string, email: string) => {
     const account = await one(
-        `SELECT "templeId" AS temple_id, NULL::text AS village
-         FROM public.users WHERE "id" = $1::integer`,
+        `SELECT "temple_id" AS temple_id, "village" AS village
+         FROM public.users
+         WHERE "id" = $1::uuid`,
         [userId]
     );
     const family = await one(
-        `SELECT "id", "templeId", "village" FROM public.families WHERE LOWER(BTRIM("email")) = LOWER($1) LIMIT 1`,
+        `SELECT "id", "templeId", "village"
+         FROM public.families
+         WHERE LOWER(BTRIM("email")) = LOWER($1)
+         LIMIT 1`,
         [email]
     );
     const templeId: string | null = family?.templeId ?? account?.temple_id ?? null;
     const day = today();
 
     const temple = templeId
-        ? await one(`SELECT "name", "village", "district" FROM public."temples" WHERE "id" = $1`, [templeId])
+        ? await one(`SELECT "name", "village", "district"
+                     FROM public."temples"
+                     WHERE "id" = $1`, [templeId])
         : undefined;
 
     const bookings = family
         ? await rows(
-            `SELECT b."id", b."bookingDate"::text AS "date", b."danaType" AS "type", b."status",
-                    b."createdAt", b."updatedAt", t."name" AS "templeName",
-                    s."startTime", s."endTime"
+            `SELECT b."id",
+                    b."bookingDate"::text AS "date",
+                    b."danaType" AS "type",
+                    b."status",
+                    b."createdAt",
+                    b."updatedAt",
+                    t."name"              AS "templeName",
+                    s."startTime",
+                    s."endTime"
              FROM public.dana_bookings b
                       JOIN public."temples" t ON t."id" = b."templeId"
                       LEFT JOIN public.dana_slot_settings s
@@ -91,7 +104,9 @@ export const familyDashboard = async (userId: string, email: string) => {
     const weekEnd = new Date(Date.parse(`${day}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
 
     const members = family
-        ? (await one(`SELECT COUNT(*)::int AS n FROM public.family_members WHERE "familyId" = $1`, [family.id])).n
+        ? (await one(`SELECT COUNT(*)::int AS n
+                      FROM public.family_members
+                      WHERE "familyId" = $1`, [family.id])).n
         : 0;
 
     /* The same audience rule the Activities page applies, so a card never shows a hidden event. */
@@ -116,7 +131,10 @@ export const familyDashboard = async (userId: string, email: string) => {
     }));
 
     return {
-        temple: temple ? {name: temple.name, location: [temple.village, temple.district].filter(Boolean).join(", ")} : null,
+        temple: temple ? {
+            name: temple.name,
+            location: [temple.village, temple.district].filter(Boolean).join(", ")
+        } : null,
         upcomingDanaCount: upcoming.filter((b) => b.date <= weekEnd).length,
         memberCount: members as number,
         eventsThisMonth: events.filter((event) => monthOf(event.startAt) === day.slice(0, 7)).length,
@@ -159,20 +177,25 @@ export const resolveDashboardTemple = async (
        can be shared by older/demo records and must not choose a different dashboard tenant. */
     const accountTemple = role === "temple-admin"
         ? await one<{ templeId: string | null }>(
-            `SELECT "templeId" FROM public.users
-             WHERE "id" = $1::integer AND LOWER("email") = LOWER($2) AND "role" = 'temple-admin'`,
+            `SELECT "temple_id" AS "templeId"
+             FROM public.users
+             WHERE "id" = $1::uuid
+               AND LOWER("email") = LOWER($2)
+               AND "role" = 'temple-admin'`,
             [userId, email]
         )
         : undefined;
     const assignments = await rows<{ templeId: string; isOwner: boolean; permissions: unknown }>(
         `SELECT o."templeId", TRUE AS "isOwner", NULL::jsonb AS "permissions"
          FROM public."temple_owners" o
-         WHERE LOWER(o."email") = LOWER($1) AND $2 = 'temple-admin'
+         WHERE LOWER(o."email") = LOWER($1)
+           AND $2 = 'temple-admin'
            AND o."templeId" = $3
          UNION ALL
          SELECT c."templeId", FALSE, c."permissions"
          FROM public."temple_co_admins" c
-         WHERE LOWER(c."email") = LOWER($1) AND c."status" = 'Active'
+         WHERE LOWER(c."email") = LOWER($1)
+           AND c."status" = 'Active'
            AND $2 <> 'temple-admin'`,
         [email, role, accountTemple?.templeId ?? null]
     );
@@ -190,15 +213,19 @@ export const resolveDashboardTemple = async (
 /** Donations carry no temple yet; a per-temple total is only shown once a temple_id column exists. */
 const templeDonations = async (templeId: string): Promise<{ total: number; month: number } | null> => {
     const column = await one(
-        `SELECT 1 FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'donations' AND column_name = 'temple_id'`
+        `SELECT 1
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'donations'
+           AND column_name = 'temple_id'`
     );
     if (!column) return null;
     return one<{ total: number; month: number }>(
-        `SELECT COALESCE(SUM(amount), 0)::float AS total,
+        `SELECT COALESCE(SUM(amount), 0)::float                                             AS total,
                 COALESCE(SUM(amount) FILTER (WHERE created_at >= ${MONTH_START}), 0)::float AS month
          FROM public.donations
-         WHERE temple_id = $1 AND LOWER(status) IN ('completed', 'success', 'paid')`,
+         WHERE temple_id = $1
+           AND LOWER(status) IN ('completed', 'success', 'paid')`,
         [templeId]
     );
 };
@@ -221,17 +248,24 @@ const todaysSchedule = async (
         ? await rows(
             `WITH booked AS (SELECT "danaType", COUNT(*)::int AS n, SUM(participants)::int AS people
                              FROM public.dana_bookings
-                             WHERE "templeId" = $1 AND "bookingDate" = $2::date
+                             WHERE "templeId" = $1
+                               AND "bookingDate" = $2::date
                                AND status IN ('Pending', 'Approved', 'Completed')
                              GROUP BY "danaType"),
                   slots AS (SELECT "danaType", "startTime", "status", "note"
                             FROM public.dana_slot_settings
-                            WHERE "templeId" = $1 AND "slotDate" = $2::date AND "deletedAt" IS NULL)
-             SELECT COALESCE(s."danaType", b."danaType") AS "type", s."startTime", s."note",
-                    COALESCE(b.n, 0) AS "bookings", COALESCE(b.people, 0) AS "people"
+                            WHERE "templeId" = $1
+                              AND "slotDate" = $2::date
+                              AND "deletedAt" IS NULL)
+             SELECT COALESCE(s."danaType", b."danaType") AS "type",
+                    s."startTime",
+                    s."note",
+                    COALESCE(b.n, 0)                     AS "bookings",
+                    COALESCE(b.people, 0)                AS "people"
              FROM slots s
                       FULL OUTER JOIN booked b ON b."danaType" = s."danaType"
-             WHERE s."status" = 'Open' OR b.n > 0`,
+             WHERE s."status" = 'Open'
+                OR b.n > 0`,
             [scope.templeId, day]
         )
         : [];
@@ -239,8 +273,11 @@ const todaysSchedule = async (
     /* Events: anything whose start-to-end span touches today, so multi-day programmes appear too. */
     const events = scope.can("events")
         ? await rows(
-            `SELECT "id", "title", "venue", "startAt",
-                    ("startAt" AT TIME ZONE '${ZONE}')::date < $2::date AS "startedEarlier",
+            `SELECT "id",
+                    "title",
+                    "venue",
+                    "startAt",
+                    ("startAt" AT TIME ZONE '${ZONE}')::date < $2::date  AS "startedEarlier",
                     to_char("startAt" AT TIME ZONE '${ZONE}', 'HH24:MI') AS "startTime"
              FROM public.communication_events
              WHERE "templeId" = $1
@@ -283,48 +320,66 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
     };
 
     const temple = await one(
-        `SELECT "name", "village", "district", "registrationId", "code", "status", "chiefIncumbent", "phone"
-         FROM public."temples" WHERE "id" = $1`,
+        `SELECT "name",
+                "village",
+                "district",
+                "registrationId",
+                "code",
+                "status",
+                "chiefIncumbent",
+                "phone"
+         FROM public."temples"
+         WHERE "id" = $1`,
         [templeId]
     );
 
     const families = can("families")
         ? await one(
-            `SELECT COUNT(*)::int AS total,
+            `SELECT COUNT(*)::int                                              AS total,
                     COUNT(*) FILTER (WHERE "createdAt" >= ${MONTH_START})::int AS month
-             FROM public.families WHERE "templeId" = $1 AND LOWER("status") = 'active'`,
+             FROM public.families
+             WHERE "templeId" = $1
+               AND LOWER("status") = 'active'`,
             [templeId]
         )
         : null;
 
     const dana = can("dana") && danaStorage.bookings
         ? await one(
-            `SELECT COUNT(*)::int AS total,
+            `SELECT COUNT(*)::int                                              AS total,
                     COUNT(*) FILTER (WHERE "createdAt" >= ${MONTH_START})::int AS month
-             FROM public.dana_bookings WHERE "templeId" = $1 AND status NOT IN ('Cancelled', 'Rejected')`,
+             FROM public.dana_bookings
+             WHERE "templeId" = $1
+               AND status NOT IN ('Cancelled', 'Rejected')`,
             [templeId]
         )
         : null;
 
     const events = can("events")
         ? await one(
-            `SELECT COUNT(*)::int AS total,
+            `SELECT COUNT(*)::int                                                      AS total,
                     COUNT(*) FILTER (WHERE "startAt" < now() + interval '7 days')::int AS week
              FROM public.communication_events
-             WHERE "templeId" = $1 AND "status" = 'published' AND COALESCE("endAt", "startAt") >= now()`,
+             WHERE "templeId" = $1
+               AND "status" = 'published'
+               AND COALESCE("endAt", "startAt") >= now()`,
             [templeId]
         )
         : null;
 
     const bookings = can("dana") && danaStorage.bookings
         ? await rows(
-            `SELECT b."id", b."bookingDate"::text AS "date", b."danaType" AS "type", b."status",
-                    b."createdAt", b."bookingSource" AS "source",
+            `SELECT b."id",
+                    b."bookingDate"::text                                AS "date",
+                    b."danaType"                                         AS "type",
+                    b."status",
+                    b."createdAt",
+                    b."bookingSource"                                    AS "source",
                     COALESCE(b."familyName", f."name", 'Unknown Family') AS "family",
                     ${danaStorage.slots ? 's."startTime"' : 'NULL::time AS "startTime"'}
              FROM public.dana_bookings b
                       LEFT JOIN public.families f ON f."id" = b."familyId"
-                      ${danaStorage.slots ? `LEFT JOIN public.dana_slot_settings s
+                 ${danaStorage.slots ? `LEFT JOIN public.dana_slot_settings s
                                 ON s."templeId" = b."templeId" AND s."slotDate" = b."bookingDate"
                                     AND s."danaType" = b."danaType"` : ""}
              WHERE b."templeId" = $1
@@ -346,16 +401,35 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
     if (can("families")) {
         for (const row of await rows(
             `SELECT "id", "name", "createdAt"::timestamptz AS "at"
-             FROM public.families WHERE "templeId" = $1 ORDER BY "createdAt" DESC LIMIT 4`,
+             FROM public.families
+             WHERE "templeId" = $1
+             ORDER BY "createdAt" DESC
+             LIMIT 4`,
             [templeId]
-        )) feed.push({id: `family-${row.id}`, kind: "family", title: "New family registered.", detail: row.name, at: iso(row.at)});
+        )) feed.push({
+            id: `family-${row.id}`,
+            kind: "family",
+            title: "New family registered.",
+            detail: row.name,
+            at: iso(row.at)
+        });
     }
     if (can("events")) {
         for (const row of await rows(
-            `SELECT "id", "title", "publishedAt" FROM public.communication_events
-             WHERE "templeId" = $1 AND "publishedAt" IS NOT NULL ORDER BY "publishedAt" DESC LIMIT 4`,
+            `SELECT "id", "title", "publishedAt"
+             FROM public.communication_events
+             WHERE "templeId" = $1
+               AND "publishedAt" IS NOT NULL
+             ORDER BY "publishedAt" DESC
+             LIMIT 4`,
             [templeId]
-        )) feed.push({id: `event-${row.id}`, kind: "event", title: `New event added: ${row.title}.`, detail: temple.name, at: iso(row.publishedAt)});
+        )) feed.push({
+            id: `event-${row.id}`,
+            kind: "event",
+            title: `New event added: ${row.title}.`,
+            detail: temple.name,
+            at: iso(row.publishedAt)
+        });
     }
 
     return {
@@ -374,7 +448,14 @@ export const templeDashboard = async (userId: string, scope: TempleScope) => {
             events,
         },
         schedule: await todaysSchedule(scope, day, danaStorage),
-        bookings: bookings.map(({id, date, family, type, startTime, status}) => ({id, date, family, type, startTime, status})),
+        bookings: bookings.map(({id, date, family, type, startTime, status}) => ({
+            id,
+            date,
+            family,
+            type,
+            startTime,
+            status
+        })),
         notifications: latest([...feed, ...(await ownNotifications(userId))], 4),
     };
 };
@@ -393,7 +474,7 @@ const donorTotals = async (): Promise<{ total: number; month: number }> => {
     if (!table.name) return {total: 0, month: 0};
     /* A donor is one phone number, or one name when no phone was given; counted from their first gift. */
     return one<{ total: number; month: number }>(
-        `SELECT COUNT(*)::int AS total,
+        `SELECT COUNT(*)::int                                        AS total,
                 COUNT(*) FILTER (WHERE first >= ${MONTH_START})::int AS month
          FROM (SELECT MIN(created_at) AS first
                FROM public.donations
@@ -405,48 +486,57 @@ export const superAdminDashboard = async () => {
     const counted = (table: string, created: string, where = "TRUE") =>
         one<{ total: number; month: number }>(
             `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${created} >= ${MONTH_START})::int AS month
-             FROM ${table} WHERE ${where}`
+             FROM ${table}
+             WHERE ${where}`
         );
 
     const [temples, users, donors, programmes, workflow, trends, roles, registrations, activities] = await Promise.all([
         counted(`public."temples"`, `"createdAt"`),
-        counted(`public.users`, `"createdAt"`),
+        counted(`public.users`, `"created_at"`),
         donorTotals(),
         counted(`public.communication_events`, `"createdAt"`, `"status" IN ('published', 'completed')`),
         rows<{ label: string; n: number }>(
-            `SELECT ${STATUS_GROUP} AS label, COUNT(*)::int AS n FROM public."temples" GROUP BY 1`
+            `SELECT ${STATUS_GROUP} AS label, COUNT(*)::int AS n
+             FROM public."temples"
+             GROUP BY 1`
         ),
         rows<{ month: string; registered: number; approved: number }>(
             `WITH months AS (SELECT generate_series(
-                                 date_trunc('month', $1::date) - interval '11 months',
-                                 date_trunc('month', $1::date), interval '1 month')::date AS m),
-                  t AS (SELECT COALESCE("submittedOn", "createdAt"::date) AS registered,
+                                            date_trunc('month', $1::date) - interval '11 months',
+                                            date_trunc('month', $1::date), interval '1 month')::date AS m),
+                  t AS (SELECT COALESCE("submittedOn", "createdAt"::date)                                  AS registered,
                                COALESCE("approvedOn",
                                         CASE WHEN ${STATUS_GROUP} = 'Approved' THEN "createdAt"::date END) AS approved
                         FROM public."temples")
-             SELECT to_char(m, 'Mon YYYY') AS month,
+             SELECT to_char(m, 'Mon YYYY')                                                    AS month,
                     (SELECT COUNT(*)::int FROM t WHERE date_trunc('month', t.registered) = m) AS registered,
-                    (SELECT COUNT(*)::int FROM t WHERE date_trunc('month', t.approved) = m) AS approved
-             FROM months ORDER BY m`,
+                    (SELECT COUNT(*)::int FROM t WHERE date_trunc('month', t.approved) = m)   AS approved
+             FROM months
+             ORDER BY m`,
             [today()]
         ),
         one<{ family: number; admin: number; coadmin: number; other: number }>(
             `WITH u AS (SELECT CASE
                                    WHEN role = 'family-user' THEN 'family'
                                    WHEN role = 'temple-admin' THEN 'admin'
-                                   WHEN EXISTS (SELECT 1 FROM public."temple_co_admins" c
-                                                WHERE LOWER(c."email") = LOWER(users.email) AND c."status" = 'Active')
+                                   WHEN EXISTS (SELECT 1
+                                                FROM public."temple_co_admins" c
+                                                WHERE LOWER(c."email") = LOWER(users.email)
+                                                  AND c."status" = 'Active')
                                        THEN 'coadmin'
                                    ELSE 'other' END AS kind
                         FROM public.users)
-             SELECT COUNT(*) FILTER (WHERE kind = 'family')::int AS family,
-                    COUNT(*) FILTER (WHERE kind = 'admin')::int AS admin,
+             SELECT COUNT(*) FILTER (WHERE kind = 'family')::int  AS family,
+                    COUNT(*) FILTER (WHERE kind = 'admin')::int   AS admin,
                     COUNT(*) FILTER (WHERE kind = 'coadmin')::int AS coadmin,
-                    COUNT(*) FILTER (WHERE kind = 'other')::int AS other
+                    COUNT(*) FILTER (WHERE kind = 'other')::int   AS other
              FROM u`
         ),
         rows(
-            `SELECT "id", "name" AS temple, "district" AS location, ${STATUS_GROUP} AS status,
+            `SELECT "id",
+                    "name"                                           AS temple,
+                    "district"                                       AS location,
+                    ${STATUS_GROUP}                                  AS status,
                     COALESCE("submittedOn", "createdAt"::date)::text AS date
              FROM public."temples"
              ORDER BY COALESCE("submittedOn", "createdAt"::date) DESC, "createdAt" DESC
@@ -458,8 +548,8 @@ export const superAdminDashboard = async () => {
                      "name" AS detail, "createdAt"::timestamptz AS at
               FROM public."temples" ORDER BY "createdAt" DESC LIMIT 5)
              UNION ALL
-             (SELECT "id"::text, 'user', 'New user registered.', "name", "createdAt"::timestamptz
-              FROM public.users ORDER BY "createdAt" DESC LIMIT 5)
+             (SELECT "id"::text, 'user', 'New user registered.', "name", "created_at"::timestamptz
+              FROM public.users ORDER BY "created_at" DESC LIMIT 5)
              UNION ALL
              (SELECT "id"::text, 'notice', 'Temple record: ' || "action", "targetName", "timestamp"::timestamptz
               FROM public.audit_logs

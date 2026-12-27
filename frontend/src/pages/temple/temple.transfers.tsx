@@ -1,16 +1,11 @@
-import {useState} from 'react'
+import {useCallback, useEffect, useState} from 'react'
 import {ArrowRight, Check, Clock, Eye, Inbox, X} from 'lucide-react'
-import {TransferProfileModal} from '../../components/temple/TransferProfileModal'
+import {TransferProfileModal, type TransferRequestView} from '../../components/temple/TransferProfileModal'
 import {useAuth} from '../../context/AuthContext'
 import {useTemples} from '../../data/templeStore.tsx'
 import {canReviewTransfers, canReviewTransfersFor} from '../../data/templeAccess'
-import {
-    approveTransfer,
-    rejectTransfer,
-    type TransferRequest,
-    useMyTempleName,
-    useTransferRequests,
-} from '../../data/transferStore'
+import {familyTransferApi, type IncomingTransfer} from '../../services/familyTransferApi'
+import {ApiRequestError} from '../../services/authApi'
 import {prettyDate} from '../../data/templeStatus'
 import {useTranslation} from 'react-i18next'
 
@@ -24,27 +19,31 @@ const initialsOf = (name: string): string =>
         .map((word) => word[0]?.toUpperCase() ?? '')
         .join('')
 
-const STATUS_TONE: Record<TransferRequest['status'], string> = {
+const STATUS_TONE: Record<TransferRequestView['status'], string> = {
     Pending: 'border-accent-blue/30 bg-accent-blue-50 text-status-blue',
-    Approved: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
+    Completed: 'border-accent-green/30 bg-accent-green-50 text-accent-green',
     Rejected: 'border-status-rose/30 bg-lotus-50 text-status-rose',
 }
 
-const STATUS_DOT: Record<TransferRequest['status'], string> = {
+const STATUS_DOT: Record<TransferRequestView['status'], string> = {
     Pending: 'bg-status-blue',
-    Approved: 'bg-accent-green',
+    Completed: 'bg-accent-green',
     Rejected: 'bg-status-rose',
 }
 
 /**
- * Incoming temple transfer requests, for the temple being asked.
+ * Incoming transfers addressed to this temple.
+ *
+ * A family's own move is self-service (BRULE-13, AC-17.13.6) and never waits here: the server
+ * validates it, updates the association and records it in one step, so this card is normally empty.
+ * What it does show is an *assisted* transfer - one a Temple Admin or Co-Administrator started on a
+ * family's behalf - which still needs the receiving temple to take the family in.
  *
  * Who sees it: the Temple Admin of that temple, and a Co-Administrator only when their Temple Admin
- * granted them update and delete rights on the temple (see `canReviewTransfersFor`). The Super
- * Administrator never sees it - a family's move is decided between the two temples, not at the
- * platform desk - so the component returns nothing for them rather than an empty panel.
+ * granted the "families" module (see `canReviewTransfersFor`). The Super Administrator never sees it.
  *
- * Approving makes the move permanent: the family's previous temple data is replaced by this one.
+ * The list and both decisions come from the API, which scopes them to the caller's own temples. It
+ * used to read a localStorage array, so one browser's queue was invisible to every other one.
  */
 export const TempleTransfersCard = ({templeName}: {
     /** The temple the page is about, when the page already knows it (a temple's own record). */
@@ -53,20 +52,57 @@ export const TempleTransfersCard = ({templeName}: {
     const {t} = useTranslation()
     const {user} = useAuth()
     const {records} = useTemples()
-    const requests = useTransferRequests()
-    const myTemple = useMyTempleName(user?.identifier, user?.templeName)
     const [note, setNote] = useState<Record<string, string>>({})
     /* Which request's profile is open - the same devotee card User Management shows. */
     const [profileId, setProfileId] = useState<string | null>(null)
     /* The request being decided, so its buttons can wait instead of firing twice. */
     const [busy, setBusy] = useState<string | null>(null)
+    const [rows, setRows] = useState<TransferRequestView[]>([])
+    const [error, setError] = useState('')
 
-    const decide = (request: TransferRequest, decision: 'Approved' | 'Rejected') => {
+    const myTemple = (user?.templeName ?? '').trim()
+    const forTemple = (templeName ?? myTemple).trim()
+
+    /* The queue, scoped by the server to the temples this account administers. */
+    const load = useCallback(async () => {
+        if (!forTemple) return
+        try {
+            const answer = await familyTransferApi.incoming({templeName: forTemple})
+            setRows(answer.data.map(toView))
+            setError('')
+        } catch (failure) {
+            setError(
+                failure instanceof ApiRequestError ? failure.message : t('transfer.loadFailed'),
+            )
+        }
+    }, [forTemple, t])
+
+    useEffect(() => {
+        /* The first read of the queue: the effect exists to start it, and `load` reports its own state. */
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
+        void load()
+    }, [load])
+
+    const decide = async (request: TransferRequestView, decision: 'Approved' | 'Rejected') => {
         setBusy(request.id)
-        if (decision === 'Approved') approveTransfer(request.id, note[request.id] || undefined)
-        else rejectTransfer(request.id, note[request.id] || undefined)
-        setBusy(null)
-        setProfileId(null)
+        setError('')
+        try {
+            if (decision === 'Approved') {
+                await familyTransferApi.accept(request.id, {
+                    acceptanceNotes: note[request.id] || undefined,
+                })
+            } else {
+                await familyTransferApi.reject(request.id)
+            }
+            setProfileId(null)
+            await load()
+        } catch (failure) {
+            setError(
+                failure instanceof ApiRequestError ? failure.message : t('transfer.decideFailed'),
+            )
+        } finally {
+            setBusy(null)
+        }
     }
 
     /*
@@ -83,14 +119,11 @@ export const TempleTransfersCard = ({templeName}: {
 
     if (!mayReview) return null
 
-    const forThisTemple = requests.filter((request) =>
-        request.toTemple === (templeName ?? myTemple),
-    )
     /*
-     * A settled request is no longer a request. The card shows what is waiting on a decision and
-     * nothing else, so approval or rejection clears it from the page immediately.
+     * A settled transfer is no longer waiting: the endpoint answers with pending rows only, and the
+     * list is re-read after every decision, so the card always matches the server.
      */
-    const incoming = forThisTemple.filter((request) => request.status === 'Pending')
+    const incoming = rows
 
     return (
         <section className="card overflow-hidden p-0">
@@ -126,6 +159,13 @@ export const TempleTransfersCard = ({templeName}: {
                 </span>
             </header>
 
+            {error && (
+                <p role="alert"
+                   className="mx-4 mt-4 flex items-start gap-2 rounded-xl border border-status-rose/30 bg-lotus-50 px-3.5 py-2.5 text-[0.88rem] text-status-rose sm:mx-5">
+                    <X size={15} className="mt-0.5 flex-none"/>{error}
+                </p>
+            )}
+
             {incoming.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-5 py-8 text-center">
                     <span
@@ -142,7 +182,8 @@ export const TempleTransfersCard = ({templeName}: {
                             request={request}
                             note={note[request.id] ?? ''}
                             onNote={(value) => setNote((current) => ({...current, [request.id]: value}))}
-                            onViewProfile={() => setProfileId(request.id)}/>
+                            onViewProfile={() => setProfileId(request.id)}
+                            onDecide={decide}/>
                     ))}
                 </ul>
             )}
@@ -153,8 +194,8 @@ export const TempleTransfersCard = ({templeName}: {
                     <TransferProfileModal
                         request={open}
                         busy={busy === open.id}
-                        onApprove={() => decide(open, 'Approved')}
-                        onReject={() => decide(open, 'Rejected')}
+                        onApprove={() => void decide(open, 'Approved')}
+                        onReject={() => void decide(open, 'Rejected')}
                         onClose={() => setProfileId(null)}/>
                 ) : null
             })()}
@@ -167,11 +208,13 @@ const RequestRow = ({
                         note,
                         onNote,
                         onViewProfile,
+                        onDecide,
                     }: {
-    request: TransferRequest
+    request: TransferRequestView
     note: string
     onNote: (value: string) => void
     onViewProfile: () => void
+    onDecide: (request: TransferRequestView, decision: 'Approved' | 'Rejected') => void
 }) => {
     const {t} = useTranslation()
     const pending = request.status === 'Pending'
@@ -245,13 +288,13 @@ const RequestRow = ({
                         placeholder={t('transfer.notePlaceholder')}
                         className="min-w-56 flex-1 rounded-lg border border-line bg-white px-3 py-2 text-[0.86rem] text-ink placeholder:text-muted focus:border-sage-500 focus:shadow-[0_0_0_3px_rgba(2,132,199,.14)] focus:outline-none"/>
                     <button className="btn btn-primary px-3! py-1.5! text-[0.84rem]"
-                            onClick={() => approveTransfer(request.id, note || undefined)}>
+                            onClick={() => onDecide(request, 'Approved')}>
                         <Check size={15}/> {t('transfer.approve')}
                     </button>
                     {/* Destructive action: white button, red outline and red label. */}
                     <button
                         className="btn border-status-rose/45 bg-white px-3! py-1.5! text-[0.84rem] text-status-rose hover:border-status-rose hover:bg-lotus-50"
-                        onClick={() => rejectTransfer(request.id, note || undefined)}>
+                        onClick={() => onDecide(request, 'Rejected')}>
                         <X size={15}/> {t('transfer.reject')}
                     </button>
                 </div>
@@ -259,3 +302,19 @@ const RequestRow = ({
         </li>
     )
 }
+
+/*
+ * The API row onto the card's own shape. The queue is keyed by family rather than by the person who
+ * typed the request, so the household name is what the row shows and the first member is the contact.
+ */
+const toView = (row: IncomingTransfer): TransferRequestView => ({
+    id: row.id,
+    memberName: [row.firstName, row.lastName].filter(Boolean).join(' ') || row.name,
+    memberEmail: row.email,
+    familyName: row.name,
+    fromTemple: row.originTempleName,
+    toTemple: row.destinationTemple || row.newVillage || row.originTempleName,
+    reason: row.transferReason,
+    submittedOn: row.dispatchedDate,
+    status: 'Pending',
+})

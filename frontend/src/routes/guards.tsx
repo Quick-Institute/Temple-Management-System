@@ -51,13 +51,21 @@ export const RequirePermissionShell = ({permission, children}: { permission: Per
 }
 
 /** Uses the stored Co-Admin grant for announcements while retaining the role matrix for other roles. */
-export const RequireAnnouncementPermissionShell = ({children}: {children: ReactNode}) => {
+export const RequireAnnouncementPermissionShell = ({children}: { children: ReactNode }) => {
     const access = useAnnouncementAccess()
     if (access.loading) {
-        return <AppShell><div role="status" aria-busy="true" className="card mx-auto max-w-160 p-8 text-center">Checking announcement access…</div></AppShell>
+        return <AppShell>
+            <div role="status" aria-busy="true" className="card mx-auto max-w-160 p-8 text-center">Checking announcement
+                access…
+            </div>
+        </AppShell>
     }
     if (access.error) {
-        return <AppShell><div role="alert" className="card mx-auto max-w-160 p-8 text-center"><p>{access.error}</p><button type="button" className="btn btn-primary mt-4" onClick={access.retry}>Try again</button></div></AppShell>
+        return <AppShell>
+            <div role="alert" className="card mx-auto max-w-160 p-8 text-center"><p>{access.error}</p>
+                <button type="button" className="btn btn-primary mt-4" onClick={access.retry}>Try again</button>
+            </div>
+        </AppShell>
     }
     if (!access.canView) return <AppShell><AccessDenied permission="manageAnnouncements"/></AppShell>
     return <>{children}</>

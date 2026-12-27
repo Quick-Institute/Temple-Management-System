@@ -121,11 +121,15 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'Each temple has a unique QR code that leads to its own registration route. Scanning the code and submitting the registration form creates a family account associated with **that temple only**; the destination temple is validated by the System and cannot be changed by editing the link.',
+                        text: 'Each temple has its own QR code, and it opens that temple\u2019s registration form. The link carries the temple\u2019s code together with a signature derived from it, and the System checks that pair before it treats a visit as a QR registration - so an edited or mistyped link does not quietly file a family under a temple it never scanned. The record the form creates is filed under the temple named in it, and that temple code is resolved against the temple register when the record is saved.',
                     },
                     {
                         kind: 'p',
-                        text: 'Duplicate accounts are prevented: if a family already has an account, the user is guided to sign in and use the temple-change function instead of registering again.',
+                        text: 'The QR form records a family with the temple; it does not create a login by itself. A family account is created by signing up - with an email address and a password, or through Google or Facebook where the deployment offers it - and the temple then attaches the family record to that account.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'Duplicate records are discouraged: the registration form checks whether a family with that identity number or contact already exists at the temple before it is saved, and a family that already has an account should use the temple-change function instead of registering again.',
                     },
                 ],
             },
@@ -135,15 +139,19 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'A registered Family User who needs to move to another temple asks for a transfer from Temple Information, by choosing the destination temple from the list. The request goes to the family\u2019s current temple, where the **Temple Admin - or a Co-Administrator holding the transfer permission - approves or rejects it**.',
+                        text: '**The family moves itself.** A registered Family User who now belongs to another temple chooses that temple from the list on Temple Information and confirms, and the move takes effect immediately. No administrator has to approve it: the approved transfer rules (BRULE-13, AC-17.13.6) forbid making a family wait on an approval, so what the System does instead is *validate and record* - it checks that the destination is a real, Active temple of the register, that it is not the temple the family is already in, and that the choice is unambiguous, and only then updates the association.',
                     },
                     {
                         kind: 'p',
-                        text: 'Until the request is approved, the family stays with its current temple and keeps the access it already has. The family can follow the state of its own request (pending, approved or rejected); a second account is never needed. When a request is approved, the System updates the temple association, keeps the account and its history, and records the change in the audit history.',
+                        text: 'The move keeps the account and everything attached to it - the registration, the household members, the Dana bookings, the donations and the history - and writes the change to the audit history with a certificate reference the family can read back on the same page. A second account is never needed, and a family account is **not** deactivated merely because the family moves.',
                     },
                     {
                         kind: 'p',
-                        text: 'A family account is **not** deactivated merely because the family moves, and a new account must not be created for the same family.',
+                        text: 'If the destination cannot be accepted, nothing changes: an unknown or inactive temple, the family\u2019s current temple, or a name that matches more than one temple is refused with a message that says which, and the family stays where it is.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'A transfer a temple starts on a family\u2019s behalf (an assisted transfer) is different: the receiving temple must accept it before the family moves, and may decline it, in which case the family stays where it is.',
                     },
                 ],
             },
@@ -161,7 +169,7 @@ export const termsDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'You may view and cancel your own bookings in line with the temple\u2019s cancellation policy. A Temple Admin or authorised Co-Administrator may not reduce a Dana slot below its confirmed booking count without following the approved resolution procedure. Booking and slot changes are recorded in the audit history.',
+                        text: 'You may view and cancel your own bookings while the cancellation window is open: a booking that is still **Pending** or **Approved** may be cancelled up to **24 hours before the session starts**, and both the Cancel button and the refusal come from that same rule, checked on the server. Once the window has closed, or once a booking has been Rejected, Cancelled or Completed, the System refuses the cancellation and says why. The window is a setting of the deployment, so a temple whose practice differs can have it changed. A Temple Admin or authorised Co-Administrator may not reduce a Dana slot below its confirmed booking count without following the approved resolution procedure. Booking and slot changes are recorded in the audit history.'
                     },
                 ],
             },
@@ -284,7 +292,7 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'We aim to keep the System available, but maintenance, updates, third-party service outages or faults may interrupt access. In the shared demonstration deployment, backup, recovery and monitoring are carried out centrally as part of that single deployment.',
+                        text: 'We aim to keep the System available, but maintenance, updates, third-party service outages or faults may interrupt access. The System provides no backup, restore or export-and-reimport feature of its own: the database of the shared deployment is backed up by whoever operates that server, on that server\u2019s schedule, and a temple that depends on those copies should confirm the schedule with the operator rather than assume one.',
                     },
                     {
                         kind: 'p',
@@ -453,11 +461,15 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'සෑම විහාරයකටම එහිම ලියාපදිංචි මාර්ගයට යොමු කරන අනන්‍ය QR කේතයක් ඇත. කේතය ස්කෑන් කර ලියාපදිංචි පෝරමය ඉදිරිපත් කිරීමෙන් **එම විහාරයට පමණක්** සම්බන්ධ පවුල් ගිණුමක් සෑදේ; ගමනාන්ත විහාරය පද්ධතිය විසින් තහවුරු කරන අතර සබැඳිය සංස්කරණය කිරීමෙන් එය වෙනස් කළ නොහැක.',
+                        text: 'සෑම විහාරයකටම තමන්ගේම QR කේතයක් ඇත, එය එම විහාරයේ ලියාපදිංචි පෝරමය විවෘත කරයි. සබැඳියේ විහාරයේ කේතය සමඟ එයින් ව්‍යුත්පන්න කළ අත්සනක්ද රැගෙන යන අතර, පද්ධතිය එම යුගලය පරීක්ෂා කර පසුව පමණක් එය QR ලියාපදිංචියක් ලෙස සලකයි - එබැවින් සංස්කරණය කළ හෝ වැරදි ලෙස ටයිප් කළ සබැඳියක් කිසි විටෙකත් ස්කෑන් නොකළ විහාරයක් යටතේ පවුලක් ලියාපදිංචි නොකරයි. පෝරමය සාදන වාර්තාව එහි නම් කර ඇති විහාරය යටතේ ගොනු වන අතර, වාර්තාව සුරකින විට එම විහාර කේතය විහාර ලේඛනය සමඟ ගැලපේ.',
                     },
                     {
                         kind: 'p',
-                        text: 'අනුපිටපත් ගිණුම් වළක්වනු ලැබේ: පවුලකට දැනටමත් ගිණුමක් තිබේ නම්, නැවත ලියාපදිංචි නොවී පිවිසී විහාර මාරු කිරීමේ කාර්යය භාවිත කරන ලෙස පරිශීලකයාට මඟ පෙන්වනු ලැබේ.',
+                        text: 'QR පෝරමය විහාරය සමඟ පවුලක් සටහන් කරයි; එයින්ම පිවිසුම් ගිණුමක් සෑදෙන්නේ නැත. පවුල් ගිණුමක් සෑදෙන්නේ ලියාපදිංචි වීමෙනි - ඊමේල් ලිපිනයක් සහ මුරපදයක් සමඟ, නැතහොත් ස්ථාපනය ලබා දෙන තැන Google හෝ Facebook හරහා - පසුව විහාරය එම ගිණුමට පවුල් වාර්තාව සම්බන්ධ කරයි.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'අනුපිටපත් වාර්තා වළක්වනු ලැබේ: එම ජාතික හැඳුනුම් අංකය හෝ සම්බන්ධතා තොරතුරු සහිත පවුලක් විහාරයේ දැනටමත් තිබේද යන්න සුරැකීමට පෙර ලියාපදිංචි පෝරමය පරීක්ෂා කරයි. දැනටමත් ගිණුමක් ඇති පවුලක් නැවත ලියාපදිංචි නොවී විහාර මාරු කිරීමේ කාර්යය භාවිත කළ යුතුය.',
                     },
                 ],
             },
@@ -467,15 +479,19 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'ලියාපදිංචි පවුල් පරිශීලකයෙකුට වෙනත් විහාරයකට මාරු වීමට අවශ්‍ය නම්, විහාර තොරතුරු පිටුවෙන් ගමනාන්ත විහාරය ලැයිස්තුවෙන් තෝරාගැනීමෙන් **ඉල්ලීමක්** කරයි. එම ඉල්ලීම පවුලේ වර්තමාන විහාරයට යයි; එය **විහාර පාලක හෝ මාරු කිරීමේ අවසර ඇති සහ-පරිපාලක** විසින් අනුමත කරයි හෝ ප්‍රතික්ෂේප කරයි.',
+                        text: '**පවුල තමන්ම මාරු වේ.** දැන් වෙනත් විහාරයකට අයත් වන ලියාපදිංචි පවුල් පරිශීලකයෙකුට විහාර තොරතුරු පිටුවේ ලැයිස්තුවෙන් එම විහාරය තෝරා තහවුරු කළ හැකි අතර මාරුව වහාම ක්‍රියාත්මක වේ. කිසිදු පරිපාලකයෙකුගේ අනුමැතියක් අවශ්‍ය නැත: අනුමත මාරු කිරීමේ නීති (BRULE-13, AC-17.13.6) පවුලක් අනුමැතියක් එනතුරු රඳවා ගැනීම තහනම් කරයි. එබැවින් පද්ධතිය කරන්නේ තහවුරු කර සටහන් කිරීමයි - ගමනාන්තය ලේඛනයේ ඇති සැබෑ, ක්‍රියාකාරී විහාරයක්ද, එය පවුල දැනට සිටින විහාරය නොවේද, තේරීම අපැහැදිලි නොවේද යන්න පරීක්ෂා කර, පසුව පමණක් සම්බන්ධතාව යාවත්කාලීන කරයි.',
                     },
                     {
                         kind: 'p',
-                        text: 'ඉල්ලීම අනුමත වන තෙක් පවුල තම වර්තමාන විහාරයේම රැඳෙන අතර දැනටමත් ඇති ප්‍රවේශය රඳවා ගනී. පවුලට තම ඉල්ලීමේ තත්ත්වය (බලාපොරොත්තුවෙන්, අනුමත, ප්‍රතික්ෂේප) බැලිය හැක; දෙවන ගිණුමක් කිසි විටෙකත් අවශ්‍ය නොවේ. ඉල්ලීම අනුමත වූ පසු පද්ධතිය විහාර සම්බන්ධතාව යාවත්කාලීන කරයි, ගිණුම සහ එහි ඉතිහාසය රඳවා ගනියි, වෙනස්කම විගණන ඉතිහාසයේ සටහන් කරයි.',
+                        text: 'මාරුව ගිණුම සහ එයට සම්බන්ධ සියල්ල රඳවා ගනී - ලියාපදිංචිය, ගෘහ සාමාජිකයින්, දාන වෙන් කිරීම්, පරිත්‍යාග සහ ඉතිහාසය - සහ වෙනස්කම පවුලට එම පිටුවේම නැවත කියවිය හැකි සහතික යොමුවක් සමඟ විගණන ඉතිහාසයේ සටහන් කරයි. දෙවන ගිණුමක් කිසි විටෙකත් අවශ්‍ය නොවන අතර, පවුල මාරු වන නිසා පමණක් පවුල් ගිණුමක් **අක්‍රීය නොකෙරේ**.',
                     },
                     {
                         kind: 'p',
-                        text: 'පවුල පදිංචිය මාරු කරන නිසා පමණක් පවුල් ගිණුමක් අක්‍රීය නොකෙරේ, එම පවුල සඳහා නව ගිණුමක් සෑදිය යුතු නොවේ.',
+                        text: 'ගමනාන්තය පිළිගත නොහැකි නම් කිසිවක් වෙනස් නොවේ: නොදන්නා හෝ අක්‍රීය විහාරයක්, පවුල දැනට සිටින විහාරය, නැතහොත් විහාරයකට වඩා එකකට වැඩි ගණනක් ගැලපෙන නමක් යනාදිය කුමක්ද යන්න සඳහන් කරමින් ප්‍රතික්ෂේප වන අතර පවුල එහිම රැඳේ.',
+                    },
+                    {
+                        kind: 'p',
+                        text: 'විහාරයක් පවුලක් වෙනුවෙන් ආරම්භ කරන මාරුවක් (සහායක මාරුවක්) වෙනස් ය: පවුල මාරු වීමට පෙර ලබා ගන්නා විහාරය එය පිළිගත යුතු අතර, එය ප්‍රතික්ෂේප කළ හැක. එවිට පවුල එහිම රැඳේ.',
                     },
                 ],
             },
@@ -493,7 +509,7 @@ export const termsDoc: LegalDocSet = {
                     },
                     {
                         kind: 'p',
-                        text: 'විහාරයේ අවලංගු කිරීමේ ප්‍රතිපත්තිය අනුව ඔබට ඔබේම වෙන් කිරීම් බැලීමට සහ අවලංගු කිරීමට හැක. අනුමත විසඳුම් ක්‍රියාපටිපාටිය අනුගමනය නොකර විහාර පාලකට හෝ බලයලත් සහ-පරිපාලකට තහවුරු කළ වෙන් කිරීම් ගණනට වඩා අඩුවෙන් දාන වේලාවක් ධාරිතාව අඩු කළ නොහැක. වෙන් කිරීම් සහ වේලා වෙනස්කම් විගණන ඉතිහාසයේ සටහන් වේ.',
+                        text: 'අවලංගු කිරීමේ කවුළුව විවෘතව ඇති අතරතුර ඔබට ඔබේම වෙන් කිරීම් බැලීමට සහ අවලංගු කිරීමට හැක: තවමත් **අපේක්ෂිත** හෝ **අනුමත** වෙන් කිරීමක් වාරය ආරම්භ වීමට **පැය 24කට පෙර** දක්වා අවලංගු කළ හැක. අවලංගු කිරීමේ බොත්තම සහ ප්‍රතික්ෂේපය දෙකම එකම නීතියෙන්, සේවාදායකයේ පරීක්ෂා කර පැමිණේ. කවුළුව වැසුණු පසු, නැතහොත් වෙන් කිරීමක් දැනටමත් ප්‍රතික්ෂේප, අවලංගු හෝ සම්පූර්ණ නම්, පද්ධතිය අවලංගු කිරීම ප්‍රතික්ෂේප කර හේතුව දන්වයි. කවුළුව ස්ථාපනයේ සැකසුමක් බැවින් වෙනස් පිළිවෙතක් ඇති විහාරයකට එය වෙනස් කරගත හැක. අනුමත විසඳුම් ක්‍රියාපටිපාටිය අනුගමනය නොකර විහාර පාලකට හෝ බලයලත් සහ-පරිපාලකට තහවුරු කළ වෙන් කිරීම් ගණනට වඩා අඩුවෙන් දාන වේලාවක් ධාරිතාව අඩු කළ නොහැක. වෙන් කිරීම් සහ වේලා වෙනස්කම් විගණන ඉතිහාසයේ සටහන් වේ.',
                     },
                 ],
             },
@@ -616,7 +632,7 @@ export const termsDoc: LegalDocSet = {
                 blocks: [
                     {
                         kind: 'p',
-                        text: 'අපි පද්ධතිය සැමවිටම ලබා දීමට උත්සාහ කරමු, නමුත් නඩත්තු කිරීම්, යාවත්කාලීන කිරීම්, තෙවන පාර්ශවීය සේවා බාධා හෝ දෝෂ නිසා ප්‍රවේශයට බාධා විය හැක. පොදු ආදර්ශන ස්ථාපනයේදී උපස්ථ, ප්‍රතිසාධනය සහ අධීක්ෂණය එම එකම ස්ථාපනයේ කොටසක් ලෙස මධ්‍යගතව සිදු කෙරේ.',
+                        text: 'අපි පද්ධතිය සැමවිටම ලබා දීමට උත්සාහ කරමු, නමුත් නඩත්තු කිරීම්, යාවත්කාලීන කිරීම්, තෙවන පාර්ශවීය සේවා බාධා හෝ දෝෂ නිසා ප්‍රවේශයට බාධා විය හැක. පද්ධතියට තමන්ගේම උපස්ථ, ප්‍රතිසාධන හෝ අපනයන-නැවත ආයාත කිරීමේ පහසුකමක් නොමැත: පොදු ස්ථාපනයේ දත්ත සමුදාය උපස්ථ කරන්නේ එම සේවාදායකය ක්‍රියාත්මක කරන පාර්ශ්වය විසින්, ඔවුන්ගේම කාලසටහනකට අනුවය. එම පිටපත් මත යැපෙන විහාරයක් උපකල්පනය නොකර කාලසටහන ක්‍රියාකරුගෙන් තහවුරු කර ගත යුතුය.',
                     },
                     {
                         kind: 'p',

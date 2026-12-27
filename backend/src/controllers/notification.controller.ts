@@ -299,11 +299,9 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
         const common = `n."templeId" = $1 AND n."channel" = 'in_app' AND n."recipientUserId" IS NOT NULL AND n."relatedEntityType" LIKE $2 AND n."relatedEntityId" = $3`;
         const params: unknown[] = [templeId, prefix, sourceId];
         const matchStatus = status === "read" ? ` AND (n."status" = 'read' OR n."readAt" IS NOT NULL)` : status === "unread" ? ` AND (n."status" <> 'read' AND n."readAt" IS NULL)` : "";
-        const accountNames = `WITH accounts AS (
-            SELECT u."id"::text AS user_id,
-                   NULLIF(BTRIM(CONCAT_WS(' ', u."firstName", u."lastName")), '') AS recipient_name
-            FROM public.users u
-        )`;
+        const accountNames = `WITH accounts AS (SELECT u."id"::text                                                     AS user_id,
+                                                       NULLIF(BTRIM(CONCAT_WS(' ', u."first_name", u."last_name")), '') AS recipient_name
+                                                FROM public.users u)`;
         let searchClause = "";
         if (search) {
             params.push(`%${search}%`);
@@ -318,22 +316,22 @@ export const listNotificationRecipients = async (req: Request, res: Response, ne
                         FROM public.communication_notifications n
                         WHERE ${common}`, [templeId, prefix, sourceId]),
             pool.query(`${accountNames}
-                        SELECT COUNT(*)::int AS total
-                        FROM public.communication_notifications n
-                                 LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
-                        WHERE ${common}${matchStatus}${searchClause}`, countValues),
+            SELECT COUNT(*)::int AS total
+            FROM public.communication_notifications n
+                     LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
+            WHERE ${common}${matchStatus}${searchClause}`, countValues),
             pool.query(`${accountNames}
-                        SELECT u.recipient_name AS "recipientName",
-                               CASE
-                                   WHEN n."status" = 'read' OR n."readAt" IS NOT NULL THEN 'read'
-                                   ELSE 'unread' END                                            AS "readStatus",
-                               n."readAt",
-                               n."createdAt"
-                        FROM public.communication_notifications n
-                                 LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
-                        WHERE ${common}${matchStatus}${searchClause}
-                        ORDER BY n."createdAt" DESC, n."id" ASC
-                        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, pageValues),
+            SELECT u.recipient_name      AS "recipientName",
+                   CASE
+                       WHEN n."status" = 'read' OR n."readAt" IS NOT NULL THEN 'read'
+                       ELSE 'unread' END AS "readStatus",
+                   n."readAt",
+                   n."createdAt"
+            FROM public.communication_notifications n
+                     LEFT JOIN accounts u ON u.user_id = n."recipientUserId"
+            WHERE ${common}${matchStatus}${searchClause}
+            ORDER BY n."createdAt" DESC, n."id" ASC
+            LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, pageValues),
             pool.query(`SELECT "status", "attemptNumber", "eligibleRecipients", "failureReason", "startedAt"
                         FROM public.communication_notification_dispatch_attempts
                         WHERE "templeId" = $1

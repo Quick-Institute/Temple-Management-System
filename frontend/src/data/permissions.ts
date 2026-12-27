@@ -301,6 +301,27 @@ export const permissionMatrix: PermissionRow[] = [
         },
     },
     {
+        /*
+         * Reviewing community suggestions (§10.2.14). The matrix had no row for it at all, so the
+         * permission could never be held: the sidebar's "Suggestions" link appeared for the Super
+         * Administrator only (the missing-row fallback), and the queue itself was reachable by typing
+         * its address. These cells match what the API enforces - the Super Administrator everywhere,
+         * a Temple Admin for the temple's own submissions, a Co-Administrator only where the temple
+         * granted the reports module.
+         */
+        key: 'manageSuggestions',
+        label: 'Review and decide community suggestions',
+        area: 'Suggestions',
+        levels: {
+            superAdmin: F,
+            templeAdmin: O,
+            coAdmin: L,
+            religiousRepresentative: N,
+            committeeRepresentative: N,
+            family: N
+        },
+    },
+    {
         key: 'manageOptionalModules',
         label: 'Manage enabled optional modules',
         area: 'Settings',
