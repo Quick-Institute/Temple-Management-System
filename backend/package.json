@@ -40,7 +40,7 @@
     "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^10.6.8",
     "pg": "^8.23.1"
   },
   "devDependencies": {
@@ -53,6 +53,6 @@
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
